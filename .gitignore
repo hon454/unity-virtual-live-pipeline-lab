@@ -150,3 +150,12 @@ __pycache__/
 # 받는 스크립트로 받은 에셋(재배포 조건 때문에 커밋하지 않는다. Docs/Assets.md)
 /[Aa]ssets/[Aa]vatars/[Dd]ownloaded/
 /[Aa]ssets/[Aa]vatars/[Dd]ownloaded.meta
+# Photon Fusion SDK는 재배포 조건이 분명하지 않아 커밋하지 않는다. Tools/import_photon_fusion.sh로 넣는다.
+# 프로젝트 설정 NetworkProjectConfig.fusion만 커밋한다. App ID가 든 PhotonAppSettings.asset은 커밋하지 않는다.
+/[Aa]ssets/Photon/**
+/[Aa]ssets/Photon.meta
+!/[Aa]ssets/Photon/**/
+!/[Aa]ssets/Photon/Fusion/Resources/NetworkProjectConfig.fusion
+!/[Aa]ssets/Photon/Fusion/Resources/NetworkProjectConfig.fusion.meta
+# 로컬 작업물
+/Evidence-local/
