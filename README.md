@@ -10,7 +10,7 @@
 
 ## 상태
 
-Unity 6.7 URP 프로젝트와 송출·아바타 패키지의 호환 확인까지 했다. 작업 방법은 [AGENTS.md](AGENTS.md), 계획은 [Docs/Plan.md](Docs/Plan.md), 환경은 [Docs/Environment.md](Docs/Environment.md)에 있다.
+Unity 6.7 URP 프로젝트와 송출·아바타 패키지의 호환 확인까지 했다. 계획은 [Docs/ROADMAP.md](Docs/ROADMAP.md), 구조는 [Docs/ARCHITECTURE.md](Docs/ARCHITECTURE.md), 작업 방식은 [AGENTS.md](AGENTS.md)에 있다. 개발 과정은 [Docs/Evidence/](Docs/Evidence/README.md)에 남긴다.
 
 ## 구조
 
@@ -59,3 +59,4 @@ flowchart LR
 - Unity 6.7 LTS
 - Python(송신기와 웹캠 추적기)
 - OBS Studio
+- Photon Fusion 2 SDK는 저장소에 없다. Photon에서 받아 `Tools/import_photon_fusion.sh`로 넣는다.

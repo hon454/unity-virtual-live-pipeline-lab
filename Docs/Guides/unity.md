@@ -1,0 +1,33 @@
+# Unity를 다루는 법
+
+에이전트는 에디터 GUI를 볼 수 없다. 결과를 스스로 확인할 수 있는 방법을 고른다. 명령은 [Environment.md](../Environment.md) "명령"에 있다.
+
+## 처음 클론했을 때
+
+1. Photon Fusion SDK를 받아 넣는다: `Tools/import_photon_fusion.sh <받은 .unitypackage>`. SDK는 저장소에 없다. 받는 일은 로그인이 필요해 사람이 한다(`needs-human`).
+2. 아바타 샘플을 받는다: `python3 Tools/fetch_avatars.py`.
+3. Play 모드 테스트로 환경을 확인한다.
+
+## 에디터와 batch 모드
+
+- **에디터가 열려 있는지 먼저 본다:** `unity status`. 열려 있으면 `unity recompile`로 컴파일 오류를 받는다. 닫혀 있으면 `unity test`나 batch 모드를 쓴다.
+- 같은 프로젝트를 연 에디터가 있으면 batch 모드는 프로젝트 잠금 때문에 실패한다. 사용자의 에디터를 닫지 않는다.
+- 워크트리는 각자 `Library/`를 가진다. 처음 열 때 가져오기에 1분 안팎이 걸린다. 워크트리에서도 Photon SDK가 필요하면 main 체크아웃의 `Assets/Photon/`을 복사하거나 가져오기 스크립트를 돌린다.
+- 측정과 영상 촬영은 main 체크아웃에서만 한다. 워크트리의 세션들과 같은 CPU, GPU를 나눠 쓰기 때문이다.
+
+## 코드와 에셋
+
+- 이 프로젝트의 코드는 `Assets/VirtualLive/` 아래에 두고 네임스페이스는 `VirtualLive`로 시작한다. 어셈블리 구성은 [ARCHITECTURE.md](../ARCHITECTURE.md) "코드 지도"를 따른다.
+- 장면, 프리팹, 설정은 코드로 만든다. 런타임에 생성하거나 에디터 스크립트(`Assets/VirtualLive/Editor/`)로 만든다. `.unity`, `.prefab`, `.asset` YAML을 손으로 고치지 않는다. 손으로 고쳐야만 하면 batch 모드로 열어 오류가 없는지 확인한다.
+- `.meta` 파일은 원본과 함께 커밋하고 지우지 않는다. 파일을 옮길 때 `.meta`도 함께 옮긴다. GUID가 바뀌면 참조가 끊긴다.
+- `Library/`, `Temp/`, `Logs/`는 고치지 않는다. 패키지 소스를 읽을 때만 `Library/PackageCache/`를 연다.
+- 패키지는 `Packages/manifest.json`에 버전을 고정해 넣는다. git URL은 태그를 붙인다. 넣은 뒤 컴파일과 스모크 테스트를 돌리고 [Environment.md](../Environment.md)의 패키지 표를 고친다.
+- macOS 권한 창(카메라, 화면 기록, 로컬 네트워크)이 뜨면 대신 누르지 않는다. `needs-human`으로 멈춘다.
+
+## 테스트
+
+- EditMode 테스트는 `Assets/Tests/EditMode/`, PlayMode 테스트는 `Assets/Tests/PlayMode/`에 둔다.
+- 순수 로직(데이터 형식, 필터, 패킷 직렬화)은 EditMode로, Unity 런타임이 필요한 것(아바타, 렌더링, 네트워크 러너)은 PlayMode로 테스트한다.
+- 화면을 확인할 때는 고정 카메라를 RenderTexture로 렌더링해 PNG로 저장한다. 사용자의 화면을 녹화하지 않는다.
+- `unity test`는 컴파일이 실패하면 결과 파일을 새로 쓰지 않는다. 실행하기 전에 지난 결과 파일을 지운다.
+- 받는 파일(아바타 샘플)이 필요한 테스트는 파일이 없으면 `Assert.Ignore`로 건너뛰고 받는 명령을 알려 준다.
