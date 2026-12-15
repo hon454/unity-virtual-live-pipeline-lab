@@ -11,7 +11,7 @@
 | Unity CLI | 1.0.1 | `~/.unity/bin/unity` |
 | Python | 3.15.2 | 송신기와 추적기 |
 | Git LFS | 3.7.1 | 쓸지 아직 정하지 않았다 |
-| OBS Studio | 설치 안 됨 | 1주 차 송출 확인 전에 설치한다 |
+| OBS Studio | 33.0.3 | Homebrew cask `obs`. Syphon 수신 플러그인(`mac-syphon.plugin`) 기본 포함 |
 
 ## 패키지
 
