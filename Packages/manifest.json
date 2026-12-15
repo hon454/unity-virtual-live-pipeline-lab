@@ -46,6 +46,19 @@
     "com.unity.modules.xr": "1.0.0",
     "com.unity.pipeline": "1.1.0",
     "com.unity.cinemachine": "3.1.8",
-    "com.unity.test-framework": "1.6.0"
-  }
+    "com.unity.test-framework": "1.9.0",
+    "com.vrmc.gltf": "https://github.com/vrm-c/UniVRM.git?path=/Packages/UniGLTF#v0.131.5",
+    "com.vrmc.vrm": "https://github.com/vrm-c/UniVRM.git?path=/Packages/VRM10#v0.131.5",
+    "jp.keijiro.klak.syphon": "1.0.4",
+    "jp.keijiro.klak.ndi": "2.1.6"
+  },
+  "scopedRegistries": [
+    {
+      "name": "Keijiro",
+      "url": "https://registry.npmjs.com",
+      "scopes": [
+        "jp.keijiro"
+      ]
+    }
+  ]
 }
