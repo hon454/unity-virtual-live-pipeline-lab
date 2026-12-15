@@ -10,7 +10,7 @@
 
 ## 상태
 
-계획 단계다. 아직 코드가 없다. 작업을 이어받는 방법은 [HANDOFF.md](HANDOFF.md)에 있다.
+Unity 6.7 URP 프로젝트와 송출·아바타 패키지의 호환 확인까지 했다. 작업 방법은 [AGENTS.md](AGENTS.md), 계획은 [Docs/Plan.md](Docs/Plan.md), 환경은 [Docs/Environment.md](Docs/Environment.md)에 있다.
 
 ## 구조
 

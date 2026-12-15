@@ -1,0 +1,45 @@
+# 개발 환경
+
+이 문서는 지금 유효한 사실만 둔다. 값이 바뀌면 덮어쓰고, 경위는 커밋 메시지에 남긴다.
+
+## 도구
+
+| 도구 | 버전 | 비고 |
+| --- | --- | --- |
+| macOS | Apple Silicon(arm64) | |
+| Unity Editor | 6000.7.0f1 (arm64) | `/Applications/Unity/Hub/Editor/6000.7.0f1`, CoreCLR 끔 |
+| Unity CLI | 1.0.1 | `~/.unity/bin/unity` |
+| Python | 3.15.2 | 송신기와 추적기 |
+| Git LFS | 3.7.1 | 쓸지 아직 정하지 않았다 |
+| OBS Studio | 설치 안 됨 | 1주 차 송출 확인 전에 설치한다 |
+
+## 패키지
+
+호환 확인은 Unity 6000.7.0f1, URP 17.7.0에서 했다. "컴파일"은 batch 모드에서 오류 없이 어셈블리가 만들어진 것, "Play 모드"는 [스모크 테스트](../Assets/Tests/PlayMode/OutputPackageSmokeTests.cs)가 통과한 것이다.
+
+| 패키지 | 버전 | 설치 방법 | 컴파일 | Play 모드 | 확인한 날 |
+| --- | --- | --- | --- | --- | --- |
+| UniVRM (`com.vrmc.gltf`, `com.vrmc.vrm`) | 0.131.5 | git URL 태그 `v0.131.5` | 통과 | 아직: VRM 파일을 정한 뒤 불러오기를 확인한다 | 2026-12-16 |
+| KlakSyphon (`jp.keijiro.klak.syphon`) | 1.0.4 | npm 범위 레지스트리 `jp.keijiro` | 통과 | 통과(카메라 캡처 30프레임) | 2026-12-16 |
+| KlakNDI (`jp.keijiro.klak.ndi`) | 2.1.6 | npm 범위 레지스트리 `jp.keijiro` | 통과 | 통과(카메라 캡처 30프레임) | 2026-12-16 |
+| Photon Fusion 2 | 2.1.4 (Build 2500) 예정 | `.unitypackage` | 아직 | 아직 | |
+| Unity Test Framework | 1.9.0 | 에디터 내장 버전 | 통과 | | 2026-12-16 |
+
+- UniVRM은 VRM 1.0 패키지(`com.vrmc.vrm`)만 넣었다. VRM 0.x 파일도 이 패키지가 불러올 때 1.0으로 바꾼다. 0.x 전용 `com.vrmc.univrm`은 넣지 않았다.
+- Photon Fusion 2.1.4의 요구 사항에는 Unity 6.3.x까지만 적혀 있다([SDK 다운로드](https://doc.photonengine.com/fusion/current/getting-started/sdk-download)). 다운로드 링크를 로그인 없이 받으면 SDK가 아니라 HTML 페이지가 온다. 사람이 받아야 한다.
+- KlakNDI는 NDI 런타임을 패키지 안에 담고 있어 따로 설치하지 않았다. 처음 실행할 때 macOS가 로컬 네트워크 권한을 물을 수 있다.
+
+## 명령
+
+프로젝트 루트에서 실행한다. `PATH`에 `~/.unity/bin`이 없으면 `source ~/.unity/env`.
+
+| 하려는 일 | 명령 |
+| --- | --- |
+| 에디터가 이 프로젝트를 열고 있는지 확인 | `unity status` |
+| 열린 에디터에서 다시 컴파일하고 오류 받기 | `unity recompile .` |
+| Play 모드 테스트(에디터가 닫혀 있을 때) | `unity test --mode PlayMode -o Logs/playmode-results.xml .` |
+| Edit 모드 테스트 | `unity test --mode EditMode -o Logs/editmode-results.xml .` |
+| 패키지 받기와 컴파일만(에디터가 닫혀 있을 때) | `/Applications/Unity/Hub/Editor/6000.7.0f1/Unity.app/Contents/MacOS/Unity -batchmode -nographics -quit -projectPath "$PWD" -logFile Logs/batch.log` |
+| 에디터 열기 | `unity open .` |
+
+batch 모드 로그에서 오류는 `grep -E 'error CS|Exiting' Logs/batch.log`로 찾는다. `[Licensing::Module] Error: Access token is unavailable`는 Personal 라이선스에서 매번 찍히며 실행에는 영향이 없다.

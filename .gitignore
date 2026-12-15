@@ -136,3 +136,14 @@ crashlytics-build.properties
 
 # Auto-generated cache in Assets folder
 /[Aa]ssets/[Ss]ceneDependencyCache*
+
+# ---- 이 프로젝트에서 더한 규칙 (위는 github/gitignore Unity.gitignore 원본) ----
+.DS_Store
+# Python 송신기와 추적기
+.venv/
+__pycache__/
+# 로컬 비밀 설정(Photon App ID 등). 저장소에는 *.example 파일만 둔다
+.env
+*.local.json
+# Unity CLI 테스트 결과
+/test-results*.xml
