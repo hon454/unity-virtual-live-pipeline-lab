@@ -1,89 +1,39 @@
-# Unity 버추얼 라이브 파이프라인 실험실
+# AGENTS.md
 
-녹화 모캡을 실시간 스트림처럼 흘려 체형이 다른 VRM 아바타 두 명에 입히고, 클린업·리타기팅·IK를 거쳐 송출하는 Unity 6.7 제작 툴이다. 질문은 하나다: 입력이 나빠져도(가림, 떨림, 끊김, 네트워크 흔들림) 무대 화면을 어떻게 지키는가. 소개는 [README.md](README.md)에 있다.
+녹화 모캡을 실시간 스트림처럼 흘려 체형이 다른 VRM 아바타 두 명에 입히고 송출하는 Unity 6.7 제작 툴이다. 질문은 "입력이 나빠져도 무대 화면을 어떻게 지키는가"다. 이 파일은 길을 안내만 한다. 규칙과 절차는 아래 문서에 있다.
 
 ## 세션을 시작하면
 
-1. 열린 이슈를 본다: `gh issue list --state open`. 지금 할 일, 막힌 일, 사람에게 맡긴 일은 모두 이슈에 있다. 진행 상황을 적는 파일은 따로 두지 않는다.
-2. 사용자가 고르지 않았으면 가장 이른 마일스톤의 이슈부터 제안한다. `needs-human` 라벨이 붙은 이슈는 사람이 끝내기 전까지 건드리지 않는다.
-3. 그 일에 필요한 문서만 아래 "문서 지도"에서 찾아 연다. 결정을 바꾸고 싶어지면 먼저 [Docs/Decisions/](Docs/Decisions/README.md)를 본다.
+자기 세션의 유형을 확인하고 [workflow.md](Docs/Guides/workflow.md)의 해당 절을 따른다.
+
+| 세션 | 하는 일 | 볼 절 |
+| --- | --- | --- |
+| 조정 | 이슈를 고르고 구현·검증 세션을 시작하고, PR을 합치고, 진행판을 갱신한다 | "조정 세션" |
+| 구현 | 이슈 하나를 브랜치에서 구현하고 PR을 연다 | "구현 세션" |
+| 검증 | PR 하나를 읽기만 하며 완료 기준별로 판정한다(Opus) | "검증 세션" |
+| 마일스톤 검토 | 마일스톤 전체의 구조와 완료 기준을 검토한다(Fable) | "마일스톤 마무리" |
 
 ## 문서 지도
 
-각 정보는 한곳에만 둔다. 같은 내용을 두 곳에 적지 않는다.
-
 | 알고 싶은 것 | 볼 곳 |
 | --- | --- |
-| 할 일, 진행 중인 일, 막힌 일, 사람에게 맡긴 일 | GitHub Issues와 마일스톤(1\~3주 차) |
-| 주별 목표와 완료 기준 | [Docs/Plan.md](Docs/Plan.md) |
-| 아바타, 모캡 데이터, 음악 등 에셋과 라이선스, 저장소에 넣는지 여부 | [Docs/Assets.md](Docs/Assets.md) |
-| 도구와 패키지 버전, 호환 확인 결과, 자주 쓰는 명령 | [Docs/Environment.md](Docs/Environment.md) |
-| 확정된 결정과 이유, 버린 대안 | [Docs/Decisions/](Docs/Decisions/README.md) |
-| 측정 규약: 단계별 시각, 비교 방법, 수치의 조건 | [Docs/Guides/measurement.md](Docs/Guides/measurement.md) |
-| 끝낸 작업의 경위 | 커밋 메시지 본문과 닫힌 이슈. 따로 작업 일지를 쓰지 않는다 |
+| 할 일, 진행 중인 일, 막힌 일 | GitHub 이슈, PR, 마일스톤 |
+| 마일스톤 목표와 완료 기준 | [Docs/ROADMAP.md](Docs/ROADMAP.md) |
+| 지금의 구조, 데이터 흐름, 지켜야 할 불변식 | [Docs/ARCHITECTURE.md](Docs/ARCHITECTURE.md) |
+| 이슈·브랜치·커밋·PR·세션 운영, 멈추는 조건 | [Docs/Guides/workflow.md](Docs/Guides/workflow.md) |
+| Unity를 다루는 법 | [Docs/Guides/unity.md](Docs/Guides/unity.md) |
+| 도구·패키지 버전, 호환 결과, 명령 | [Docs/Environment.md](Docs/Environment.md) |
+| 에셋과 라이선스, 저장소에 넣는지 | [Docs/Assets.md](Docs/Assets.md) |
+| 확정된 결정과 이유 | [Docs/Decisions/](Docs/Decisions/README.md) |
+| 측정 규약 | [Docs/Guides/measurement.md](Docs/Guides/measurement.md) |
+| 포트폴리오용 기록 이미지와 영상 | [Docs/Evidence/](Docs/Evidence/README.md) |
+| 문서, 커밋, 이슈를 쓰는 법 | [Docs/Guides/writing.md](Docs/Guides/writing.md) |
 
-## 프로젝트 구조
+## 어기면 되돌릴 수 없는 규칙
 
-- Unity 프로젝트는 저장소 루트다(`Assets/`, `Packages/`, `ProjectSettings/`). 렌더 파이프라인은 URP다.
-- 이 프로젝트의 코드는 `Assets/VirtualLive/` 아래에 두고 네임스페이스는 `VirtualLive`로 시작한다. 테스트는 `Assets/Tests/EditMode/`, `Assets/Tests/PlayMode/`에 둔다.
-- 송신기와 웹캠 추적기(Python)는 `Tools/`, 문서는 `Docs/`에 둔다. 폴더 이름은 대문자로 시작한다.
-- 입력은 `IMotionSource` 인터페이스 하나에 소스별 어댑터를 붙인다. 새 입력은 어댑터 파일 하나로 붙어야 하고 공통 코드를 고치지 않는다. 플러그인 시스템이나 DI 프레임워크는 만들지 않는다.
-
-## Unity를 다루는 법
-
-에이전트는 에디터 GUI를 볼 수 없다. 결과를 스스로 확인할 수 있는 방법을 고른다.
-
-- **명령은 Unity CLI(`unity`, `~/.unity/bin`)로 한다.** 자주 쓰는 명령은 [Docs/Environment.md](Docs/Environment.md) "명령"에 있다.
-- **에디터가 열려 있는지 먼저 본다:** `unity status`. 열려 있으면 `unity recompile`로 컴파일 오류를 받는다. 닫혀 있으면 `unity test`나 batch 모드를 쓴다. 같은 프로젝트를 연 에디터가 있으면 batch 모드는 프로젝트 잠금 때문에 실패한다. 이때 사용자의 에디터를 닫지 않는다.
-- **장면, 프리팹, 설정은 코드로 만든다.** 런타임에 생성하거나 에디터 스크립트(`Assets/VirtualLive/Editor/`)로 만든다. `.unity`, `.prefab`, `.asset` YAML을 손으로 고치지 않는다. 손으로 고쳐야만 하면 고친 뒤 batch 모드로 열어 오류가 없는지 확인한다.
-- **`.meta` 파일은 원본과 함께 커밋하고 지우지 않는다.** GUID가 바뀌면 참조가 끊긴다. 파일을 옮길 때는 `.meta`도 함께 옮긴다.
-- **`Library/`, `Temp/`, `Logs/`는 고치지 않는다.** 패키지 소스를 읽을 때만 `Library/PackageCache/`를 연다.
-- **패키지는 `Packages/manifest.json`에 버전을 고정해 넣는다.** git URL은 태그를 붙인다. 넣은 뒤 컴파일과 스모크 테스트를 돌리고 [Docs/Environment.md](Docs/Environment.md)의 패키지 표를 고친다.
-- **macOS 권한 창(카메라, 화면 기록, 로컬 네트워크)이 뜨면 사용자에게 알리고 기다린다.** 대신 누르지 않는다.
-
-## 규칙
-
-- **확정된 결정을 다시 열지 않는다.** [Docs/Decisions/](Docs/Decisions/README.md)의 결정을 바꾸자고 하지 않는다. 결정의 근거가 사실과 다르다는 것을 확인했을 때만(문서, 소스, 실행 결과로) 사용자에게 알리고 대안을 제안한다.
-- **한 번에 하나씩 바꾸고 전후를 비교한다.** 비교할 설정 두 개를 한 실행에 섞지 않는다.
-- **선택지를 낼 때는 추천안을 먼저 밝힌다.** 이유는 이 프로젝트의 사실(측정값, 확정된 결정, 작업량)에 기대어 한두 문장으로 쓴다. 선택은 사용자가 한다.
-- **질문형 요청에는 답과 수정안만 낸다.** "\~하는 게 낫지 않아?"에는 의견과 바꿀 내용을 보여 주고, 지시나 승인을 받은 뒤에 고친다.
-- **비밀 정보를 커밋하지 않는다.** Photon App ID 같은 값은 무시되는 로컬 파일(`*.local.json`, `.env`)이나 환경 변수에 두고, 저장소에는 `*.example` 파일만 둔다.
-- **에셋은 [Docs/Assets.md](Docs/Assets.md)의 "저장소" 칸대로만 넣는다.** 넣지 않는 에셋은 `Tools/`에 받는 스크립트만 두고, 받은 파일은 `.gitignore`에 있는 폴더(`Assets/Avatars/Downloaded/` 등)에 둔다. 새 에셋을 쓰려면 먼저 그 표에 라이선스와 함께 더한다.
-- **커밋 메시지는 Conventional Commits다.** `type(scope): summary`, summary는 소문자로 시작하는 영어 명령형이다. 제목만으로 이유가 분명하지 않으면 영어 본문을 붙인다. 이슈를 끝내는 커밋은 본문에 `Closes #N`을 쓴다.
-- **푸시는 사용자가 요청할 때만 한다.**
-- **`.gitignore`는 Unity.gitignore 원본을 유지한다.** 이 프로젝트의 규칙은 파일 끝의 별도 구획에만 더한다. 원본 규칙 때문에 루트의 `Recordings/`는 커밋되지 않으니 녹화 샘플은 다른 폴더에 둔다.
-- **문서는 한국어 한다체로 쓴다.** 엔진과 라이브러리 이름은 원문 그대로 쓴다. `~`는 `\~`로 쓴다(코드 스팬 안은 그대로).
-- **공개될 파일(README, 커밋 메시지, `Docs/`)에 특정 회사나 IP 이름을 쓰지 않는다.**
-- **만들지 않는 것:** 포즈 인식 모델 학습, 웹캠 전신 추적, 가짜 아이폰 송신기, 봇 여러 개의 대역폭 측정, 장시간 연속 실행 시험, Windows CI 빌드, 두 번째 송출 방식, 기능만 많은 UI, 무대 미술.
-
-## 결정 기록(ADR)
-
-대안을 비교해 결정이 생기면 [Docs/Decisions/](Docs/Decisions/README.md)에 상태 "제안됨"으로 초안을 쓰고, 이슈나 채팅으로 승인을 요청한다. 승인된 ADR의 본문은 고치지 않고, 결정이 바뀌면 새 ADR로 대체한다.
-
-## 완료 확인
-
-작업이 끝났다고 말하기 전에 확인한다.
-
-1. 컴파일 오류가 없다(`unity recompile` 또는 batch 모드 로그).
-2. 관련 테스트가 통과한다(`unity test --mode EditMode`, `--mode PlayMode`). 새 동작에는 테스트를 더한다. 화면으로만 확인할 수 있는 것은 스크린샷이나 영상을 찍어 직접 본다.
-3. 수치를 낸 작업은 [measurement.md](Docs/Guides/measurement.md)의 조건과 실행 라벨을 함께 적는다.
-
-문서만 바꾼 작업은 바꾼 문서의 상대 링크가 실제 파일을 가리키는지 확인한다.
-
-## 사람에게 넘기는 일
-
-필요한 시점에 무엇을 해야 하는지 구체적으로 적어 `needs-human` 이슈로 요청한다.
-
-- 프로그램 설치와 macOS 권한 허용(카메라, 화면 기록, 로컬 네트워크)
-- Photon 계정, App ID 발급, 로그인이 필요한 SDK 다운로드
-- 무대에 세울 아바타 두 명의 최종 선택, 필요하면 VRoid Studio로 아바타 만들기
-- Mixamo 대기 애니메이션 받기(Adobe 로그인), 시연 영상에 쓸 무료 음원 고르기
-- 에디터 GUI로만 할 수 있는 작업(먼저 에디터 스크립트나 CLI로 대신할 수 있는지 찾는다)
-- 시연 영상 녹화, 공개 여부, 측정 결과 해석의 최종 판단
-- ADR 승인과 GitHub 푸시
-
-## 세션을 끝낼 때
-
-1. 끝낸 이슈를 닫고, 새로 생긴 할 일과 막힌 일은 이슈로 만든다.
-2. 버전이나 호환 결과가 바뀌었으면 [Docs/Environment.md](Docs/Environment.md)를 고친다.
-3. 새 결정이 생겼으면 ADR 초안을 썼는지, 문서를 만들거나 옮겼으면 "문서 지도"를 고쳤는지 확인한다.
+- 비밀 정보(Photon App ID 등)를 커밋하지 않는다. `PhotonAppSettings.asset`은 `.gitignore`에 있다.
+- 재배포 조건이 분명하지 않은 파일(Photon SDK, 받는 아바타 샘플)을 커밋하지 않는다. [Docs/Assets.md](Docs/Assets.md)의 "저장소" 칸을 따른다.
+- main에 직접 푸시하거나 force-push하지 않는다. main은 PR의 squash merge로만 바뀐다.
+- 확정된 결정을 다시 열지 않는다. 근거가 사실과 다를 때만 [Docs/Decisions/](Docs/Decisions/README.md)의 절차를 따른다.
+- 사람의 결정이 필요한 일([workflow.md](Docs/Guides/workflow.md) "멈추는 조건")은 스스로 정하지 않는다.
+- 공개 저장소다. 특정 회사나 IP 이름을 파일, 커밋, 이슈, PR에 쓰지 않는다.

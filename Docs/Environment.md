@@ -10,7 +10,7 @@
 | Unity Editor | 6000.7.0f1 (arm64) | `/Applications/Unity/Hub/Editor/6000.7.0f1`, CoreCLR 끔 |
 | Unity CLI | 1.0.1 | `~/.unity/bin/unity` |
 | Python | 3.15.2 | 송신기와 추적기 |
-| Git LFS | 3.7.1 | 쓸지 아직 정하지 않았다 |
+| Git LFS | 3.7.1 | 대상은 [.gitattributes](../.gitattributes) |
 | OBS Studio | 33.0.3 | Homebrew cask `obs`. Syphon 수신 플러그인(`mac-syphon.plugin`) 기본 포함 |
 
 ## 패키지
@@ -22,7 +22,7 @@
 | UniVRM (`com.vrmc.gltf`, `com.vrmc.vrm`) | 0.131.5 | git URL 태그 `v0.131.5` | 통과 | 통과(Seed-san 런타임 불러오기, Humanoid 뼈, URP MToon10 머티리얼, 30프레임) | 2026-12-16 |
 | KlakSyphon (`jp.keijiro.klak.syphon`) | 1.0.4 | npm 범위 레지스트리 `jp.keijiro` | 통과 | 통과(카메라 캡처 30프레임) | 2026-12-16 |
 | KlakNDI (`jp.keijiro.klak.ndi`) | 2.1.6 | npm 범위 레지스트리 `jp.keijiro` | 통과 | 통과(카메라 캡처 30프레임) | 2026-12-16 |
-| Photon Fusion 2 | 2.1.4 (Build 2500) | `.unitypackage`를 `Assets/Photon/`에 가져옴 | 통과(경고만 있음) | 통과(Single 모드 NetworkRunner 시작과 틱 진행) | 2026-12-16 |
+| Photon Fusion 2 | 2.1.4 (Build 2500) | `Tools/import_photon_fusion.sh`로 `.unitypackage`를 가져옴(커밋 안 함) | 통과(경고만 있음) | 통과(Single 모드 NetworkRunner 시작과 틱 진행) | 2026-12-16 |
 | Unity Test Framework | 1.9.0 | 에디터 내장 버전 | 통과 | | 2026-12-16 |
 
 - UniVRM 불러오기 테스트는 받은 샘플을 쓴다. 먼저 `python3 Tools/fetch_avatars.py`를 실행하고, 샘플이 없으면 그 테스트는 건너뛴다(Ignored). URP 프로젝트에서는 MToon이 `VRM10/Universal Render Pipeline/MToon10` 셰이더로 자동으로 바뀐다.
@@ -31,7 +31,8 @@
 - Fusion SDK는 Photon에 로그인한 브라우저로만 받을 수 있다. 로그인 없이 받으면 HTML 페이지가 온다.
 - Fusion을 처음 가져올 때 `NetworkProjectConfig.fusion`, `PhotonAppSettings.asset`을 만드는 `InitializeOnLoad`가 오류를 찍는다. 두 파일은 만들어지고, 프로젝트를 다시 열면 오류가 나지 않는다.
 - Fusion은 컴파일할 때 Unity 6.7 분석기 경고(`UAL0010`, `UAC0005`)와 `PlayerSettings.allowUnsafeCode` 폐기 경고를 낸다. SDK 코드라 고치지 않는다.
-- `Assets/Photon/Fusion/Resources/PhotonAppSettings.asset`의 `AppIdFusion`은 저장소에서 비워 둔다. App ID는 로컬에서만 넣는다.
+- `Assets/Photon/`은 `.gitignore`에 있고 `NetworkProjectConfig.fusion`만 커밋한다. App ID가 들어가는 `PhotonAppSettings.asset`은 커밋되지 않는다.
+- 갓 클론한 상태에서는 Fusion을 참조하는 테스트 때문에 컴파일이 실패한다. 가져오기 스크립트는 그래서 첫 가져오기를 `-ignorecompilererrors`로 한다.
 - KlakNDI는 NDI 런타임을 패키지 안에 담고 있어 따로 설치하지 않았다. 처음 실행할 때 macOS가 로컬 네트워크 권한을 물을 수 있다.
 
 ## 명령
@@ -47,5 +48,6 @@
 | 패키지 받기와 컴파일만(에디터가 닫혀 있을 때) | `/Applications/Unity/Hub/Editor/6000.7.0f1/Unity.app/Contents/MacOS/Unity -batchmode -nographics -quit -projectPath "$PWD" -logFile Logs/batch.log` |
 | 에디터 열기 | `unity open .` |
 | 받는 아바타 샘플 받기 | `python3 Tools/fetch_avatars.py` |
+| Photon Fusion SDK 넣기(에디터가 닫혀 있을 때) | `Tools/import_photon_fusion.sh <받은 .unitypackage>` |
 
 `unity test`는 컴파일이 실패하면 결과 파일을 새로 쓰지 않는다. 지난 결과를 읽지 않도록 실행하기 전에 결과 파일을 지운다. batch 모드 로그에서 오류는 `grep -E 'error CS|Exiting' Logs/batch.log`로 찾는다. `[Licensing::Module] Error: Access token is unavailable`는 Personal 라이선스에서 매번 찍히며 실행에는 영향이 없다.
