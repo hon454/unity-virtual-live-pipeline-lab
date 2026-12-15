@@ -22,11 +22,15 @@
 | UniVRM (`com.vrmc.gltf`, `com.vrmc.vrm`) | 0.131.5 | git URL 태그 `v0.131.5` | 통과 | 아직: VRM 파일을 정한 뒤 불러오기를 확인한다 | 2026-12-16 |
 | KlakSyphon (`jp.keijiro.klak.syphon`) | 1.0.4 | npm 범위 레지스트리 `jp.keijiro` | 통과 | 통과(카메라 캡처 30프레임) | 2026-12-16 |
 | KlakNDI (`jp.keijiro.klak.ndi`) | 2.1.6 | npm 범위 레지스트리 `jp.keijiro` | 통과 | 통과(카메라 캡처 30프레임) | 2026-12-16 |
-| Photon Fusion 2 | 2.1.4 (Build 2500) 예정 | `.unitypackage` | 아직 | 아직 | |
+| Photon Fusion 2 | 2.1.4 (Build 2500) | `.unitypackage`를 `Assets/Photon/`에 가져옴 | 통과(경고만 있음) | 통과(Single 모드 NetworkRunner 시작과 틱 진행) | 2026-12-16 |
 | Unity Test Framework | 1.9.0 | 에디터 내장 버전 | 통과 | | 2026-12-16 |
 
 - UniVRM은 VRM 1.0 패키지(`com.vrmc.vrm`)만 넣었다. VRM 0.x 파일도 이 패키지가 불러올 때 1.0으로 바꾼다. 0.x 전용 `com.vrmc.univrm`은 넣지 않았다.
-- Photon Fusion 2.1.4의 요구 사항에는 Unity 6.3.x까지만 적혀 있다([SDK 다운로드](https://doc.photonengine.com/fusion/current/getting-started/sdk-download)). 다운로드 링크를 로그인 없이 받으면 SDK가 아니라 HTML 페이지가 온다. 사람이 받아야 한다.
+- Photon Fusion 2.1.4의 요구 사항에는 Unity 6.3.x까지만 적혀 있지만([SDK 다운로드](https://doc.photonengine.com/fusion/current/getting-started/sdk-download)) 6.7에서 컴파일과 Single 모드 실행을 확인했다. Photon 서버에 붙는 Shared·Host 모드는 App ID를 받은 뒤 확인한다.
+- Fusion SDK는 Photon에 로그인한 브라우저로만 받을 수 있다. 로그인 없이 받으면 HTML 페이지가 온다.
+- Fusion을 처음 가져올 때 `NetworkProjectConfig.fusion`, `PhotonAppSettings.asset`을 만드는 `InitializeOnLoad`가 오류를 찍는다. 두 파일은 만들어지고, 프로젝트를 다시 열면 오류가 나지 않는다.
+- Fusion은 컴파일할 때 Unity 6.7 분석기 경고(`UAL0010`, `UAC0005`)와 `PlayerSettings.allowUnsafeCode` 폐기 경고를 낸다. SDK 코드라 고치지 않는다.
+- `Assets/Photon/Fusion/Resources/PhotonAppSettings.asset`의 `AppIdFusion`은 저장소에서 비워 둔다. App ID는 로컬에서만 넣는다.
 - KlakNDI는 NDI 런타임을 패키지 안에 담고 있어 따로 설치하지 않았다. 처음 실행할 때 macOS가 로컬 네트워크 권한을 물을 수 있다.
 
 ## 명령
@@ -42,4 +46,4 @@
 | 패키지 받기와 컴파일만(에디터가 닫혀 있을 때) | `/Applications/Unity/Hub/Editor/6000.7.0f1/Unity.app/Contents/MacOS/Unity -batchmode -nographics -quit -projectPath "$PWD" -logFile Logs/batch.log` |
 | 에디터 열기 | `unity open .` |
 
-batch 모드 로그에서 오류는 `grep -E 'error CS|Exiting' Logs/batch.log`로 찾는다. `[Licensing::Module] Error: Access token is unavailable`는 Personal 라이선스에서 매번 찍히며 실행에는 영향이 없다.
+`unity test`는 컴파일이 실패하면 결과 파일을 새로 쓰지 않는다. 지난 결과를 읽지 않도록 실행하기 전에 결과 파일을 지운다. batch 모드 로그에서 오류는 `grep -E 'error CS|Exiting' Logs/batch.log`로 찾는다. `[Licensing::Module] Error: Access token is unavailable`는 Personal 라이선스에서 매번 찍히며 실행에는 영향이 없다.
