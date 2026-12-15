@@ -6,7 +6,11 @@
     "UnityEditor.TestRunner",
     "Klak.Syphon.Runtime",
     "Klak.Ndi.Runtime",
-    "Fusion.Unity"
+    "Fusion.Unity",
+    "VRM10",
+    "UniGLTF",
+    "UniGLTF.Utils",
+    "VrmLib"
   ],
   "includePlatforms": [],
   "excludePlatforms": [],

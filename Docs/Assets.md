@@ -8,7 +8,7 @@
 
 | 아바타 | 쓰임 | 라이선스 | 저장소 |
 | --- | --- | --- | --- |
-| [Seed-san](https://github.com/vrm-c/vrm-specification/tree/master/samples/Seed-san) | 첫 호환 확인, 무대 후보 | VRM Public License 1.0(세부 조건은 파일 메타 정보) | 넣지 않음 |
+| [Seed-san](https://github.com/vrm-c/vrm-specification/tree/master/samples/Seed-san) | 첫 호환 확인(통과, 머리에서 발까지 1.256 m), 무대 후보 | VRM Public License 1.0(세부 조건은 파일 메타 정보) | 넣지 않음. `Tools/fetch_avatars.py`로 받음 |
 | VRoid AvatarSample A·B·C 중 하나 | 무대 후보 | [VRoid 샘플 모델 이용 조건](https://vroid.pixiv.help/hc/en-us/articles/4402614652569-Do-VRoid-Studio-s-sample-models-come-with-conditions-of-use) | 넣지 않음 |
 | 니코니코 입체짱(Alicia Solid) | 무대 후보 | 공식 페이지의 규약 원문 | 넣지 않음 |
 | [100Avatars](https://github.com/gfodor/100avatars) | 극단적인 비율의 시험용. 시연 영상에는 쓰지 않음 | 저장소의 라이선스 | 넣지 않음 |
@@ -47,5 +47,5 @@
 
 - 반다이남코 데이터셋의 현재 라이선스와 춤 클립의 실제 길이(저장소 README의 라이선스가 바뀌지 않았는지)
 - CMU 원본 사이트의 이용 조건 원문
-- 샘플 아바타(VRM 0.x와 1.0)가 Unity 6.7의 UniVRM에서 문제없이 열리는지
+- 샘플 아바타 중 VRM 0.x 파일(VRoid AvatarSample, 입체짱)이 Unity 6.7의 UniVRM에서 1.0으로 바뀌어 문제없이 열리는지. VRM 1.0인 Seed-san은 확인했다
 - VRoid AvatarSample과 니코니코 입체짱의 정확한 이용 조건

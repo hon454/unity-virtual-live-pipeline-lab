@@ -15,16 +15,17 @@
 
 ## 패키지
 
-호환 확인은 Unity 6000.7.0f1, URP 17.7.0에서 했다. "컴파일"은 batch 모드에서 오류 없이 어셈블리가 만들어진 것, "Play 모드"는 [스모크 테스트](../Assets/Tests/PlayMode/OutputPackageSmokeTests.cs)가 통과한 것이다.
+호환 확인은 Unity 6000.7.0f1, URP 17.7.0에서 했다. "컴파일"은 batch 모드에서 오류 없이 어셈블리가 만들어진 것, "Play 모드"는 [`Assets/Tests/PlayMode/`](../Assets/Tests/PlayMode/)의 스모크 테스트가 통과한 것이다.
 
 | 패키지 | 버전 | 설치 방법 | 컴파일 | Play 모드 | 확인한 날 |
 | --- | --- | --- | --- | --- | --- |
-| UniVRM (`com.vrmc.gltf`, `com.vrmc.vrm`) | 0.131.5 | git URL 태그 `v0.131.5` | 통과 | 아직: VRM 파일을 정한 뒤 불러오기를 확인한다 | 2026-12-16 |
+| UniVRM (`com.vrmc.gltf`, `com.vrmc.vrm`) | 0.131.5 | git URL 태그 `v0.131.5` | 통과 | 통과(Seed-san 런타임 불러오기, Humanoid 뼈, URP MToon10 머티리얼, 30프레임) | 2026-12-16 |
 | KlakSyphon (`jp.keijiro.klak.syphon`) | 1.0.4 | npm 범위 레지스트리 `jp.keijiro` | 통과 | 통과(카메라 캡처 30프레임) | 2026-12-16 |
 | KlakNDI (`jp.keijiro.klak.ndi`) | 2.1.6 | npm 범위 레지스트리 `jp.keijiro` | 통과 | 통과(카메라 캡처 30프레임) | 2026-12-16 |
 | Photon Fusion 2 | 2.1.4 (Build 2500) | `.unitypackage`를 `Assets/Photon/`에 가져옴 | 통과(경고만 있음) | 통과(Single 모드 NetworkRunner 시작과 틱 진행) | 2026-12-16 |
 | Unity Test Framework | 1.9.0 | 에디터 내장 버전 | 통과 | | 2026-12-16 |
 
+- UniVRM 불러오기 테스트는 받은 샘플을 쓴다. 먼저 `python3 Tools/fetch_avatars.py`를 실행하고, 샘플이 없으면 그 테스트는 건너뛴다(Ignored). URP 프로젝트에서는 MToon이 `VRM10/Universal Render Pipeline/MToon10` 셰이더로 자동으로 바뀐다.
 - UniVRM은 VRM 1.0 패키지(`com.vrmc.vrm`)만 넣었다. VRM 0.x 파일도 이 패키지가 불러올 때 1.0으로 바꾼다. 0.x 전용 `com.vrmc.univrm`은 넣지 않았다.
 - Photon Fusion 2.1.4의 요구 사항에는 Unity 6.3.x까지만 적혀 있지만([SDK 다운로드](https://doc.photonengine.com/fusion/current/getting-started/sdk-download)) 6.7에서 컴파일과 Single 모드 실행을 확인했다. Photon 서버에 붙는 Shared·Host 모드는 App ID를 받은 뒤 확인한다.
 - Fusion SDK는 Photon에 로그인한 브라우저로만 받을 수 있다. 로그인 없이 받으면 HTML 페이지가 온다.
@@ -45,5 +46,6 @@
 | Edit 모드 테스트 | `unity test --mode EditMode -o Logs/editmode-results.xml .` |
 | 패키지 받기와 컴파일만(에디터가 닫혀 있을 때) | `/Applications/Unity/Hub/Editor/6000.7.0f1/Unity.app/Contents/MacOS/Unity -batchmode -nographics -quit -projectPath "$PWD" -logFile Logs/batch.log` |
 | 에디터 열기 | `unity open .` |
+| 받는 아바타 샘플 받기 | `python3 Tools/fetch_avatars.py` |
 
 `unity test`는 컴파일이 실패하면 결과 파일을 새로 쓰지 않는다. 지난 결과를 읽지 않도록 실행하기 전에 결과 파일을 지운다. batch 모드 로그에서 오류는 `grep -E 'error CS|Exiting' Logs/batch.log`로 찾는다. `[Licensing::Module] Error: Access token is unavailable`는 Personal 라이선스에서 매번 찍히며 실행에는 영향이 없다.
