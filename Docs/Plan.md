@@ -7,9 +7,9 @@
 1주 차 결과만으로도 보여 줄 수 있는 영상이 나와야 한다.
 
 - Unity 6.7 프로젝트, 패키지 호환 확인, 에이전트 문서
-- 체형이 다른 VRM 아바타 2명을 불러온다
+- 샘플 아바타를 받는 스크립트를 만들고, 체형이 다른 2명을 골라 불러온다
 - 표준 데이터 형식과 `IMotionSource`를 정한다
-- 녹화 댄스 모캡(BVH)을 실시간처럼 UDP로 보내는 Python 송신기
+- 반다이남코 데이터셋의 춤 BVH를 실시간처럼 UDP로 보내는 Python 송신기와 그 데이터셋의 본 매핑표
 - Humanoid 리타기팅으로 두 아바타에 같은 안무를 입힌다
 - OBS로 송출하고 화면 구석에 지연을 표시한다
 
@@ -40,5 +40,5 @@
 ## 확인할 것
 
 - Xsens MVN 실시간 스트리밍 명세의 실제 내용(데이터그램 형식, 좌표계, 본 순서): [명세 PDF](https://www.xsens.com/hubfs/Downloads/Manuals/MVN_real-time_network_streaming_protocol_specification.pdf)
-- 댄스 모캡 데이터와 VRM 모델 2종의 라이선스(재배포, 영상 공개 가능 여부)
+- 데이터와 에셋의 라이선스: [Assets.md](Assets.md) "확인할 것"
 - 맥에서 Unity와 Python의 카메라 접근 권한

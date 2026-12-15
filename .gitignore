@@ -147,3 +147,6 @@ __pycache__/
 *.local.json
 # Unity CLI 테스트 결과
 /test-results*.xml
+# 받는 스크립트로 받은 에셋(재배포 조건 때문에 커밋하지 않는다. Docs/Assets.md)
+/[Aa]ssets/[Aa]vatars/[Dd]ownloaded/
+/[Aa]ssets/[Aa]vatars/[Dd]ownloaded.meta
