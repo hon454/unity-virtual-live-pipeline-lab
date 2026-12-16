@@ -1,6 +1,6 @@
 # 아바타 후보 비교
 
-무대에 세울 두 명을 고르려고 받은 후보의 체형과 시각 품질을 잰 표다(#6, [ADR-0002](../Decisions/0002-visual-quality-budget.md)). 고르는 일은 #7에서 사용자가 한다. 출처와 이용 조건은 [Assets.md](../Assets.md) "아바타"에 있다.
+무대에 세울 두 명을 고르려고 받은 후보의 체형과 시각 품질을 잰 표다(#6, [ADR-0002](../Decisions/0002-visual-quality-budget.md)). 고르는 일은 #7에서 사용자가 했다. 처음에는 VRM1_Constraint_Twist_Sample과 Seed-san(0.85배)을, 다시 열어 AvatarSample_A와 AvatarSample_C를 골랐다(#70에서 무대에 반영). 출처와 이용 조건은 [Assets.md](../Assets.md) "아바타"에 있다.
 
 ## 표
 

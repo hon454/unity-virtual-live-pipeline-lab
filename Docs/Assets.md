@@ -10,16 +10,22 @@
 
 | 아바타 | 쓰임 | 배포처 | 받기 | 영상 공개 | 크레딧 | 상업 이용 | 저장소 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Seed-san | 무대(#7 결정). 루트 균일 스케일 0.85 | [VRM 사양 저장소 샘플](https://github.com/vrm-c/vrm-specification/tree/master/samples/Seed-san) | 받음 | 가능. [VRM Public License 1.0](https://vrm.dev/licenses/1.0/), 메타 `avatarPermission: everyone` | 필요(메타 `creditNotation: required`) | 가능, 법인 포함(메타 `commercialUsage: corporation`) | 넣지 않음. `Tools/fetch_avatars.py`로 받음 |
-| VRM1_Constraint_Twist_Sample | 무대(#7 결정) | [VRM 사양 저장소 샘플](https://github.com/vrm-c/vrm-specification/tree/master/samples/VRM1_Constraint_Twist_Sample) | 받음 | 가능. VRM Public License 1.0, 메타 `avatarPermission: everyone` | 필요 없음(메타 `creditNotation: unnecessary`) | 가능, 법인 포함(메타 `commercialUsage: corporation`) | 넣지 않음. `Tools/fetch_avatars.py`로 받음 |
-| VRoid AvatarSample A·B·C | 무대 후보 | [VRoid Hub](https://hub.vroid.com/characters/2843975675147313744/models/5644550979324015604)(A. B·C 주소는 `Tools/fetch_avatars.py`), VRoid Studio 앱의 프리셋 | 받음. pixiv 로그인과 VRoid Hub 약관 동의가 필요해 사람이 받는다(#35) | 가능. [샘플 모델 이용 조건](https://vroid.pixiv.help/hc/ja/articles/4402394424089)(최종 갱신 2024-12-26)이 영리·비영리를 가리지 않고 상업 활동을 포함한 여러 용도를 허락하고, 촬영한 영상으로 작품을 만드는 것을 예로 든다 | 필요 없음(이용 조건, 메타 `credit=unnecessary`) | 가능, 법인 포함(메타 `corporate_commercial_use=allow`). CC0는 아니다 | 넣지 않음. 정당한 이유 없는 유료 재배포는 금지다. `Tools/fetch_avatars.py`에 받는 법과 SHA-256이 있다 |
+| Seed-san | UniVRM 불러오기 스모크 테스트. M1 무대(#7 첫 결정, 루트 균일 스케일 0.85) | [VRM 사양 저장소 샘플](https://github.com/vrm-c/vrm-specification/tree/master/samples/Seed-san) | 받음 | 가능. [VRM Public License 1.0](https://vrm.dev/licenses/1.0/), 메타 `avatarPermission: everyone` | 필요(메타 `creditNotation: required`) | 가능, 법인 포함(메타 `commercialUsage: corporation`) | 넣지 않음. `Tools/fetch_avatars.py`로 받음 |
+| VRM1_Constraint_Twist_Sample | M1 무대(#7 첫 결정) | [VRM 사양 저장소 샘플](https://github.com/vrm-c/vrm-specification/tree/master/samples/VRM1_Constraint_Twist_Sample) | 받음 | 가능. VRM Public License 1.0, 메타 `avatarPermission: everyone` | 필요 없음(메타 `creditNotation: unnecessary`) | 가능, 법인 포함(메타 `commercialUsage: corporation`) | 넣지 않음. `Tools/fetch_avatars.py`로 받음 |
+| VRoid AvatarSample A·B·C | 무대는 A와 C(#7 결정, 2026-12-16 다시 엶). B는 후보 | [VRoid Hub](https://hub.vroid.com/characters/2843975675147313744/models/5644550979324015604)(A. B·C 주소는 `Tools/fetch_avatars.py`), VRoid Studio 앱의 프리셋 | 받음. pixiv 로그인과 VRoid Hub 약관 동의가 필요해 사람이 받는다(#35) | 가능. [샘플 모델 이용 조건](https://vroid.pixiv.help/hc/ja/articles/4402394424089)(최종 갱신 2024-12-26)이 영리·비영리를 가리지 않고 상업 활동을 포함한 여러 용도를 허락하고, 촬영한 영상으로 작품을 만드는 것을 예로 든다 | 필요 없음(이용 조건, 메타 `credit=unnecessary`) | 가능, 법인 포함(메타 `corporate_commercial_use=allow`). CC0는 아니다 | 넣지 않음. 정당한 이유 없는 유료 재배포는 금지다. `Tools/fetch_avatars.py`에 받는 법과 SHA-256이 있다 |
 | 니코니코 입체짱(Alicia Solid) | 무대 후보 | [공식 페이지](https://3d.nicovideo.jp/alicia/), [VRM 배포 페이지](https://3d.nicovideo.jp/works/td32797) | 받음. 니코니코 계정 로그인과 규약 동의가 필요해 사람이 받는다([규약](https://3d.nicovideo.jp/alicia/rule.html) 제1조 1항 (2), #35) | 가능. 영상 작품과 기술 데모에 쓸 수 있고 공중송신을 허락한다(규약 제3조 1항) | 필요 없음(공식 페이지 "표기 불필요". 콘텐츠 트리 등록은 노력 의무, 제3조 4항) | 개인과 단체는 가능, 법인은 대상이 아님(제1조 1항 (6)). 메타의 폭력·성적 표현은 `Disallow` | 넣지 않음. `Tools/fetch_avatars.py`에 받는 법과 SHA-256이 있다 |
 | [100Avatars](https://github.com/PolygonalMind/100Avatars) Jimmy, Kate, Samuela, LilBro, BigBro | 극단적인 비율의 시험용, VRM 0.x 변환 확인. 시연 영상에는 쓰지 않음 | [제작자 저장소](https://github.com/PolygonalMind/100Avatars) | 받음 | 가능(README "any project", 메타 `allowedUserName: Everyone`) | 필요 없음(메타 `licenseName: CC0`) | 가능. 다만 크게 고치지 않고 그대로 파는 것은 금지(README) | 넣지 않음. `Tools/fetch_avatars.py`로 받음 |
 | VRoid Studio로 직접 만든 아바타(필요할 때) | 키가 작고 머리 비율이 큰 체형 | 직접 제작(VRoid 기본 자산) | - | - | - | - | `.vrm`, `.vroid`를 Git LFS로 넣음 |
 
-무대의 두 명은 #7에서 VRM1_Constraint_Twist_Sample과 Seed-san으로 정했다. 둘의 키 차이가 3.5 cm라서 Seed-san에 루트 균일 스케일 0.85를 걸어 체형 차이를 만든다(약 1.34 m 대 1.62 m). 배치와 스케일 값은 `Assets/VirtualLive/Stage/StageLayout.cs`에 있다.
+무대의 두 명은 #7에서 VRoid AvatarSample_A(1.558 m)와 AvatarSample_C(1.767 m)로 정했다(2026-12-16, 처음 결정을 다시 엶). 키가 21 cm 달라 스케일을 걸지 않는다. 두 파일은 VRM 0.x이고 불러올 때 1.0으로 바뀐다. 배치 값은 `Assets/VirtualLive/Stage/StageLayout.cs`에 있다. 파일이 없으면 무대는 받는 명령을 알리고 멈추고, 무대 테스트는 건너뛴다.
 
-시연 영상, README, 기록 이미지에 Seed-san이 나오면 아래 크레딧을 적는다(메타 `creditNotation: required`). 값은 파일 메타의 `name`, `copyrightInformation`, `licenseUrl`이다.
+M1의 무대는 VRM1_Constraint_Twist_Sample과 Seed-san(루트 균일 스케일 0.85, 약 1.34 m 대 1.62 m)이었다. M1 기록 이미지와 시연 영상에는 이 둘이 나온다.
+
+AvatarSample_A와 C는 크레딧이 필요 없지만(이용 조건, 메타 `credit=unnecessary`) 시연 영상, README, 기록 이미지에 출처를 함께 적는다. 값은 파일 메타의 `title`, `author`다.
+
+> VRoid AvatarSample_A, AvatarSample_C — VRoid Project, VRoid 샘플 모델 이용 조건 (https://vroid.pixiv.help/hc/ja/articles/4402394424089)
+
+M1 기록에 Seed-san이 나오면 아래 크레딧을 적는다(메타 `creditNotation: required`). 값은 파일 메타의 `name`, `copyrightInformation`, `licenseUrl`이다.
 
 > Seed-san © VirtualCast, Inc. — VRM Public License 1.0 (https://vrm.dev/licenses/1.0/), VRM 사양 저장소 샘플
 

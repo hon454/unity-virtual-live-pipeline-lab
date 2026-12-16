@@ -135,10 +135,10 @@ class PrerequisiteTests(unittest.TestCase):
         self.assertEqual(run_demo.missing_prerequisites(root, clip), [])
 
     def test_missing_avatar_names_fetch_command_and_file(self):
-        root, clip = self.make_root(avatars=["Seed-san.vrm"])
+        root, clip = self.make_root(avatars=["AvatarSample_A.vrm"])
         missing = run_demo.missing_prerequisites(root, clip)
         self.assertEqual(len(missing), 1)
-        self.assertIn("VRM1_Constraint_Twist_Sample.vrm", missing[0][0])
+        self.assertIn("AvatarSample_C.vrm", missing[0][0])
         self.assertEqual(missing[0][1], "python3 Tools/fetch_avatars.py")
 
     def test_main_stops_before_touching_unity_when_missing(self):
@@ -215,7 +215,7 @@ class PlayTests(unittest.TestCase):
         self.assertTrue(line.startswith("[Stage] ready: 2 avatars"))
 
     def test_missing_avatar_log_is_an_error(self):
-        cli = FakeCli(console=[[{"message": "[Stage] avatar files missing in X: Seed-san.vrm."}]])
+        cli = FakeCli(console=[[{"message": "[Stage] avatar files missing in X: AvatarSample_C.vrm."}]])
         with self.assertRaises(run_demo.DemoError):
             make_demo(cli).wait_stage_ready(10, "s1")
 

@@ -78,18 +78,17 @@ namespace VirtualLive.Tests
         }
 
         [UnityTest]
-        public IEnumerator Stage_TwoAvatars_StandSideBySide_WithDecidedScale()
+        public IEnumerator Stage_TwoAvatars_StandSideBySide_WithoutScale()
         {
             var bootstrap = NewBootstrap();
             yield return BuildOrIgnore(bootstrap);
 
             var avatars = bootstrap.Rig.Avatars;
             Assert.That(avatars.Select(a => a.Spec.FileName),
-                Is.EqualTo(new[] { "VRM1_Constraint_Twist_Sample.vrm", "Seed-san.vrm" }));
-            var seed = avatars.Single(a => a.Spec.FileName == "Seed-san.vrm");
-            Assert.That(seed.Instance.transform.localScale, Is.EqualTo(Vector3.one * 0.85f));
-            var twist = avatars.Single(a => a.Spec.FileName == "VRM1_Constraint_Twist_Sample.vrm");
-            Assert.That(twist.Instance.transform.localScale, Is.EqualTo(Vector3.one));
+                Is.EqualTo(new[] { "AvatarSample_A.vrm", "AvatarSample_C.vrm" }));
+            // 키 차이(1.558 m 대 1.767 m)가 체형 차이를 만들므로 스케일을 걸지 않는다.
+            foreach (var a in avatars)
+                Assert.That(a.Instance.transform.localScale, Is.EqualTo(Vector3.one), a.Spec.Name);
 
             // 나란히: 같은 깊이, 같은 높이에서 좌우로 떨어져 정면을 본다.
             var a0 = avatars[0].Instance.transform.position;
