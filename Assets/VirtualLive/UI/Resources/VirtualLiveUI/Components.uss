@@ -1,0 +1,71 @@
+/* 운영자 화면의 공통 부품과 지연 표시. 값은 Tokens.uss의 변수만 쓴다. */
+.vl-panel {
+    background-color: var(--vl-color-surface);
+    border-left-width: var(--vl-border-width);
+    border-right-width: var(--vl-border-width);
+    border-top-width: var(--vl-border-width);
+    border-bottom-width: var(--vl-border-width);
+    border-left-color: var(--vl-color-border);
+    border-right-color: var(--vl-color-border);
+    border-top-color: var(--vl-color-border);
+    border-bottom-color: var(--vl-color-border);
+    border-top-left-radius: var(--vl-radius);
+    border-top-right-radius: var(--vl-radius);
+    border-bottom-left-radius: var(--vl-radius);
+    border-bottom-right-radius: var(--vl-radius);
+    padding-left: var(--vl-space-4);
+    padding-right: var(--vl-space-4);
+    padding-top: var(--vl-space-3);
+    padding-bottom: var(--vl-space-3);
+}
+
+.vl-title {
+    -unity-font-definition: initial;
+    -unity-font: url("Fonts/NotoSansKR-Bold.otf");
+    font-size: var(--vl-font-size-body);
+    color: var(--vl-color-text);
+    margin-bottom: var(--vl-space-2);
+    padding: 0;
+}
+
+.vl-row {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.vl-key {
+    font-size: var(--vl-font-size-body);
+    color: var(--vl-color-text-muted);
+    margin-right: var(--vl-space-6);
+    padding: 0;
+}
+
+.vl-value {
+    -unity-font-definition: initial;
+    -unity-font: url("Fonts/NotoSansKR-Bold.otf");
+    font-size: var(--vl-font-size-value);
+    color: var(--vl-color-accent);
+    -unity-text-align: middle-right;
+    padding: 0;
+}
+
+.vl-caption {
+    font-size: var(--vl-font-size-caption);
+    color: var(--vl-color-text-muted);
+    margin-top: var(--vl-space-2);
+    padding: 0;
+}
+
+/* 지연 표시: 화면 오른쪽 위 구석 */
+.vl-latency {
+    position: absolute;
+    top: var(--vl-space-6);
+    right: var(--vl-space-6);
+    min-width: 220px;
+}
+
+/* 최근 구간에 받은 프레임이 없을 때 */
+.vl-latency--idle .vl-value {
+    color: var(--vl-color-text-muted);
+}
