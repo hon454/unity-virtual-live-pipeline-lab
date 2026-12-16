@@ -6,6 +6,10 @@ BVH 원본 뼈대를 파일의 좌표계와 단위 그대로 보낸다. 오일�
 곱한 값)에 맞춰 매 프레임 보내고, 보내기 직전에 송신 시각 t0(이 기기 벽시계, 마이크로초)을
 싣는다. 클립 목록 끝에 닿으면 처음부터 다시 재생한다.
 
+바퀴가 돌거나 다음 클립으로 넘어갈 때 루트의 수평 위치(x, z)를 이어 붙인다. 새 클립의 첫 프레임은
+직전 프레임 자리에서 시작하고, 그 차이는 짧은 시간에 걸쳐 0으로 줄어 클립 본래 자리로 돌아간다
+(Playlist 참고). 높이(y)는 클립 값 그대로다.
+
     python3 Tools/bvh_udp_sender.py                                   # 기본 두 클립, 127.0.0.1:39600
     python3 Tools/bvh_udp_sender.py --clip MotionData/BandaiNamco/dataset-1_dance-short_normal_001.bvh \\
         --host 127.0.0.1 --port 39600 --speed 1.0 --duration 10
@@ -37,6 +41,10 @@ MAX_LAG = 0.25  # 이만큼 넘게 밀리면 몰아 보내지 않고 일정을 �
 # 시계를 돌며 기다린다. margin은 최근에 잰 sleep 지연을 따라가고 SPIN~MAX_SPIN 안에 있다.
 SPIN = 0.001
 MAX_SPIN = 0.012  # 시계를 돌며 기다리는 margin의 상한
+# 바퀴 경계에서 이어 붙인 수평 위치 차이를 클립 본래 자리로 되돌리는 보간.
+# smoothstep의 가장 빠른 속도는 평균의 1.5배다. 이 속도가 ROOT_BLEND_SPEED를 넘지 않게 길이를 잡는다.
+ROOT_BLEND_SPEED = 60.0  # 클립 단위/초. 반다이남코 클립은 센티미터라 0.6 m/s
+ROOT_BLEND_MIN = 1.0  # 초
 
 
 class ClipStream:
@@ -51,6 +59,9 @@ class ClipStream:
         )
         # 몸의 이동을 싣는 관절. 프레임의 루트 위치는 이 관절의 세계 위치다.
         self.motion_root = bvh_reader.motion_root_index(clip)
+        # 위치 채널이 움직이지 않는 클립은 이어 붙이지 않는다. 받는 쪽이 원점 고정 루트로 알아보는
+        # 값(ARCHITECTURE.md "루트 위치")을 바꾸지 않기 위해서다.
+        self.moves = _position_moves(clip, self.motion_root)
 
     @property
     def frame_count(self):
@@ -68,25 +79,86 @@ class ClipStream:
         return root, rotations
 
 
-class Playlist:
-    """클립을 순서대로 잇고 끝에 닿으면 처음으로 돌아간다."""
+def _position_moves(clip, index):
+    joint = clip.joints[index]
+    cols = [joint.channel_start + k for k, c in enumerate(joint.channels)
+            if c in bvh_reader.POSITION_CHANNELS]
+    first = clip.frames[0]
+    return any(abs(frame[col] - first[col]) > 1e-3 for frame in clip.frames for col in cols)
 
-    def __init__(self, streams):
+
+def _smoothstep(t):
+    t = min(1.0, max(0.0, t))
+    return t * t * (3.0 - 2.0 * t)
+
+
+class Playlist:
+    """클립을 순서대로 잇고 끝에 닿으면 처음으로 돌아간다.
+
+    경계(한 바퀴가 끝나거나 다음 클립으로 넘어갈 때)에서 루트의 수평 위치를 잇는다. 새 클립의
+    첫 프레임에 "직전에 보낸 루트 - 새 클립 첫 루트"만큼의 수평 오프셋을 더하고, 이 오프셋을
+    smoothstep으로 0까지 줄인다. 보간이 끝나면 클립 위치 그대로다. 그래서 루트는 늘 클립 본래
+    경로와 그 경로의 끝·처음 사이에만 있어서, 오래 돌려도 무대 밖으로 나가지 않는다.
+    """
+
+    def __init__(self, streams, blend_speed=ROOT_BLEND_SPEED, blend_min=ROOT_BLEND_MIN):
         if not streams:
             raise ValueError("at least one clip")
+        if blend_speed <= 0:
+            raise ValueError("blend_speed must be positive")
         self.streams = streams
         self.clip_index = 0
         self.frame_index = 0
+        self.blend_speed = blend_speed
+        self.blend_min = blend_min
+        self._offset = (0.0, 0.0)  # 보간을 시작할 때의 수평 오프셋(x, z)
+        self._blend_frames = 0  # 보간 길이(프레임). 0이면 보간하지 않는다
+        self._blend_index = 0
+        self._last_root = None  # 직전에 pose()가 돌려준 루트 위치
 
     @property
     def current(self):
         return self.streams[self.clip_index]
 
+    def root_offset(self):
+        """지금 프레임에 더하는 수평 오프셋(x, z)."""
+        if self._blend_index >= self._blend_frames:
+            return 0.0, 0.0
+        w = 1.0 - _smoothstep(self._blend_index / self._blend_frames)
+        return self._offset[0] * w, self._offset[1] * w
+
+    def pose(self):
+        """지금 프레임의 (루트 위치, 관절별 로컬 회전). 루트에는 이어 붙인 오프셋이 들어 있다."""
+        root, rotations = self.current.pose(self.frame_index)
+        dx, dz = self.root_offset()
+        root = (root[0] + dx, root[1], root[2] + dz)
+        self._last_root = root
+        return root, rotations
+
     def advance(self):
         self.frame_index += 1
+        self._blend_index += 1
         if self.frame_index >= self.current.frame_count:
             self.frame_index = 0
             self.clip_index = (self.clip_index + 1) % len(self.streams)
+            self._start_blend()
+
+    def _start_blend(self):
+        self._blend_frames = 0
+        self._blend_index = 0
+        stream = self.current
+        if self._last_root is None or not stream.moves:
+            return
+        first = stream.pose(0)[0]
+        dx = self._last_root[0] - first[0]
+        dz = self._last_root[2] - first[2]
+        distance = (dx * dx + dz * dz) ** 0.5
+        if distance < 1e-6:
+            return
+        seconds = max(self.blend_min, 1.5 * distance / self.blend_speed)
+        self._offset = (dx, dz)
+        # 한 바퀴 안에 끝나게 자른다. 그래야 다음 경계의 오프셋이 쌓이지 않는다
+        self._blend_frames = min(stream.frame_count, max(1, round(seconds / stream.frame_time)))
 
 
 class PassThrough:
@@ -144,7 +216,7 @@ class Sender:
 
     def _make_frame(self):
         stream = self.playlist.current
-        root, rotations = stream.pose(self.playlist.frame_index)
+        root, rotations = self.playlist.pose()
         frame = joint_stream.Frame(
             source_id=stream.source_id,
             skeleton_id=stream.skeleton.skeleton_id,
