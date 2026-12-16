@@ -4,9 +4,9 @@
 
 ## 처음 클론했을 때
 
-1. Photon Fusion SDK를 받아 넣는다: `Tools/import_photon_fusion.sh <받은 .unitypackage>`. SDK는 저장소에 없다. 받는 일은 로그인이 필요해 사람이 한다(`needs-human`).
-2. 아바타 샘플을 받는다: `python3 Tools/fetch_avatars.py`.
-3. Play 모드 테스트로 환경을 확인한다.
+1. 아바타 샘플을 받는다: `python3 Tools/fetch_avatars.py`.
+2. Play 모드 테스트로 환경을 확인한다. 데모와 테스트는 Photon SDK 없이 돈다. SDK가 없으면 Fusion 테스트(`Assets/Tests/PlayMode.Fusion/`)만 컴파일되지 않는다.
+3. 네트워크 작업을 하거나 Fusion 테스트까지 돌리려면 Photon Fusion SDK를 받아 넣는다: `Tools/import_photon_fusion.sh <받은 .unitypackage>`. SDK는 저장소에 없다. 받는 일은 로그인이 필요해 사람이 한다(`needs-human`).
 
 ## 에디터와 batch 모드
 
@@ -26,7 +26,7 @@
 
 ## 테스트
 
-- EditMode 테스트는 `Assets/Tests/EditMode/`, PlayMode 테스트는 `Assets/Tests/PlayMode/`에 둔다.
+- EditMode 테스트는 `Assets/Tests/EditMode/`, PlayMode 테스트는 `Assets/Tests/PlayMode/`에 둔다. Photon Fusion을 참조하는 테스트만 `Assets/Tests/PlayMode.Fusion/`에 둔다. 그 어셈블리는 SDK가 있을 때만 컴파일된다([Environment.md](../Environment.md) "패키지").
 - 순수 로직(데이터 형식, 필터, 패킷 직렬화)은 EditMode로, Unity 런타임이 필요한 것(아바타, 렌더링, 네트워크 러너)은 PlayMode로 테스트한다.
 - 화면을 확인할 때는 고정 카메라를 RenderTexture로 렌더링해 PNG로 저장한다. 사용자의 화면을 녹화하지 않는다.
 - PlayMode 테스트의 PNG 저장, 셰이더 컴파일 대기, 고정값 녹화 읽기, 받는 아바타 파일 확인은 `Assets/Tests/PlayMode/PlayModeTestSupport.cs`의 도우미를 쓴다. 새 테스트에 같은 코드를 다시 쓰지 않는다.

@@ -9,7 +9,8 @@
 - 끝나는 때: Ctrl+C, --duration이 지남, 에디터에서 Play를 끔, 에디터나 송신기가 꺼짐.
   끝나면 송신기를 멈추고, 아직 Play 중이면 Play를 끈다. --batchmode로 이 명령이 연 에디터는 닫는다.
   에디터가 열리는 중에 Ctrl+C를 눌러도 그 batchmode 에디터를 멈춘다. 창이 있는 에디터는 열어 둔다.
-- Photon SDK나 아바타 파일이 없으면 준비 명령을 알려 주고 아무것도 띄우지 않는다.
+- 아바타 파일이나 BVH 클립이 없으면 준비 명령을 알려 주고 아무것도 띄우지 않는다.
+  Photon SDK는 데모에 필요 없다(Fusion 테스트만 SDK가 있을 때 컴파일된다).
 
 무대는 MotionSource가 비어 있으면 UDP 39600에서 BVH 소스를 직접 연다(StageBootstrap).
 그래서 이 명령은 무대 코드를 바꾸지 않고 송신기와 에디터만 다룬다.
@@ -33,10 +34,8 @@ SENDER = ROOT / "Tools" / "bvh_udp_sender.py"
 # StageLayout.Avatars의 파일 이름. 바뀌면 여기도 고친다(테스트가 두 곳을 맞춰 본다).
 AVATAR_DIR = Path("Assets") / "Avatars" / "Downloaded"
 AVATAR_FILES = ("VRM1_Constraint_Twist_Sample.vrm", "Seed-san.vrm")
-PHOTON_MARKER = Path("Assets") / "Photon" / "Fusion"
 
 FETCH_AVATARS = "python3 Tools/fetch_avatars.py"
-IMPORT_PHOTON = "Tools/import_photon_fusion.sh <받은 .unitypackage>"
 
 STAGE_READY = "[Stage] ready"
 STAGE_FAILURES = ("[Stage] avatar files missing", "[Stage] failed")
@@ -52,8 +51,6 @@ class DemoError(Exception):
 def missing_prerequisites(root, clip):
     """없는 준비물과 그것을 준비하는 명령을 (무엇, 명령) 목록으로 돌려준다."""
     missing = []
-    if not (root / PHOTON_MARKER).is_dir():
-        missing.append(("Photon Fusion SDK (Assets/Photon/Fusion)", IMPORT_PHOTON))
     avatars = [name for name in AVATAR_FILES if not (root / AVATAR_DIR / name).is_file()]
     if avatars:
         missing.append((f"아바타 파일 ({', '.join(avatars)})", FETCH_AVATARS))
