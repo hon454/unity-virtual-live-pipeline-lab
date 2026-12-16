@@ -405,6 +405,36 @@ namespace VirtualLive.Tests
             Debug.Log($"[RetargetTest] polish evidence: frame {sequence}, {StageLayout.Shots.Length} shots in {PolishDir}");
         }
 
+        // Evidence: 안무 첫머리(#126). 짧은 클립은 처음 약 9초 동안 무대 중심보다 1.9 m 뒤에 서 있다.
+        // 그 자리의 한 프레임(시퀀스 90)을 Wide 구도로 그린다. 조명이 그 깊이까지 닿는지 전후로 본다.
+        public const int DanceStartFrameIndex = 3;
+
+        [UnityTest, Explicit("Evidence capture"), Category("Evidence")]
+        public IEnumerator Evidence_DanceStart_RendersWideShotAtBackOfStage()
+        {
+            var recording = Recording.Load(PlayModeTestSupport.RetargetRecordingPath);
+            var source = NewSource();
+            StageBootstrap bootstrap = null;
+            yield return BuildStageOrIgnore(source, b => bootstrap = b);
+            var camera = bootstrap.Director.OutputCamera;
+
+            using var sender = new UdpClient(AddressFamily.InterNetwork);
+            var (sequence, packet) = recording.Frames[DanceStartFrameIndex];
+            bootstrap.Director.Cut(StageShot.Wide);
+            yield return SendAndWaitApplied(sender, source, bootstrap.Retargeter, recording, sequence, packet);
+            yield return PlayModeTestSupport.WaitForShaders(() => PlayModeTestSupport.RenderScratch(camera));
+            yield return SendAndWaitApplied(sender, source, bootstrap.Retargeter, recording, sequence, packet);
+            for (var i = 0; i < 3; i++) yield return null;
+
+            Directory.CreateDirectory(PolishDir);
+            var path = Path.Combine(PolishDir, "DanceStart_Wide.png");
+            PlayModeTestSupport.SaveCameraPng(camera, path, 1920, 1080);
+            foreach (var a in bootstrap.Rig.Avatars)
+                Debug.Log($"[RetargetTest] dance start {a.Spec.Name}: body center " +
+                          $"{a.Instance.GetComponentsInChildren<SkinnedMeshRenderer>().First().bounds.center}");
+            Debug.Log($"[RetargetTest] dance start evidence: frame {sequence} in {path}");
+        }
+
         // ---------- helpers ----------
 
         GameObject NewObject(string name)

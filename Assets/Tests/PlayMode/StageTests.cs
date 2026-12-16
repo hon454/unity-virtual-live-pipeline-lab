@@ -176,6 +176,111 @@ namespace VirtualLive.Tests
             director.Cut(StageLayout.FirstShot);
         }
 
+        // 블룸은 톤매핑 전 HDR 색에서 임계를 넘는 픽셀만 번지게 한다(URP는 임계를 감마 값으로 받아 선형으로 바꾼다).
+        // 아바타만 포스트 프로세싱 없이 HDR로 그려, 얼굴과 흰 옷을 포함한 아바타 픽셀이 임계 밑에 있는지 본다.
+        [UnityTest]
+        public IEnumerator Stage_AvatarBrightness_StaysBelowBloomThreshold()
+        {
+            var bootstrap = NewBootstrap();
+            yield return BuildOrIgnore(bootstrap);
+            var rig = bootstrap.Rig;
+            yield return WaitForShaders(rig.Director.OutputCamera);
+
+            Assert.That(rig.PostProcessVolume.sharedProfile.TryGet(out Bloom bloom), Is.True);
+            var threshold = Mathf.GammaToLinearSpace(bloom.threshold.value);
+            foreach (var spec in StageLayout.Shots)
+            {
+                rig.Director.Cut(spec.Shot);
+                for (var i = 0; i < 3; i++) yield return null;
+                var stats = AvatarHdr(rig);
+                Debug.Log($"[StageTest] {spec.Shot} avatar HDR max channel: {stats}, bloom threshold (linear) {threshold:0.000}");
+                Assert.That(stats.P999, Is.LessThan(threshold), $"{spec.Shot}: avatar pixels reach bloom");
+            }
+            rig.Director.Cut(StageLayout.FirstShot);
+        }
+
+        // 안무 첫머리에 아바타는 무대 중심보다 1.9 m 뒤에 선다(짧은 클립 시퀀스 0~280, M2 시연 obs.mp4 첫 몇 초).
+        // 그 깊이에서도 주광이 닿아 중심에 섰을 때만큼 밝아야 한다.
+        public const float DanceStartDepth = -1.9f;
+
+        [UnityTest]
+        public IEnumerator Stage_AvatarsAtDanceStartDepth_AreLitLikeAtCenter()
+        {
+            var bootstrap = NewBootstrap();
+            yield return BuildOrIgnore(bootstrap);
+            var rig = bootstrap.Rig;
+            yield return WaitForShaders(rig.Director.OutputCamera);
+            rig.Director.Cut(StageShot.Wide);
+            for (var i = 0; i < 3; i++) yield return null;
+
+            var center = AvatarHdr(rig);
+            foreach (var a in rig.Avatars) a.Instance.transform.position += new Vector3(0f, 0f, DanceStartDepth);
+            for (var i = 0; i < 3; i++) yield return null;
+            var back = AvatarHdr(rig);
+            foreach (var a in rig.Avatars) a.Instance.transform.position -= new Vector3(0f, 0f, DanceStartDepth);
+
+            var ratio = back.Mean / center.Mean;
+            Debug.Log($"[StageTest] avatar HDR at center: {center}; at z {DanceStartDepth}: {back}; mean ratio {ratio:0.00}");
+            Assert.That(ratio, Is.GreaterThan(0.8f), "avatars at the back of the stage fall out of the key light");
+        }
+
+        readonly struct HdrStats
+        {
+            public readonly int Pixels;
+            public readonly float Mean, P99, P999, Max;
+
+            public HdrStats(int pixels, float mean, float p99, float p999, float max)
+            {
+                Pixels = pixels;
+                Mean = mean;
+                P99 = p99;
+                P999 = p999;
+                Max = max;
+            }
+
+            public override string ToString() => string.Format(CultureInfo.InvariantCulture,
+                "pixels {0}, mean {1:0.000}, p99 {2:0.000}, p99.9 {3:0.000}, max {4:0.000}", Pixels, Mean, P99, P999, Max);
+        }
+
+        // 출력 카메라로 아바타만 그린 HDR 픽셀의 최대 채널 값(조명 결과, 포스트 프로세싱 전) 분포.
+        static HdrStats AvatarHdr(StageRig rig)
+        {
+            const int probeLayer = 31, width = 960, height = 540;
+            var camera = rig.Director.OutputCamera;
+            var data = camera.GetUniversalAdditionalCameraData();
+            var layers = rig.Avatars.SelectMany(a => a.Instance.GetComponentsInChildren<Renderer>(true))
+                .Select(r => (r.gameObject, r.gameObject.layer)).Distinct().ToArray();
+            var (mask, post, background) = (camera.cullingMask, data.renderPostProcessing, camera.backgroundColor);
+            foreach (var (go, _) in layers) go.layer = probeLayer;
+            camera.cullingMask = 1 << probeLayer;
+            data.renderPostProcessing = false;
+            camera.backgroundColor = Color.clear;
+
+            var rt = RenderTexture.GetTemporary(width, height, 24, RenderTextureFormat.ARGBHalf);
+            camera.targetTexture = rt;
+            camera.Render();
+            camera.targetTexture = null;
+            var active = RenderTexture.active;
+            RenderTexture.active = rt;
+            var tex = new Texture2D(width, height, TextureFormat.RGBAHalf, false, true);
+            tex.ReadPixels(new Rect(0, 0, width, height), 0, 0);
+            tex.Apply();
+            RenderTexture.active = active;
+            RenderTexture.ReleaseTemporary(rt);
+
+            foreach (var (go, layer) in layers) go.layer = layer;
+            camera.cullingMask = mask;
+            data.renderPostProcessing = post;
+            camera.backgroundColor = background;
+
+            var values = tex.GetPixels().Select(c => Mathf.Max(c.r, Mathf.Max(c.g, c.b))).Where(v => v > 0.002f)
+                .OrderBy(v => v).ToArray();
+            Object.Destroy(tex);
+            Assert.That(values.Length, Is.GreaterThan(1000), "avatars not in view");
+            float At(float q) => values[Mathf.Min(values.Length - 1, (int)(q * values.Length))];
+            return new HdrStats(values.Length, values.Average(), At(0.99f), At(0.999f), values[values.Length - 1]);
+        }
+
         // 구도마다 한 번씩 그려 셰이더 컴파일을 일으키고, 끝나기를 기다린다.
         static IEnumerator WaitForShaders(Camera camera)
         {
