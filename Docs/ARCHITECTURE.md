@@ -147,7 +147,7 @@ flowchart LR
 | `BoneRotations` | `Quaternion[55]` | `HumanBodyBones` 순서의 정규화 로컬 회전 |
 | `BoneConfidence` | `float[55]`, 0\~1 | 관절별 신뢰도. 0이면 그 뼈는 이 프레임에 값이 없다(추적 안 함, 가림) |
 | `IsFilled` | bool | 클린업이 끊긴 동안 메운 프레임이면 true. 마지막 자세와 시각을 되풀이한다. 어댑터는 쓰지 않는다 |
-| `Face` | `FaceFrame` | 얼굴. 자리만 있다(`HasData`, 블렌드셰이프 52개, 머리 회전, 시선). 웹캠 어댑터(M3)가 채운다 |
+| `Face` | `FaceFrame` | 얼굴. 자리만 있다(`HasData`, 블렌드셰이프 52개, 머리 회전, 시선). 웹캠 어댑터(M4)가 채운다 |
 
 - **정규화 로컬 회전:** Unity 좌표계(왼손, Y 위, +Z 정면, 미터)에서 기준 T자세일 때 모든 뼈가 identity이고, 각 회전은 휴머노이드 부모 뼈의 정규화 좌표계 기준이다. 아바타마다 다른 뼈 축과 기준 자세는 리타기팅이 흡수한다.
 - `MotionFrame`은 다시 쓰는 버퍼다. 한 번 만들고 `CopyFrom`으로 채워 프레임마다 할당하지 않는다.

@@ -25,7 +25,7 @@
 ## 커밋 메시지
 
 - [Conventional Commits](https://www.conventionalcommits.org/)다: `type(scope): summary`. summary는 소문자로 시작하는 영어 명령형이다.
-- type: `feat`, `fix`, `refactor`, `test`, `docs`, `build`, `chore`, `perf`, `style`. `style`은 시각 다듬기([ADR-0002](../Decisions/0002-visual-quality-budget.md))에 쓴다.
+- type: `feat`, `fix`, `refactor`, `test`, `docs`, `build`, `chore`, `perf`, `style`. `style`은 시각 다듬기([ADR-0002](../Decisions/0002-visual-quality-budget.md), [ADR-0003](../Decisions/0003-character-quality-milestone.md))에 쓴다.
 - 제목만으로 이유가 분명하지 않으면 빈 줄 뒤에 영어 본문을 붙인다: 바꾼 이유, 달라진 동작, 근거가 된 실행 라벨.
 - 이슈와 PR 제목도 같은 형식이다. squash merge한 커밋 제목이 PR 제목이 된다.
 
@@ -38,6 +38,7 @@
 | `retarget` | Humanoid 리타기팅, 아바타별 보정 |
 | `ik` | IK 보정 |
 | `stage` | 무대, 아바타 배치, 카메라 |
+| `avatar` | 아바타 불러오기, 머티리얼과 셰이더(MToon 등) |
 | `output` | 송출(Syphon), 지연 표시 |
 | `network` | Photon 역할 세션, 포즈 패킷 |
 | `console` | 운영자 콘솔 |
