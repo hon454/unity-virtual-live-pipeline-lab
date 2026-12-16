@@ -1,16 +1,19 @@
 # Unity 버추얼 라이브 파이프라인 실험실
 
-녹화 모캡으로 클린업부터 송출까지, 입력이 나빠져도 무대 화면을 지키는 Unity 제작 툴이다. Unity 6.7 LTS로 만든다.
+녹화된 댄스 모션캡처를 실시간 스트림처럼 받아, 체형이 다른 VRM 아바타 두 명에게 같은 프레임으로 입히고, Syphon으로 OBS에 송출하는 Unity 6.7 제작 툴이다. 모션캡처 장비 없이 녹화 데이터와 맥북 한 대로 만들었다.
 
-녹화된 댄스 모션캡처 데이터를 실시간 스트림처럼 흘려보내고, 체형이 다른 VRM 아바타 두 명이 같은 안무를 춘다. 모션은 매 프레임 클린업, Humanoid 리타기팅, 아바타별 보정과 IK를 거쳐 OBS로 송출된다. 모션 오퍼레이터와 카메라 디렉터는 다른 클라이언트에서 Photon으로 같은 장면에 접속한다(맥 한 대에서도 Photon 클라우드를 거친다). 모션캡처 장비 없이 녹화 데이터와 맥북으로 만든다. 장비가 생기면 입력 어댑터 하나만 더하도록 입력 계층을 나눈다.
+[![M1 시연 영상: 두 아바타가 같은 안무를 추고 OBS로 송출된다](Docs/Evidence/2026-12-16-m1-demo/thumb.png)](https://youtu.be/Tr0TjjZMtlA)
 
-이 프로젝트가 답할 질문은 하나다.
+*시연 30초(유튜브). 왼쪽 VRM1_Constraint_Twist_Sample, 오른쪽 Seed-san(0.85배).*
 
-> 입력이 나빠져도(가림, 떨림, 끊김, 네트워크 흔들림) 무대 화면을 어떻게 지키는가?
+## 되는 것
 
-## 상태
-
-Unity 6.7 URP 프로젝트와 송출·아바타 패키지의 호환 확인까지 했다. 계획은 [Docs/ROADMAP.md](Docs/ROADMAP.md), 구조는 [Docs/ARCHITECTURE.md](Docs/ARCHITECTURE.md), 작업 방식은 [AGENTS.md](AGENTS.md)에 있다. 개발 과정은 [Docs/Evidence/](Docs/Evidence/README.md)에 남긴다.
+- Python 송신기가 BVH 클립을 원래 속도로 UDP에 흘려보낸다. Unity는 그것을 실시간 입력처럼 받는다.
+- 입력 어댑터가 BVH 뼈 이름과 좌표계를 표준 모션 프레임(Humanoid 뼈 회전, 엉덩이 위치, 송신·수신 시각, 신뢰도)으로 바꾼다. 그 뒤 단계는 입력이 무엇인지 모른다.
+- Humanoid 근육 공간을 거쳐 키가 다른 두 아바타에 같은 프레임을 입힌다.
+- 무대(바닥, 3점 조명과 림 라이트, 포스트 프로세싱, 카메라 구도 3개)는 런타임에 코드로 만든다.
+- 무대 카메라를 Syphon으로 OBS에 보내고, Unity 화면 구석에 입력 수신부터 렌더 끝까지의 지연(최근 2초 평균·최대)을 보인다.
+- 입력이 끊기거나 깨진 패킷과 NaN이 들어와도 예외 없이 마지막 자세를 유지한다.
 
 ## 직접 돌려 보기
 
@@ -20,60 +23,57 @@ python3 Tools/run_demo.py
 
 BVH 송신기를 백그라운드로 켜고, 이 프로젝트를 연 Unity 에디터(없으면 새로 연다)에서 데모 장면을 열어 Play 모드로 들어간다. Ctrl+C로 끝내면 송신기와 Play 모드도 함께 멈춘다. Photon SDK나 아바타 파일이 없으면 준비 명령을 알려 주고 멈춘다. 옵션은 `--help`에 있다.
 
-## 개발 로그
-
-마일스톤마다 무엇을 만들었고, 왜 그렇게 했고, 어디서 막혔는지를 한 편씩 쓴다. 목록과 쓰는 법은 [Docs/DevLog/](Docs/DevLog/README.md)에 있다.
-
-| 마일스톤 | 한 줄 | 글 |
-| --- | --- | --- |
-| M1 | 두 아바타가 녹화 안무를 추고 송출된다 | 마무리 때 쓴다 |
-
 ## 구조
 
 ```mermaid
 flowchart LR
     subgraph Sources["입력 (별도 프로세스)"]
-        Rec["녹화 모캡 송신기<br/>BVH · 결함 주입"]
+        Rec["BVH 송신기<br/>녹화 모캡"]
         Xs["Xsens MVN 형식 송신기"]
-        Cam["웹캠 추적기<br/>얼굴 · 상체"]
+        Cam["웹캠 추적기"]
     end
     subgraph Unity["Unity 제작 툴"]
-        Ad["입력 어댑터"] --> Std["표준 데이터<br/>휴머노이드 본 + ARKit 52<br/>시각 · 신뢰도"]
-        Std --> Clean["실시간 클린업<br/>Update"]
-        Clean --> Ret["Humanoid 리타기팅<br/>아바타별 보정"]
-        Ret --> IK["IK 보정<br/>LateUpdate"]
-        IK --> Stage["무대<br/>VRM 아바타 2명 · 카메라"]
-        Stage --> Out["송출<br/>Syphon 또는 NDI"]
-        Console["운영자 콘솔"] --- Stage
-        Net["Photon 역할 세션<br/>모션 오퍼레이터 · 카메라 디렉터"] --- Stage
+        Ad["입력 어댑터"] --> Std["표준 모션 프레임"]
+        Std -.-> Clean["클린업"]
+        Clean -.-> Ret
+        Std --> Ret["Humanoid 리타기팅"]
+        Ret -.-> IK["IK 보정"]
+        IK -.-> Stage
+        Ret --> Stage["무대<br/>VRM 아바타 2명 · 카메라"]
+        Stage --> Out["Syphon 송출<br/>지연 표시"]
+        Console["운영자 콘솔"] -.- Stage
+        Net["Photon 역할 세션"] -.- Stage
     end
     Rec -- UDP --> Ad
-    Xs -- UDP --> Ad
-    Cam -- UDP --> Ad
+    Xs -.-> Ad
+    Cam -.-> Ad
     Out --> OBS["OBS"]
+
+    classDef planned fill:#f2f2f2,stroke:#9e9e9e,stroke-dasharray:4 3,color:#8a8a8a
+    class Xs,Cam,Clean,IK,Console,Net planned
 ```
 
-- **입력:** 녹화된 댄스 모캡(BVH)을 실시간처럼 보내는 송신기가 주 입력이다. 송신기는 관절 가림, 떨림, 끊김을 일부러 넣을 수 있다. Xsens MVN의 공개 스트리밍 형식을 흉내 내는 송신기로 "새 장비 = 어댑터 1개"를 보인다. 웹캠은 얼굴 표정과 상체만 받는 보조 입력이다.
-- **표준 데이터:** 모든 입력은 휴머노이드 본 회전과 ARKit 이름의 블렌드셰이프 52개로 바뀐다. 프레임마다 소스 시각, 수신 시각, 신뢰도를 싣는다.
-- **처리 순서:** 클린업과 리타기팅은 Update에서, IK 보정은 LateUpdate에서 한다. 소품과 카메라까지 같은 프레임 안에 끝낸다.
-- **역할 세션:** 모션 오퍼레이터는 입력 소스를 바꾸고 결함을 확인한다. 카메라 디렉터는 카메라 컷을 바꾼다. 포즈 패킷은 직접 설계한다.
+실선은 만든 것, 회색 점선은 만들지 않은 것이다.
 
-## 측정할 것
+- **입력:** 송신기는 별도 프로세스다. UDP 패킷 형식과 표준 모션 프레임의 경계는 [ADR-0001](Docs/Decisions/0001-motion-input-wire-format.md)에 있다. BVH 뼈 이름과 좌표계는 입력 어댑터 안에만 있어, 다른 입력은 어댑터 하나로 붙는다.
+- **처리 순서:** 리타기팅은 `Update`에서 컨트롤 리그를 움직이고, UniVRM이 `LateUpdate`에서 실제 뼈를 확정한 뒤 송출 카메라가 렌더한다. 실행 순서는 `DefaultExecutionOrder`로 고정했다.
+- **어셈블리:** `Input` ← `Retarget` ← `Stage` ← `Output` 한 방향으로만 참조한다. 리타기팅은 UniVRM을, 무대는 송출을 모른다.
 
-- 결함 종류와 필터 설정별 떨림과 지연
-- 아바타별 보정(발 고정 또는 손 관통) 전후 비교
-- 입력에서 송출 화면까지의 지연
-- 역할 세션의 포즈 패킷 크기와 원격 화면 지연
+## 잰 것
 
-## 만들지 않는 것
+| 항목 | 결과 | 조건 |
+| --- | --- | --- |
+| 리타기팅 방향 오차 | 평균 2.3°, 최대 14.2° | 짧은 춤 클립(`dataset-1_dance-short_normal_001.bvh`) 64프레임(1초마다). 무대의 두 아바타(VRM1_Constraint_Twist_Sample, Seed-san 0.85배)에서 주요 뼈 9개(엉덩이→목, 위·아래팔, 허벅지, 정강이)의 방향을 BVH 원본 관절 위치로 계산한 방향과 비교했다. 표본 1152개. 최대는 Seed-san의 왼쪽 아래팔이다. PlayMode 테스트 `RetargetTests.Retarget_RecordedClip_BothStageAvatarsFollowSourceBoneDirections` |
 
-포즈 인식 모델 학습, 무대 모델링과 유료 에셋(조명, 포스트 프로세싱, 카메라 구도에만 시간을 정해 투자한다), 웹캠 전신 추적, 기능만 많은 UI.
+## 범위
+
+포즈 인식 모델 학습, 무대 모델링과 유료 에셋, 웹캠 전신 추적, 기능만 많은 UI는 만들지 않는다. 무대는 기본 도형으로 두고, 시각 품질은 조명, 포스트 프로세싱, 카메라 구도에 정해진 시간만 쓴다([ADR-0002](Docs/Decisions/0002-visual-quality-budget.md)).
 
 ## 출처와 라이선스
 
-이 저장소와 시연에 쓰는 남의 데이터와 에셋이다. 전체 목록과 저장소에 넣는지 여부는 [Docs/Assets.md](Docs/Assets.md)에 있다.
+이 저장소의 코드는 [MIT](LICENSE)다. 아래 데이터와 에셋은 예외이며 각자의 라이선스를 따른다. 전체 목록과 저장소에 넣는지 여부는 [Docs/Assets.md](Docs/Assets.md)에 있다.
 
-- **모션 데이터:** [Bandai-Namco-Research-Motiondataset](https://github.com/BandaiNamcoResearchInc/Bandai-Namco-Research-Motiondataset) © 2022 Bandai Namco Research Inc., [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). 춤 클립 두 개를 그대로 넣었고, 리타기팅 테스트 고정값은 그 파생물이다. 비상업 포트폴리오에만 쓴다. 자세한 출처는 [MotionData/BandaiNamco/](MotionData/BandaiNamco/README.md)에 있다.
+- **모션 데이터:** [Bandai-Namco-Research-Motiondataset](https://github.com/BandaiNamcoResearchInc/Bandai-Namco-Research-Motiondataset) © 2022 Bandai Namco Research Inc., [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). 춤 클립 두 개를 [MotionData/](MotionData/BandaiNamco/README.md)에 그대로 넣었다. 그 클립에서 만든 테스트 고정값(`Assets/Tests/EditMode/Fixtures/`의 `joint_stream_v1_*.bytes`, `Assets/Tests/PlayMode/Fixtures/`의 `retarget_short_clip*`)도 같은 CC BY-NC 4.0이다. 비상업 포트폴리오에만 쓴다.
 - **아바타:** Seed-san © VirtualCast, Inc. — [VRM Public License 1.0](https://vrm.dev/licenses/1.0/), VRM 사양 저장소 샘플. VRM1_Constraint_Twist_Sample (c) 2022 pixiv Inc. — VRM Public License 1.0, VRM 사양 저장소 샘플. 둘 다 저장소에 넣지 않고 `Tools/fetch_avatars.py`로 받는다.
 - **글꼴:** Noto Sans KR, [SIL Open Font License 1.1](Assets/VirtualLive/UI/Resources/VirtualLiveUI/Fonts/OFL.txt).
 
@@ -84,3 +84,10 @@ flowchart LR
 - Python(송신기와 웹캠 추적기)
 - OBS Studio
 - Photon Fusion 2 SDK는 저장소에 없다. Photon에서 받아 `Tools/import_photon_fusion.sh`로 넣는다.
+
+## 더 읽을 거리
+
+- **구조:** 계층, 데이터 흐름, 지켜야 할 불변식은 [ARCHITECTURE.md](Docs/ARCHITECTURE.md)에 있다.
+- **결정 기록:** 입력 형식, 시각 품질 예산 같은 결정과 버린 대안은 [ADR](Docs/Decisions/README.md)에 있다.
+- **기록:** 처음 된 순간과 전후 비교 이미지, 시연 영상은 [Evidence 연대표](Docs/Evidence/README.md)에 있다.
+- **작업 방식:** 이슈 하나를 구현 세션이 브랜치에서 만들고, 읽기만 하는 독립 검증 세션이 완료 기준별로 판정한 뒤 병합한다([workflow.md](Docs/Guides/workflow.md)).
