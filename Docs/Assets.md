@@ -6,13 +6,19 @@
 
 체형이 다른 VRM 아바타 2명을 무대에 세운다. 널리 쓰이는 무료 샘플로 시작한다.
 
-| 아바타 | 쓰임 | 라이선스 | 저장소 |
-| --- | --- | --- | --- |
-| [Seed-san](https://github.com/vrm-c/vrm-specification/tree/master/samples/Seed-san) | 첫 호환 확인(통과, 머리에서 발까지 1.256 m), 무대 후보 | VRM Public License 1.0(세부 조건은 파일 메타 정보) | 넣지 않음. `Tools/fetch_avatars.py`로 받음 |
-| VRoid AvatarSample A·B·C 중 하나 | 무대 후보 | [VRoid 샘플 모델 이용 조건](https://vroid.pixiv.help/hc/en-us/articles/4402614652569-Do-VRoid-Studio-s-sample-models-come-with-conditions-of-use) | 넣지 않음 |
-| 니코니코 입체짱(Alicia Solid) | 무대 후보 | 공식 페이지의 규약 원문 | 넣지 않음 |
-| [100Avatars](https://github.com/gfodor/100avatars) | 극단적인 비율의 시험용. 시연 영상에는 쓰지 않음 | 저장소의 라이선스 | 넣지 않음 |
-| VRoid Studio로 직접 만든 아바타(필요할 때) | 키가 작고 머리 비율이 큰 체형 | 직접 제작(VRoid 기본 자산) | `.vrm`, `.vroid`를 Git LFS로 넣음 |
+후보의 체형과 시각 항목 비교는 [Avatars/comparison.md](Avatars/comparison.md)에 있다. 이용 조건은 2026-12-16에 각 배포처 원문과 파일 메타 정보에서 확인했다.
+
+| 아바타 | 쓰임 | 배포처 | 받기 | 영상 공개 | 크레딧 | 상업 이용 | 저장소 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Seed-san | 무대 후보 | [VRM 사양 저장소 샘플](https://github.com/vrm-c/vrm-specification/tree/master/samples/Seed-san) | 받음 | 가능. [VRM Public License 1.0](https://vrm.dev/licenses/1.0/), 메타 `avatarPermission: everyone` | 필요(메타 `creditNotation: required`) | 가능, 법인 포함(메타 `commercialUsage: corporation`) | 넣지 않음. `Tools/fetch_avatars.py`로 받음 |
+| VRM1_Constraint_Twist_Sample | 무대 후보 | [VRM 사양 저장소 샘플](https://github.com/vrm-c/vrm-specification/tree/master/samples/VRM1_Constraint_Twist_Sample) | 받음 | 가능. VRM Public License 1.0, 메타 `avatarPermission: everyone` | 필요 없음(메타 `creditNotation: unnecessary`) | 가능, 법인 포함(메타 `commercialUsage: corporation`) | 넣지 않음. `Tools/fetch_avatars.py`로 받음 |
+| VRoid AvatarSample A·B·C | 무대 후보 | VRoid Studio 앱의 프리셋, VRoid Hub | **받지 못함**(앱 설치나 pixiv 로그인 필요, #35) | 확인 못 함 | 확인 못 함 | 확인 못 함 | 넣지 않음 |
+| 니코니코 입체짱(Alicia Solid) | 무대 후보 | [공식 페이지](https://3d.nicovideo.jp/alicia/) | **받지 못함**(니코니코 계정 로그인과 규약 동의 필요, [규약](https://3d.nicovideo.jp/alicia/rule.html) 제1조 1항 (2), #35) | 가능. 영상 작품과 기술 데모에 쓸 수 있고 공중송신을 허락한다(규약 제3조 1항) | 필요 없음(공식 페이지 "표기 불필요". 콘텐츠 트리 등록은 노력 의무, 제3조 4항) | 개인과 단체는 가능, 법인은 대상이 아님(제1조 1항 (6)) | 넣지 않음 |
+| [100Avatars](https://github.com/PolygonalMind/100Avatars) Jimmy, Kate, Samuela, LilBro, BigBro | 극단적인 비율의 시험용, VRM 0.x 변환 확인. 시연 영상에는 쓰지 않음 | [제작자 저장소](https://github.com/PolygonalMind/100Avatars) | 받음 | 가능(README "any project", 메타 `allowedUserName: Everyone`) | 필요 없음(메타 `licenseName: CC0`) | 가능. 다만 크게 고치지 않고 그대로 파는 것은 금지(README) | 넣지 않음. `Tools/fetch_avatars.py`로 받음 |
+| VRoid Studio로 직접 만든 아바타(필요할 때) | 키가 작고 머리 비율이 큰 체형 | 직접 제작(VRoid 기본 자산) | - | - | - | - | `.vrm`, `.vroid`를 Git LFS로 넣음 |
+
+- VRoid 샘플 모델 이용 조건의 예전 도움말 주소(`vroid.pixiv.help/hc/en-us/articles/4402614652569`)는 2026-12-16에 404였다. 원문 확인도 #35에서 한다.
+- VRM Public License 1.0은 세부 조건을 파일의 "라이선스 설정"(메타 정보)에 맡긴다(제1조 8항, 제2조 1항). 그래서 위 칸은 메타 값을 적었다.
 
 - 받지 않은 샘플은 `Tools/`의 스크립트로 받아 `Assets/Avatars/Downloaded/`에 둔다. 이 폴더는 `.gitignore`에 있다.
 - 무대의 두 명은 키, 팔다리 길이, 머리 비율을 비교해 체형 차이가 큰 조합을 사용자에게 추천하고 사용자가 고른다. 체형 차이가 클수록 발 미끄러짐과 손 관통이 드러나 2주 차 보정 비교에 좋다.
@@ -46,5 +52,5 @@
 ## 확인할 것
 
 - CMU 원본 사이트의 이용 조건 원문
-- 샘플 아바타 중 VRM 0.x 파일(VRoid AvatarSample, 입체짱)이 Unity 6.7의 UniVRM에서 1.0으로 바뀌어 문제없이 열리는지. VRM 1.0인 Seed-san은 확인했다
-- VRoid AvatarSample과 니코니코 입체짱의 정확한 이용 조건
+- VRoid AvatarSample과 입체짱(VRM 0.x)이 1.0으로 바뀌어 열리는지. 같은 0.x인 100Avatars는 확인했다([비교](Avatars/comparison.md)). 두 샘플은 #35에서 받은 뒤 확인한다
+- VRoid AvatarSample의 이용 조건 원문(#35)
