@@ -4,11 +4,12 @@
 
 - 명령: `python3 Tools/compare_cleanup.py --label 78-cleanup-compare-1`, 같은 명령을 `--label 78-cleanup-compare-2`로 한 번 더 돌렸다. 두 실행의 `results.csv`(소수 넷째 자리)가 바이트까지 같다. 아래 표와 [results.csv](results.csv)는 첫 실행이다.
 - 실행한 곳: 워크트리의 batch 모드 Unity 6.7(6000.7.0f1), macOS Apple Silicon. 재생이 프레임 단위라 부하가 값을 바꾸지 않는다([unity.md](../../Guides/unity.md) "에디터와 batch 모드").
+- 발 고정(#86)은 끈 상태다. 이 표를 만들 때는 발 고정이 없었고, 그 뒤 테스트가 발 고정을 끄고 돈다(`LockFeet = false`). PR #90에서 끈 상태로 같은 명령을 다시 돌린 `results.csv`가 이 표의 것과 바이트까지 같았다(#91에서 조건 줄에만 적어 넣었고 다시 돌리지 않았다).
 - 지연은 이 표에 없다. 시간 지표는 main 체크아웃에서 실시간으로 따로 잰다(measurement.md "결함 비교").
 
 실행 라벨: 78-cleanup-compare-1
 
-조건: 클립 `dataset-1_dance-short_normal_001.bvh`, 송신기 출력 시퀀스 2450~3249(800틱, 30 fps), 시드 24, 끊김 `0.05:1.0`, 가림 `left-arm:0.15:1.5`, 떨림 `all:3:0.3:2.0`. 아바타 AvatarSample_A.vrm, AvatarSample_C.vrm의 주요 뼈 9개. 프레임마다 자세를 확정한 뒤 잰 재생(실시간 아님)이라 지연은 이 표에 없다.
+조건: 클립 `dataset-1_dance-short_normal_001.bvh`, 송신기 출력 시퀀스 2450~3249(800틱, 30 fps), 시드 24, 끊김 `0.05:1.0`, 가림 `left-arm:0.15:1.5`, 떨림 `all:3:0.3:2.0`. 아바타 AvatarSample_A.vrm, AvatarSample_C.vrm의 주요 뼈 9개, 발 고정 끔. 프레임마다 자세를 확정한 뒤 잰 재생(실시간 아님)이라 지연은 이 표에 없다.
 
 | 결함 | 클린업 | 자세 오차 평균 (°) | 자세 오차 p95 (°) | 자세 오차 최대 (°) | 떨림 RMS (°/s²) | 복귀 최대 튐 (°/프레임, 원본) | 실제 / 메운 프레임 |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |

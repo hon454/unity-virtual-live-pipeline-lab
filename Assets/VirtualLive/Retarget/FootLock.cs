@@ -236,10 +236,11 @@ namespace VirtualLive.Retarget
 
             if (!Sense(Left, dt, scale, s) | !Sense(Right, dt, scale, s))
             {
-                // 유한하지 않은 자세: 뼈를 건드리지 않고 다음 프레임에 처음부터 본다.
+                // 유한하지 않은 자세: 뼈를 건드리지 않고 다음 프레임에 처음부터 본다. 엉덩이 내림은 남겨 둔다.
+                // 0으로 되돌리면 다음 프레임에 엉덩이가 한 번에 MaxHipsDrop만큼 튀어 오른다(#91). 남겨 두면
+                // 다음 프레임부터 HipsDropSpeed로 필요한 만큼으로 옮겨 간다.
                 Left.ResetState();
                 Right.ResetState();
-                HipsDrop = 0f;
                 return;
             }
             if (_active <= 0f)

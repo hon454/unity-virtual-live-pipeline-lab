@@ -339,7 +339,7 @@ namespace VirtualLive.Tests
             sb.AppendLine();
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture,
                 "조건: 클립 `{0}`, 송신기 출력 시퀀스 {1}~{2}({3}틱, 30 fps), 시드 {4}, 끊김 `{5}`, 가림 `{6}`, 떨림 `{7}`. " +
-                "아바타 {8}의 주요 뼈 9개. 프레임마다 자세를 확정한 뒤 잰 재생(실시간 아님)이라 지연은 이 표에 없다.",
+                "아바타 {8}의 주요 뼈 9개, 발 고정 끔. 프레임마다 자세를 확정한 뒤 잰 재생(실시간 아님)이라 지연은 이 표에 없다.",
                 manifest.Clip, manifest.Start, manifest.Start + (uint)manifest.Count - 1, manifest.Count, manifest.Seed,
                 manifest.Dropout, manifest.Occlusion, manifest.Jitter, string.Join(", ", avatarFiles)));
             sb.AppendLine();

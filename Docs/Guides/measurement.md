@@ -39,7 +39,7 @@
 
 같은 녹화 구간에 같은 결함을 넣고 설정만 바꿔 재생한다. 떨림, 지연, 원본과의 자세 오차를 비교한다. 결함은 시드를 고정해 같은 순서로 넣는다.
 
-- **명령:** `python3 Tools/compare_cleanup.py --label <실행 라벨>`. 송신기(Playlist와 결함 단계)의 출력을 결함 종류(없음, 끊김, 가림, 떨림, 섞음)마다 녹화 파일로 쓰고(`Tools/make_fault_recordings.py`, t0은 시퀀스 × 1/30초), batch 모드 PlayMode 테스트 `CleanupComparison_SeededFaults_WritesTable`이 클린업 설정(끔, 메우기만, 메우기+필터 세 벌)마다 재생한다. 표는 `Logs/cleanup-compare/results.md`와 `results.csv`에 남는다.
+- **명령:** `python3 Tools/compare_cleanup.py --label <실행 라벨>`. 송신기(Playlist와 결함 단계)의 출력을 결함 종류(없음, 끊김, 가림, 떨림, 섞음)마다 녹화 파일로 쓰고(`Tools/make_fault_recordings.py`, t0은 시퀀스 × 1/30초), batch 모드 PlayMode 테스트 `CleanupComparison_SeededFaults_WritesTable`이 클린업 설정(끔, 메우기만, 메우기+필터 세 벌)마다 재생한다. 발 고정은 끈다(다리 뼈 방향이 바뀌므로 보정 효과가 섞이지 않게). 표는 `Logs/cleanup-compare/results.md`와 `results.csv`에 남는다.
 - **재생:** 실시간이 아니다. 30 fps 틱마다 그 시퀀스의 프레임이 있으면(끊긴 시퀀스는 없다) 입력에 넣고, 클린업을 그 틱의 시각(틱 × 1/30초)으로 불러 리타기터에 입힌 뒤, 한 프레임 기다려 무대의 두 아바타에서 뼈 방향을 읽는다. 부하가 값을 바꾸지 않아 워크트리에서 돌려도 되고, 같은 명령을 두 번 돌리면 같은 값이 나온다.
 - **뼈 방향:** 리타기팅 방향 오차(README "잰 것")와 같은 주요 뼈 9개(엉덩이→목, 위·아래팔, 허벅지, 정강이)의 방향을 아바타 루트 공간에서 잰다. 두 아바타 × 9개가 틱마다의 표본이다.
 - **원본:** 결함 없음, 클린업 끔으로 재생한 같은 틱의 뼈 방향이다.

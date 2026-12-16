@@ -182,6 +182,38 @@ namespace VirtualLive.Tests
         }
 
         [Test]
+        public void NonFiniteFrame_DoesNotLetTheLoweredHipsJumpBackUp()
+        {
+            // 엉덩이를 4 cm 내린 상태에서 유한하지 않은 프레임이 하나 끼어도, 그 다음 프레임에 엉덩이가
+            // 한 번에 올라가지 않고 HipsDropSpeed 안에서 움직인다(#91).
+            var floating = new Vector3(0f, HipsRestHeight + 0.04f, 0f);
+            for (var i = 0; i < 30; i++)
+            {
+                Pose(floating, knee: 0f);
+                _lock.Apply(Dt);
+            }
+            Assert.That(_lock.HipsDrop, Is.EqualTo(0.04f).Within(2e-3f));
+            var before = _hips.position.y;
+
+            // Transform은 NaN 위치를 받지 않는다. 넘침으로 발목의 월드 위치를 유한하지 않게 만든다.
+            Pose(new Vector3(float.MaxValue, floating.y, 0f), knee: 0f);
+            _root.transform.localScale = new Vector3(4f, 1f, 1f);
+            var x = _footL.position.x;
+            Assert.That(float.IsNaN(x) || float.IsInfinity(x), Is.True, "the ankle must be non-finite in this frame");
+            Assert.DoesNotThrow(() => _lock.Apply(Dt));
+            _root.transform.localScale = Vector3.one;
+
+            var maxStep = FootLockSettings.Default.HipsDropSpeed * Dt + 1e-4f;
+            for (var i = 0; i < 30; i++)
+            {
+                Pose(floating, knee: 0f);
+                _lock.Apply(Dt);
+                Assert.That(Mathf.Abs(_hips.position.y - before), Is.LessThanOrEqualTo(maxStep), $"frame {i} after the non-finite frame");
+                before = _hips.position.y;
+            }
+        }
+
+        [Test]
         public void PenetratingFoot_IsPushedUpToTheFloor()
         {
             var y = StandingHips(30f) - 0.03f;

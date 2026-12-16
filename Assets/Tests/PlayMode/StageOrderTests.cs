@@ -35,7 +35,7 @@ namespace VirtualLive.Tests
             _destroy.Clear();
         }
 
-        // 매 Update에 왼팔이 다른 각도인 프레임을 낸다. 그래서 UniVRM이 쓰면 실제 뼈가 매 프레임 바뀐다.
+        // 매 Update에 왼팔이 다른 각도인 프레임을 낸다. 리타기팅이 매 프레임 새 자세를 입힌다.
         sealed class SwingingSource : IMotionSource
         {
             uint _sequence;
@@ -84,30 +84,30 @@ namespace VirtualLive.Tests
             }
         }
 
-        // UniVRM(11000) 바로 앞: 실제 뼈의 회전을 적어 둔다. 보정 단계가 이것과 비교해 UniVRM이 썼는지 본다.
+        // UniVRM(11000) 바로 앞: 실제 뼈에 어떤 자세에도 없는 표식 회전을 써 둔다. UniVRM은 매 LateUpdate
+        // 컨트롤 리그에서 모든 휴먼 뼈의 localRotation을 다시 쓰므로, 보정 단계에서 표식이 지워져 있으면
+        // UniVRM이 그 사이에 돌았다. 입력 각도나 클린업 필터가 만든 프레임 사이 변화의 크기와 무관하다(#91).
         [DefaultExecutionOrder(10999)]
         sealed class BeforeVrmProbe : MonoBehaviour
         {
+            public static readonly Quaternion Marker = Quaternion.Euler(170f, 0f, 0f);
             public StageBootstrap Stage;
-            public readonly Dictionary<StageAvatar, Quaternion> Before = new Dictionary<StageAvatar, Quaternion>();
 
             void LateUpdate()
             {
                 foreach (var avatar in Stage.Rig.Avatars)
-                    Before[avatar] = avatar.Instance.Humanoid.GetBoneTransform(ProbeBone).localRotation;
+                    avatar.Instance.Humanoid.GetBoneTransform(ProbeBone).localRotation = Marker;
             }
         }
 
         sealed class RecordingCorrection : IAvatarCorrection
         {
             public Recorder Recorder;
-            public BeforeVrmProbe Probe;
 
             public void Correct(StageAvatar avatar)
             {
                 var now = avatar.Instance.Humanoid.GetBoneTransform(ProbeBone).localRotation;
-                if (Probe.Before.TryGetValue(avatar, out var before) && Quaternion.Angle(before, now) > 0.01f)
-                    Recorder.Add($"vrm:{avatar.Spec.Name}");
+                if (Quaternion.Angle(BeforeVrmProbe.Marker, now) > 1f) Recorder.Add($"vrm:{avatar.Spec.Name}");
                 Recorder.Add($"correction:{avatar.Spec.Name}");
             }
         }
@@ -143,7 +143,7 @@ namespace VirtualLive.Tests
             var vrmProbe = host.AddComponent<BeforeVrmProbe>();
             vrmProbe.Stage = bootstrap;
             vrmProbe.enabled = false;
-            bootstrap.AvatarCorrection = new RecordingCorrection { Recorder = recorder, Probe = vrmProbe };
+            bootstrap.AvatarCorrection = new RecordingCorrection { Recorder = recorder };
 
             yield return bootstrap.Build();
             Assert.That(bootstrap.Status, Is.EqualTo(StageStatus.Ready));
