@@ -159,3 +159,5 @@ __pycache__/
 !/[Aa]ssets/Photon/Fusion/Resources/NetworkProjectConfig.fusion.meta
 # 로컬 작업물
 /Evidence-local/
+# 에디터 개인 설정
+/.vscode/settings.json

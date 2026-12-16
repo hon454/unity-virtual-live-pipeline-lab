@@ -26,9 +26,7 @@ namespace VirtualLive.Tests
         [UnityTest]
         public IEnumerator Vrm10_LoadsSeedSan_AsHumanoidWithUrpMaterials()
         {
-            var path = Path.GetFullPath("Assets/Avatars/Downloaded/Seed-san.vrm");
-            if (!File.Exists(path))
-                Assert.Ignore("Seed-san.vrm not downloaded: run `python3 Tools/fetch_avatars.py`");
+            var path = PlayModeTestSupport.DownloadedAvatarOrIgnore("Seed-san.vrm");
 
             Task<Vrm10Instance> load = Vrm10.LoadPathAsync(path, canLoadVrm0X: true);
             while (!load.IsCompleted) yield return null;

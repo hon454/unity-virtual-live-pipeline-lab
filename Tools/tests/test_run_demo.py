@@ -1,8 +1,12 @@
 import io
+import os
 import re
+import signal
+import subprocess
 import tempfile
+import time
 import unittest
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -311,10 +315,64 @@ class UnityCliTests(unittest.TestCase):
             cli.status()
 
     def test_open_terms_dialog_gives_hint(self):
-        run = self.run_result(1, "Error: The Unity Editor stopped at the “Unity Editor Software Terms” dialog.")
-        cli = run_demo.UnityCli("unity", PROJECT, run=run)
+        proc = mock.Mock(returncode=1)
+        proc.communicate.return_value = (
+            "Error: The Unity Editor stopped at the “Unity Editor Software Terms” dialog.", "")
+        cli = run_demo.UnityCli("unity", PROJECT, popen=mock.Mock(return_value=proc))
         with self.assertRaisesRegex(run_demo.DemoError, "--batchmode"):
             cli.open(False, 60)
+
+    def test_open_runs_in_its_own_session(self):
+        proc = mock.Mock(returncode=0)
+        proc.communicate.return_value = ("", "")
+        popen = mock.Mock(return_value=proc)
+        run_demo.UnityCli("unity", PROJECT, popen=popen).open(True, 60)
+        self.assertTrue(popen.call_args.kwargs["start_new_session"])
+        self.assertIn("--batchmode", popen.call_args.args[0])
+
+
+class InterruptedOpenTests(unittest.TestCase):
+    """에디터가 열리는 중에 Ctrl+C. 가짜 `unity`(셸 스크립트)가 "에디터"로 자식 프로세스를 띄우고 기다린다."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.pid_file = Path(self.tmp.name) / "editor.pid"
+        self.exe = Path(self.tmp.name) / "unity"
+        self.exe.write_text(f"#!/bin/sh\nsleep 300 &\necho $! > '{self.pid_file}'\nwait\n")
+        self.exe.chmod(0o755)
+
+    def open_and_interrupt(self, batchmode):
+        pid_file = self.pid_file
+
+        class InterruptedPopen(subprocess.Popen):
+            def communicate(self, *args, **kwargs):
+                deadline = time.monotonic() + 5
+                while not pid_file.exists() and time.monotonic() < deadline:
+                    time.sleep(0.05)
+                raise KeyboardInterrupt
+
+        cli = run_demo.UnityCli(str(self.exe), PROJECT, popen=InterruptedPopen)
+        with redirect_stdout(io.StringIO()), self.assertRaises(KeyboardInterrupt):
+            cli.open(batchmode, 60)
+        return int(pid_file.read_text())
+
+    def test_batchmode_editor_is_stopped(self):
+        editor = self.open_and_interrupt(batchmode=True)
+        self.assertFalse(alive(editor), "batchmode editor left running")
+
+    def test_windowed_editor_is_left_open(self):
+        editor = self.open_and_interrupt(batchmode=False)
+        self.addCleanup(os.kill, editor, signal.SIGKILL)
+        self.assertTrue(alive(editor))
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
 
 
 if __name__ == "__main__":

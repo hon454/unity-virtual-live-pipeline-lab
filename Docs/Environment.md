@@ -21,7 +21,6 @@
 | --- | --- | --- | --- | --- | --- |
 | UniVRM (`com.vrmc.gltf`, `com.vrmc.vrm`) | 0.131.5 | git URL 태그 `v0.131.5` | 통과 | 통과(Seed-san 런타임 불러오기, Humanoid 뼈, URP MToon10 머티리얼, 30프레임. VRM 0.x인 100Avatars 5개도 1.0으로 바뀌어 열림) | 2026-12-16 |
 | KlakSyphon (`jp.keijiro.klak.syphon`) | 1.0.4 | npm 범위 레지스트리 `jp.keijiro` | 통과 | 통과(카메라 캡처 30프레임. `StageOutputTests`: 무대 카메라를 1920×1080으로 보내고 같은 프로세스의 `SyphonClient`가 받음) | 2026-12-16 |
-| KlakNDI (`jp.keijiro.klak.ndi`) | 2.1.6 | npm 범위 레지스트리 `jp.keijiro` | 통과 | 통과(카메라 캡처 30프레임) | 2026-12-16 |
 | Photon Fusion 2 | 2.1.4 (Build 2500) | `Tools/import_photon_fusion.sh`로 `.unitypackage`를 가져옴(커밋 안 함) | 통과(경고만 있음) | 통과(Single 모드 NetworkRunner 시작과 틱 진행) | 2026-12-16 |
 | Cinemachine (`com.unity.cinemachine`) | 3.1.8 | Unity 레지스트리 | 통과 | 통과(`StageTests`: 구도 3개 사이 컷 전환, 출력 카메라 렌더) | 2026-12-16 |
 | Unity Test Framework | 1.9.0 | 에디터 내장 버전 | 통과 | | 2026-12-16 |
@@ -39,7 +38,6 @@
 - `SyphonClient.ServerName`에 이름만 주면 앱 이름으로 읽힌다. 서버를 고를 때는 `SyphonServerDirectory`가 주는 "앱 이름/서버 이름"을 쓴다.
 - batch 모드는 UI Toolkit 패널도 그리지 않는다. 지연 표시의 기록 이미지는 테스트가 내부 함수(`UIElementsRuntimeUtility.RepaintPanels`, `RenderOffscreenPanels`)로 RenderTexture 패널을 그려 만든다. 함수가 없어지면 그 테스트는 건너뛴다.
 - OBS에서 받기: 소스 추가 → Syphon 클라이언트 → 서버 `[Unity] VirtualLive Stage`(빌드에서는 앱 이름). 무대 장면을 Play하면 서버가 생긴다.
-- KlakNDI는 NDI 런타임을 패키지 안에 담고 있어 따로 설치하지 않았다. 처음 실행할 때 macOS가 로컬 네트워크 권한을 물을 수 있다.
 
 ## 명령
 

@@ -123,8 +123,10 @@ namespace VirtualLive.Retarget
         void ApplyCurrentFrame()
         {
             var rig = Rig;
-            foreach (var bone in NormalizedHumanoidRig.Bones)
+            var bones = NormalizedHumanoidRig.Bones;
+            for (var i = 0; i < bones.Count; i++)
             {
+                var bone = bones[i];
                 if (_frame.GetConfidence(bone) <= 0f) continue;
                 var q = _frame.GetRotation(bone);
                 if (!IsUsable(q)) continue;

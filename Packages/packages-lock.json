@@ -228,15 +228,6 @@
       },
       "hash": "0c9d3359e661af860938ec250eec79a0ac92df46"
     },
-    "jp.keijiro.klak.ndi": {
-      "version": "2.1.6",
-      "depth": 0,
-      "source": "registry",
-      "dependencies": {
-        "com.unity.modules.screencapture": "1.0.0"
-      },
-      "url": "https://registry.npmjs.com"
-    },
     "jp.keijiro.klak.syphon": {
       "version": "1.0.4",
       "depth": 0,
