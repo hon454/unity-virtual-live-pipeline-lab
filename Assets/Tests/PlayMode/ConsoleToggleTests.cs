@@ -34,10 +34,18 @@ namespace VirtualLive.Tests
         public const string OutputDir = "Logs/console-toggles";
         const double TickSeconds = 1.0 / 30.0;
         const int WindowTicks = 15;
-        // 넘침의 상한: 두 상태의 자세 차이의 40% + 0.5 cm. 섞지 않으면 차이 전부(100%)가 한 프레임에 더해진다.
-        // 0.3초 섞기는 9프레임에 나누되, 발 고정은 다리 IK가 선형이 아니라 가운데 프레임에 차이의 30% 가까이 몰린다.
-        const float GapShare = 0.4f;
-        const float ExcessFloor = 0.005f;
+        // 넘침의 상한은 스위치마다 다르다. 섞지 않으면 두 상태의 자세 차이 전부(100%)가 한 프레임에 더해진다.
+        // 메우기·떨림 필터는 회전을 선형으로 섞어 9프레임에 고르게 나누므로 넘침이 거의 0이다: 차이의 10% + 0.5 mm.
+        // 예전 코드(#93 이전)는 틱 105에서 차이 0.51 cm에 0.36 cm를 넘쳐 이 상한에 걸린다.
+        // 발 고정은 다리 IK가 선형이 아니라 가운데 프레임에 차이의 30% 가까이 몰린다: 차이의 34%.
+        // 예전 0.15초 섞기는 차이의 36~38%(틱 195·240)라 이 상한에 걸린다.
+        const float LinearGapShare = 0.1f;
+        const float LinearFloor = 0.0005f;
+        const float FeetGapShare = 0.34f;
+
+        /// <summary>스위치를 누른 뒤 넘침이 넘지 말아야 할 값(m).</summary>
+        public static float ExcessLimit(Switch s, float stateGap) =>
+            s == Switch.Feet ? FeetGapShare * stateGap : LinearGapShare * stateGap + LinearFloor;
 
         public enum Switch { Smooth, Clean, Feet }
 
@@ -259,7 +267,7 @@ namespace VirtualLive.Tests
             Debug.Log("[ConsoleToggles] wrote " + Path.Combine(OutputDir, "results.md"));
 
             foreach (var r in results)
-                Assert.That(r.Excess, Is.LessThan(GapShare * r.StateGap + ExcessFloor),
+                Assert.That(r.Excess, Is.LessThan(ExcessLimit(r.Switch, r.StateGap)),
                     $"tick {r.Tick} {r.Switch} {(r.On ? "on" : "off")}: popped (state gap {r.StateGap * 100f:0.00} cm)");
         }
 

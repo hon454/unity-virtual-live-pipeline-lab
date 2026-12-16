@@ -312,6 +312,30 @@ namespace VirtualLive.Tests
         }
 
         [Test]
+        public void StartsInItsEnabledState_WithoutFading()
+        {
+            // 꺼진 채로 만든 보정은 첫 프레임부터 다리를 건드리지 않는다. 켜진 채로 만든 보정은 첫 프레임부터 다 들어온다.
+            // 섞기는 Play 중에 바꿀 때만 돈다(#93 검증: 꺼진 무대가 첫 0.3초 동안 다리 IK를 돌았다).
+            var y = StandingHips(30f);
+            _lock.Enabled = false;
+            for (var i = 0; i < 10; i++)
+            {
+                Pose(new Vector3(0.002f * i, y, 0f), knee: 30f);
+                var animated = _footL.position;
+                var hips = _hips.position;
+                _lock.Apply(Dt);
+                Assert.That(_lock.Active, Is.Zero, $"frame {i}");
+                Assert.That(_footL.position, Is.EqualTo(animated), $"frame {i}: foot moved");
+                Assert.That(_hips.position, Is.EqualTo(hips), $"frame {i}: hips moved");
+            }
+
+            var enabled = new FootLock(_root.transform, _hips, _lock.Left, _lock.Right);
+            Pose(new Vector3(0f, y, 0f), knee: 30f);
+            enabled.Apply(Dt);
+            Assert.That(enabled.Active, Is.EqualTo(1f));
+        }
+
+        [Test]
         public void NonFiniteTimeOrRestHeight_DoesNotThrowOrBreakTheBones()
         {
             Pose(new Vector3(0f, StandingHips(20f), 0f));
