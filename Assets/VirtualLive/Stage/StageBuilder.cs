@@ -178,20 +178,20 @@ namespace VirtualLive.Stage
             tonemapping.mode.Override(TonemappingMode.ACES);
 
             var bloom = profile.Add<Bloom>(true);
-            bloom.threshold.Override(1.0f);
-            bloom.intensity.Override(0.8f);
-            bloom.scatter.Override(0.7f);
+            bloom.threshold.Override(0.9f);
+            bloom.intensity.Override(1.0f);
+            bloom.scatter.Override(0.75f);
 
             var color = profile.Add<ColorAdjustments>(true);
-            color.postExposure.Override(0.3f);
-            color.contrast.Override(12f);
-            color.saturation.Override(10f);
+            color.postExposure.Override(0.0f);
+            color.contrast.Override(18f);
+            color.saturation.Override(14f);
 
             var whiteBalance = profile.Add<WhiteBalance>(true);
             whiteBalance.temperature.Override(-6f);
 
             var vignette = profile.Add<Vignette>(true);
-            vignette.intensity.Override(0.28f);
+            vignette.intensity.Override(0.35f);
             vignette.smoothness.Override(0.45f);
 
             volume.sharedProfile = profile;

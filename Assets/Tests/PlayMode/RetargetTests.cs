@@ -355,6 +355,37 @@ namespace VirtualLive.Tests
             Debug.Log($"[RetargetTest] evidence: {index} frames in {frameDir}");
         }
 
+        // Evidence: 다듬기 전후 비교(#26). 커밋한 고정값 녹화의 한 프레임으로 자세를 고정하고,
+        // 정해 둔 구도마다 1920x1080으로 그린다. 같은 프레임, 같은 카메라라 전후를 나란히 볼 수 있다.
+        public const int PolishFrameIndex = 20;
+        const string PolishDir = "Logs/polish";
+
+        [UnityTest, Explicit("Evidence capture"), Category("Evidence")]
+        public IEnumerator Evidence_Polish_RendersEachShotOnFixedFrame()
+        {
+            var recording = Recording.Load(Path.Combine(FixtureDir, RecordingFile));
+            var source = NewSource();
+            StageBootstrap bootstrap = null;
+            yield return BuildStageOrIgnore(source, b => bootstrap = b);
+            var camera = bootstrap.Director.OutputCamera;
+
+            using var sender = new UdpClient(AddressFamily.InterNetwork);
+            var (sequence, packet) = recording.Frames[PolishFrameIndex];
+            yield return SendAndWaitApplied(sender, source, bootstrap.Retargeter, recording, sequence, packet);
+            yield return WaitForShaders(camera);
+
+            Directory.CreateDirectory(PolishDir);
+            foreach (var spec in StageLayout.Shots)
+            {
+                bootstrap.Director.Cut(spec.Shot);
+                // 자세는 그대로 두고(같은 프레임을 다시 보내) 컷이 LateUpdate에 반영되기를 기다린다.
+                yield return SendAndWaitApplied(sender, source, bootstrap.Retargeter, recording, sequence, packet);
+                for (var i = 0; i < 3; i++) yield return null;
+                RenderPng(camera, Path.Combine(PolishDir, $"{spec.Shot}.png"), 1920, 1080);
+            }
+            Debug.Log($"[RetargetTest] polish evidence: frame {sequence}, {StageLayout.Shots.Length} shots in {PolishDir}");
+        }
+
         // ---------- helpers ----------
 
         GameObject NewObject(string name)

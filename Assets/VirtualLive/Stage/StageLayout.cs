@@ -87,38 +87,38 @@ namespace VirtualLive.Stage
         public static readonly StageLightSpec[] Lights =
         {
             new StageLightSpec("KeyLight", new Vector3(3.4f, 3.2f, 2.8f), new Vector3(0f, 0.9f, 0f),
-                new Color(1.00f, 0.93f, 0.84f), 34f, 14f, 55f, LightShadows.Soft),
+                new Color(1.00f, 0.92f, 0.82f), 26f, 14f, 55f, LightShadows.Soft),
             new StageLightSpec("FillLight", new Vector3(-3.2f, 1.8f, 3.4f), new Vector3(0f, 1.0f, 0f),
-                new Color(0.70f, 0.80f, 1.00f), 6f, 12f, 70f, LightShadows.None),
+                new Color(0.70f, 0.80f, 1.00f), 10f, 12f, 70f, LightShadows.None),
             new StageLightSpec("BackLight", new Vector3(0f, 4.2f, -3.0f), new Vector3(0f, 1.2f, 0.3f),
                 new Color(1.00f, 0.82f, 0.62f), 30f, 12f, 55f, LightShadows.None),
             new StageLightSpec("RimLightLeft", new Vector3(3.0f, 2.4f, -2.4f), new Vector3(0.75f, 1.2f, 0f),
-                new Color(0.45f, 0.75f, 1.00f), 28f, 10f, 32f, LightShadows.None),
+                new Color(0.45f, 0.75f, 1.00f), 36f, 10f, 32f, LightShadows.None),
             new StageLightSpec("RimLightRight", new Vector3(-3.0f, 2.4f, -2.4f), new Vector3(-0.75f, 1.2f, 0f),
-                new Color(1.00f, 0.50f, 0.85f), 28f, 10f, 32f, LightShadows.None),
+                new Color(1.00f, 0.50f, 0.85f), 36f, 10f, 32f, LightShadows.None),
         };
 
         // 배경 벽을 비추는 색 조명. 3점 조명과 따로 두고 그림자는 없다.
         public static readonly StageLightSpec BackdropWash = new StageLightSpec("BackdropWash",
             new Vector3(0f, 0.2f, -2.2f), new Vector3(0f, 3.2f, -4.4f),
-            new Color(0.45f, 0.30f, 1.00f), 30f, 8f, 110f, LightShadows.None);
+            new Color(0.35f, 0.22f, 1.00f), 40f, 8f, 110f, LightShadows.None);
 
         public static readonly StageShotSpec[] Shots =
         {
-            new StageShotSpec(StageShot.Wide, new Vector3(0f, 1.6f, 6.2f), new Vector3(0f, 1.0f, 0f), 34f),
-            new StageShotSpec(StageShot.TwoShot, new Vector3(0f, 1.35f, 3.4f), new Vector3(0f, 1.15f, 0f), 36f),
-            new StageShotSpec(StageShot.LowAngle, new Vector3(1.7f, 0.45f, 3.0f), new Vector3(0f, 1.2f, 0f), 42f),
+            new StageShotSpec(StageShot.Wide, new Vector3(0f, 1.45f, 5.6f), new Vector3(0f, 1.05f, 0f), 30f),
+            new StageShotSpec(StageShot.TwoShot, new Vector3(0f, 1.35f, 2.4f), new Vector3(0f, 1.3f, 0f), 36f),
+            new StageShotSpec(StageShot.LowAngle, new Vector3(0.9f, 0.5f, 3.2f), new Vector3(-0.1f, 1.15f, 0f), 38f),
         };
 
         public const StageShot FirstShot = StageShot.Wide;
 
-        public static readonly Color AmbientColor = new Color(0.07f, 0.07f, 0.09f);
+        public static readonly Color AmbientColor = new Color(0.09f, 0.09f, 0.11f);
         public static readonly Color BackgroundColor = new Color(0.015f, 0.015f, 0.025f);
         public static readonly Color FloorColor = new Color(0.07f, 0.07f, 0.08f);
         public static readonly Color PlatformColor = new Color(0.22f, 0.22f, 0.24f);
         public static readonly Color BackdropColor = new Color(0.05f, 0.05f, 0.08f);
-        public static readonly Color LightBarColor = new Color(0.20f, 0.42f, 1.0f);
-        public const float LightBarIntensity = 2.5f; // HDR 배수. 블룸이 걸리는 밝기다.
+        public static readonly Color LightBarColor = new Color(0.10f, 0.30f, 1.0f);
+        public const float LightBarIntensity = 1.8f; // HDR 배수. 블룸이 걸리는 밝기다.
 
         // 원래 외곽선이 없는 MToon 재질에만 거는 기준선 외곽선(월드 단위, 미터).
         public const float OutlineWidth = 0.0015f;

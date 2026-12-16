@@ -3,11 +3,11 @@
  * 바꾸려면 여기만 고친다. 크기는 1080p 기준 px다(PanelSettings가 화면 높이에 맞춰 늘리고 줄인다).
  */
 :root {
-    --vl-color-surface: rgba(10, 12, 18, 0.78);
-    --vl-color-border: rgba(255, 255, 255, 0.10);
+    --vl-color-surface: rgba(8, 10, 22, 0.66);
+    --vl-color-border: rgba(120, 170, 255, 0.22);
     --vl-color-text: rgb(238, 241, 246);
     --vl-color-text-muted: rgb(146, 154, 170);
-    --vl-color-accent: rgb(124, 206, 255);
+    --vl-color-accent: rgb(128, 178, 255);
     --vl-color-warning: rgb(255, 199, 99);
     --vl-color-danger: rgb(255, 112, 112);
 
@@ -16,7 +16,7 @@
     --vl-space-3: 12px;
     --vl-space-4: 16px;
     --vl-space-6: 24px;
-    --vl-radius: 8px;
+    --vl-radius: 10px;
     --vl-border-width: 1px;
 
     --vl-font-size-caption: 13px;
