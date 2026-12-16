@@ -31,7 +31,8 @@ flowchart LR
 
 | 위치 | 하는 일 | 상태 |
 | --- | --- | --- |
-| `Assets/VirtualLive/` | 이 프로젝트의 코드. 영역마다 어셈블리(asmdef) 하나 | `Input/`만 있음 |
+| `Assets/VirtualLive/` | 이 프로젝트의 코드. 영역마다 어셈블리(asmdef) 하나 | `Input/`, `Stage/`, `Editor/` 있음 |
+| `Assets/Scenes/Stage.unity` | `StageBootstrap` 하나만 있는 장면. 에디터 스크립트가 만든다 | 있음 |
 | `Assets/Tests/EditMode/` | 순수 로직 테스트 | 있음 |
 | `Assets/Tests/PlayMode/` | 패키지 스모크 테스트, 런타임 테스트 | 있음 |
 | `Assets/Avatars/` | 아바타. `Downloaded/`는 받는 샘플(커밋 안 함) | 있음 |
@@ -41,6 +42,18 @@ flowchart LR
 | `Docs/` | 문서. 지도는 [AGENTS.md](../AGENTS.md) | 있음 |
 
 어셈블리는 `VirtualLive.<영역>`으로 이름 짓고 영역은 [writing.md](Guides/writing.md) "scope"를 따른다. 표준 데이터 형식을 담는 `VirtualLive.Input` 어셈블리는 다른 영역 어셈블리를 참조하지 않는다.
+
+## 무대
+
+`VirtualLive.Stage` 어셈블리가 무대를 런타임에 코드로 만든다. 장면 파일에는 `StageBootstrap` 컴포넌트 하나만 있다.
+
+- `StageLayout`: 아바타 파일과 배치, 조명, 카메라 구도의 고정 값. 무대를 바꾸려면 여기만 고친다.
+- `StageBootstrap`: `Start`에서 `Build()`를 돈다. 다시 부르면 이전 무대를 지우고 같은 값으로 다시 만든다. 아바타 파일이 없으면 받는 명령(`python3 Tools/fetch_avatars.py`)을 경고로 찍고 `MissingAvatars`로 멈춘다. 불러오기에 실패해도 예외를 던지지 않고 `Failed`가 된다.
+- `StageBuilder`: 바닥, 원형 단, 배경 벽, 빛 막대(기본 도형), 3점 조명과 림 라이트(스포트, 키 라이트만 그림자), 전역 Volume(톤매핑, 블룸, 색 보정, 화이트 밸런스, 비네트), 출력 카메라와 구도별 `CinemachineCamera`를 만든다. 아바타의 MToon 재질 중 외곽선이 없는 것에만 기준선 외곽선을 건다. 런타임에 불러온 재질만 바꾸고 파일은 건드리지 않는다.
+- `StageCameraDirector`: 구도(`Wide`, `TwoShot`, `LowAngle`) 사이의 컷 전환 API(`Cut`, `CutToNext`, `ShotChanged`). 브레인의 기본 블렌드가 Cut이다.
+- `VirtualLive.Editor`의 `StageEditorSetup`: URP 렌더러에 MToon 외곽선 패스를 넣고 `Stage.unity`를 만든다. 여러 번 실행해도 결과가 같다.
+
+무대 코드는 아바타를 `Vrm10Instance`로만 들고 있다. 리타기팅(#9)이 이 아바타들의 뼈를 움직인다.
 
 ## 데이터 흐름
 
