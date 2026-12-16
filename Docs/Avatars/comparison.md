@@ -4,7 +4,7 @@
 
 ## 표
 
-`Assets/Tests/PlayMode/AvatarComparisonTests.cs`가 `Assets/Avatars/Downloaded/`의 모든 `.vrm`을 UniVRM 0.131.5로 불러와 계산했다(2026-12-16, Unity 6000.7.0f1, URP). 사람이 잰 값은 없다.
+`Assets/Tests/PlayMode/AvatarComparisonTests.cs`가 `Assets/Avatars/Downloaded/`의 모든 `.vrm`을 UniVRM 0.131.5로 불러와 계산했다(2026-12-16, Unity 6000.7.0f1, URP). 사람이 잰 값은 없다. VRoid AvatarSample A·B·C와 AliciaSolid(니코니코 입체짱)는 배포처 로그인이 필요해 사람이 받아 넣은 뒤 같은 테스트로 더했다(#35). 먼저 있던 7행은 다시 돌려도 값이 같았다.
 
 | 아바타 | 원본 VRM | 키(m) | 팔/키 | 다리/키 | 목 위/키 | 등신 | 텍스처 수 | 최대 텍스처(px) | 스프링 수 | 머리카락 관절 | 그 밖 관절 | 표정(프리셋+커스텀) | MToon10 재질 | 그 밖 셰이더 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -13,12 +13,16 @@
 | 100Avatars_050_Samuela | 0.x | 1.667 | 0.25 | 0.57 | 0.23 | 4.3 | 1 | 1024 | 0 | 0 | 0 | 6+0 | 1/1 | - |
 | 100Avatars_071_LilBro | 0.x | 1.119 | 0.21 | 0.31 | 0.27 | 3.7 | 1 | 1024 | 0 | 0 | 0 | 6+0 | 1/1 | - |
 | 100Avatars_091_BigBro | 0.x | 2.008 | 0.33 | 0.46 | 0.21 | 4.9 | 1 | 1024 | 0 | 0 | 0 | 6+0 | 1/1 | - |
+| AliciaSolid | 0.x | 1.652 | 0.26 | 0.54 | 0.23 | 4.3 | 7 | 2048 | 18 | 27 | 39 | 12+0 | 12/12 | - |
+| AvatarSample_A | 0.x | 1.558 | 0.31 | 0.55 | 0.18 | 5.6 | 12 | 4096 | 12 | 31 | 15 | 14+0 | 7/7 | - |
+| AvatarSample_B | 0.x | 1.567 | 0.30 | 0.54 | 0.20 | 4.9 | 12 | 4096 | 22 | 36 | 44 | 14+0 | 7/7 | - |
+| AvatarSample_C | 0.x | 1.767 | 0.29 | 0.56 | 0.17 | 5.8 | 12 | 4096 | 23 | 27 | 50 | 14+0 | 7/7 | - |
 | Seed-san | 1.0 | 1.580 | 0.30 | 0.51 | 0.18 | 5.4 | 14 | 1024 | 9 | 21 | 7 | 17+0 | 10/17 | Universal Render Pipeline/Lit |
 | VRM1_Constraint_Twist_Sample | 1.0 | 1.615 | 0.27 | 0.54 | 0.19 | 5.3 | 18 | 2048 | 22 | 59 | 20 | 14+0 | 13/13 | - |
 
 ![후보 라인업](../Evidence/2026-12-16-avatar-candidates/lineup.png)
 
-같은 테스트가 고정 정사영 카메라로 렌더링한 라인업이다. 왼쪽부터 키 큰 순(BigBro, Kate, Jimmy, Samuela, VRM1_Constraint_Twist_Sample, Seed-san, LilBro)이다.
+같은 테스트가 고정 정사영 카메라로 렌더링한 라인업이다. 왼쪽부터 키 큰 순(BigBro, AvatarSample_C, Kate, Jimmy, Samuela, AliciaSolid, VRM1_Constraint_Twist_Sample, Seed-san, AvatarSample_B, AvatarSample_A, LilBro)이다.
 
 ## 값의 정의
 
@@ -33,11 +37,14 @@
 
 ## VRM 0.x에서 1.0으로
 
-100Avatars 다섯 개는 VRM 0.x 파일이다. `Vrm10.LoadPathAsync(canLoadVrm0X: true)`가 1.0으로 바꿔 불러왔고, Humanoid 뼈가 모두 있고, 재질이 모두 MToon10으로 바뀌었고, 30프레임 동안 에러 로그가 없었다. 라인업 렌더에서 분홍색(셰이더 실패) 재질은 없다. VRoid AvatarSample과 니코니코 입체짱(둘 다 VRM 0.x)은 로그인이 필요해 받지 못했다(#35).
+100Avatars 다섯 개, VRoid AvatarSample 세 개, AliciaSolid는 VRM 0.x 파일이다. `Vrm10.LoadPathAsync(canLoadVrm0X: true)`가 1.0으로 바꿔 불러왔고, Humanoid 뼈가 모두 있고, 재질이 모두 MToon10으로 바뀌었고, 30프레임 동안 에러 로그가 없었다. 라인업 렌더에서 분홍색(셰이더 실패) 재질은 없다.
 
 ## 읽는 법
 
-- 시각 품질은 VRM1_Constraint_Twist_Sample이 가장 높다. 2048px 텍스처, 스프링 본 79관절(머리카락 59), 표정 14개, 재질이 모두 MToon10이다.
+- VRM 1.0 파일 중 시각 품질은 VRM1_Constraint_Twist_Sample이 가장 높다. 2048px 텍스처, 스프링 본 79관절(머리카락 59), 표정 14개, 재질이 모두 MToon10이다.
 - Seed-san은 스프링 본 28관절, 표정 17개다. 재질 7개는 원래 PBR이라 URP Lit으로 열린다. MToon 외곽선과 그림자 결이 다른 재질과 다르게 보일 수 있다.
 - 두 사람의 체형 차이는 작다. 키 차이 3.5 cm, 다리/키 0.51과 0.54, 목 위/키 0.18과 0.19다.
 - 100Avatars는 체형 차이가 크다(LilBro 1.12 m에서 BigBro 2.01 m, 목 위/키 0.21\~0.32). 대신 텍스처 1장, 스프링 본 없음, 표정 6개(입 모양과 눈 깜빡임)라 시연용 시각 품질에 못 미친다. [Assets.md](../Assets.md)대로 극단적인 비율의 시험용이다.
+- VRoid AvatarSample A·B·C는 4096px 텍스처 12장, 표정 14개, 재질이 모두 MToon10이다. 스프링 본은 A 46관절, B 80관절, C 77관절이다. 텍스처가 가장 무겁다.
+- AvatarSample_C(키 1.767 m, 목 위/키 0.17)와 AvatarSample_A(1.558 m, 0.18)는 키 차이가 21 cm다. 비율 차이는 작다.
+- AliciaSolid는 목 위/키 0.23(4.3등신)으로 VRM 1.0 두 샘플과 VRoid 샘플(0.17\~0.20)보다 머리가 크다. 2048px 텍스처 7장, 스프링 본 66관절, 표정 12개, 재질이 모두 MToon10이다. 100Avatars를 빼면 비율 차이가 가장 큰 조합은 AliciaSolid와 AvatarSample_C다(목 위/키 0.23과 0.17, 키 차이 11.5 cm).
