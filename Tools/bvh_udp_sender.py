@@ -20,7 +20,7 @@ BVH 원본 뼈대를 파일의 좌표계와 단위 그대로 보낸다. 오일�
 --fault-log 파일에 쓴다.
 
     python3 Tools/bvh_udp_sender.py --seed 7 --fault-dropout 0.05:0.5 \\
-        --fault-occlusion left-arm:0.1:1.0 --fault-log Logs/faults.jsonl
+        --fault-occlusion left-arm:0.1:1.0 --fault-jitter all:2 --fault-log Logs/faults.jsonl
 """
 
 import argparse
@@ -170,7 +170,7 @@ class Playlist:
 class PassThrough:
     """결함 단계의 모양. 프레임 하나를 받아 보낼 프레임 목록(0개 이상)을 돌려준다.
 
-    M2의 결함 단계(sender_faults의 끊김·가림, 뒤에 떨림)는 같은 모양으로 Sender(stages=[...])에 넣는다.
+    M2의 결함 단계(sender_faults의 떨림·가림·끊김)는 같은 모양으로 Sender(stages=[...])에 넣는다.
     시퀀스는 단계 앞에서 매기므로, 프레임을 버리면 받는 쪽에서 시퀀스 빈칸으로 보인다.
     """
 
@@ -332,6 +332,10 @@ def main(argv=None):
                         help="가림: GROUP 관절의 신뢰도가 RATE 비율의 프레임에서 SECONDS초 구간으로 0이다. "
                              f"GROUP은 {', '.join(sender_faults.JOINT_GROUPS)} 또는 관절 이름을 +로 이은 것. "
                              "여러 번 줄 수 있다 (예: left-arm:0.1:1.0)")
+    parser.add_argument("--fault-jitter", action="append", default=[], metavar="GROUP:DEGREES[:RATE:SECONDS]",
+                        help="떨림: GROUP 관절의 로컬 회전에 회전각 RMS가 DEGREES도인 무작위 회전을 프레임마다 "
+                             "곱한다. GROUP은 all, 가림과 같은 묶음, 또는 관절 이름을 +로 이은 것. "
+                             "RATE:SECONDS를 주면 그 구간 동안만 떨린다. 여러 번 줄 수 있다 (예: all:2)")
     parser.add_argument("--fault-log", metavar="PATH", help="결함 구간 로그(JSON Lines)를 이 파일에도 쓴다")
     args = parser.parse_args(argv)
     if args.speed <= 0:
@@ -339,6 +343,7 @@ def main(argv=None):
     try:
         dropout = sender_faults.parse_dropout(args.fault_dropout) if args.fault_dropout else None
         occlusions = [sender_faults.parse_occlusion(t) for t in args.fault_occlusion]
+        jitters = [sender_faults.parse_jitter(t) for t in args.fault_jitter]
     except ValueError as e:
         parser.error(str(e))
 
@@ -354,7 +359,7 @@ def main(argv=None):
     log_file = None
     fault_log = None
     stages = None
-    if dropout or occlusions:
+    if dropout or occlusions or jitters:
         if args.fault_log:
             Path(args.fault_log).parent.mkdir(parents=True, exist_ok=True)
             log_file = open(args.fault_log, "w", encoding="utf-8")
@@ -371,7 +376,7 @@ def main(argv=None):
         frame_interval = playlist.streams[0].frame_time / args.speed
         try:
             stages = sender_faults.build_stages(dropout, occlusions, args.seed, frame_interval,
-                                                skeletons, log=fault_log)
+                                                skeletons, log=fault_log, jitters=jitters)
         except ValueError as e:
             if log_file:
                 log_file.close()
