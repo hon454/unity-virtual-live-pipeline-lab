@@ -84,4 +84,4 @@ PR 검증과 마일스톤 검토의 기준이다. 어기는 PR은 반려한다.
 | --- | --- | --- |
 | 입력 프로세스 → Unity | UDP, 형식은 M1 ADR | (계획) |
 | Unity → OBS | Syphon(KlakSyphon) | 패키지 확인만 함 |
-| 무대 기기 ↔ 원격 기기 | Photon Fusion 2, 포즈 패킷 직접 설계 | (계획) |
+| 무대 클라이언트 ↔ 원격 클라이언트(같은 맥, Photon 클라우드 경유) | Photon Fusion 2, 포즈 패킷 직접 설계 | (계획) |
