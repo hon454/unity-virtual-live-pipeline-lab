@@ -19,6 +19,10 @@ https://github.com/user-attachments/assets/4f4cff6d-46f0-48f7-b049-d33435d0b208
 - Humanoid 근육 공간을 거쳐 키가 다른 두 아바타에 같은 프레임을 입힌다.
 - 무대(바닥, 3점 조명과 림 라이트, 포스트 프로세싱, 카메라 구도 3개)는 런타임에 코드로 만든다.
 - 무대 카메라를 Syphon으로 OBS에 보내고, Unity 화면 구석에 입력 수신부터 렌더 끝까지의 지연(최근 2초 평균·최대)을 보인다.
+- 송신기가 시드를 고정해 결함을 넣는다: 끊김, 관절 묶음 가림, 관절 회전 떨림. 같은 시드면 같은 시퀀스에 같은 결함이 들어간다.
+- 클린업이 끊기거나 가려진 동안 마지막 자세로 메우고 입력이 돌아오면 0.3초에 걸쳐 섞는다. 떨림은 관절마다 One Euro filter로 줄인다.
+- 발 고정이 땅에 닿은 발을 디딘 자리의 바닥에 둔다. 아바타마다 UniVRM이 실제 뼈를 확정한 뒤 다리 IK로 고친다.
+- Unity 창 왼쪽 위의 운영자 콘솔에서 Play 중에 카메라 구도를 바꾸고(키 1·2·3), 메우기·떨림 필터·발 고정을 켜고 끄고, 실행 중인 송신기의 결함을 켜고 끄며(UDP 39601), 입력 소스 상태와 지연을 본다. 클린업과 보정의 스위치는 0.3초에 걸쳐 섞여 무대가 튀지 않는다.
 - 입력이 끊기거나 깨진 패킷과 NaN이 들어와도 예외 없이 마지막 자세를 유지한다.
 
 ## 직접 돌려 보기
@@ -34,42 +38,42 @@ BVH 송신기를 백그라운드로 켜고, 이 프로젝트를 연 Unity 에디
 | 마일스톤 | 한 줄 | 글 |
 | --- | --- | --- |
 | M1 | 녹화 안무를 실시간처럼 받아 두 아바타가 같은 프레임에 추고 OBS로 나가기까지 | [M1 개발 로그](Docs/DevLog/M1.md) |
+| M2 | 송신기가 넣은 끊김·가림·떨림을 클린업과 발 고정으로 버티고, 운영자 콘솔에서 켜고 끄기까지 | [M2 개발 로그](Docs/DevLog/M2.md) |
 
 ## 구조
 
 ```mermaid
 flowchart LR
     subgraph Sources["입력 (별도 프로세스)"]
-        Rec["BVH 송신기<br/>녹화 모캡"]
+        Rec["BVH 송신기<br/>녹화 모캡 · 결함 주입"]
         Xs["Xsens MVN 형식 송신기"]
         Cam["웹캠 추적기"]
     end
     subgraph Unity["Unity 제작 툴"]
         Ad["입력 어댑터"] --> Std["표준 모션 프레임"]
-        Std -.-> Clean["클린업"]
-        Clean -.-> Ret
-        Std --> Ret["Humanoid 리타기팅"]
-        Ret -.-> IK["IK 보정"]
-        IK -.-> Stage
-        Ret --> Stage["무대<br/>VRM 아바타 2명 · 카메라"]
+        Std --> Clean["클린업<br/>메우기 · 떨림 필터"]
+        Clean --> Ret["Humanoid 리타기팅"]
+        Ret --> IK["IK 보정<br/>발 고정"]
+        IK --> Stage["무대<br/>VRM 아바타 2명 · 카메라"]
         Stage --> Out["Syphon 송출<br/>지연 표시"]
-        Console["운영자 콘솔"] -.- Stage
+        Console["운영자 콘솔"] --- Stage
         Net["Photon 역할 세션"] -.- Stage
     end
-    Rec -- UDP --> Ad
+    Rec -- "UDP 39600" --> Ad
+    Console -- "UDP 39601<br/>결함 제어" --> Rec
     Xs -.-> Ad
     Cam -.-> Ad
     Out --> OBS["OBS"]
 
     classDef planned fill:#f2f2f2,stroke:#9e9e9e,stroke-dasharray:4 3,color:#8a8a8a
-    class Xs,Cam,Clean,IK,Console,Net planned
+    class Xs,Cam,Net planned
 ```
 
 실선은 만든 것, 회색 점선은 만들지 않은 것이다.
 
 - **입력:** 송신기는 별도 프로세스다. UDP 패킷 형식과 표준 모션 프레임의 경계는 [ADR-0001](Docs/Decisions/0001-motion-input-wire-format.md)에 있다. BVH 뼈 이름과 좌표계는 입력 어댑터 안에만 있어, 다른 입력은 어댑터 하나로 붙는다.
-- **처리 순서:** 리타기팅은 `Update`에서 컨트롤 리그를 움직이고, UniVRM이 `LateUpdate`에서 실제 뼈를 확정한 뒤 송출 카메라가 렌더한다. 실행 순서는 `DefaultExecutionOrder`로 고정했다.
-- **어셈블리:** `Input` ← `Retarget` ← `Stage` ← `Output` 한 방향으로만 참조한다. 리타기팅은 UniVRM을, 무대는 송출을 모른다.
+- **처리 순서:** 클린업과 리타기팅은 `Update`에서 컨트롤 리그를 움직이고, UniVRM이 `LateUpdate`에서 실제 뼈를 확정한 뒤 발 고정이 그 뼈를 고치고 무대 카메라와 송출이 따른다. 실행 순서는 `DefaultExecutionOrder`로 고정했다.
+- **어셈블리:** 한 방향으로만 참조한다. `Input`은 아무것도 참조하지 않고, `Cleanup`은 `Input`, `Retarget`은 `Input`과 `Cleanup`, `Stage`는 `Input`, `Retarget`, `Cleanup`을 참조한다. `Output`은 `Input`, `Retarget`, `Stage`를, `Console`은 `Input`, `Stage`, `Output`을 참조한다. 클린업은 아바타를, 리타기팅은 UniVRM을, 무대는 송출과 콘솔을 모른다.
 
 ## 잰 것
 
@@ -93,7 +97,7 @@ flowchart LR
 
 ## 범위
 
-포즈 인식 모델 학습, 무대 모델링과 유료 에셋, 웹캠 전신 추적, 기능만 많은 UI는 만들지 않는다. 무대는 기본 도형으로 두고, 시각 품질은 조명, 포스트 프로세싱, 카메라 구도에 정해진 시간만 쓴다([ADR-0002](Docs/Decisions/0002-visual-quality-budget.md)).
+포즈 인식 모델 학습, 무대 모델링과 유료 에셋, 웹캠 전신 추적, 기능만 많은 UI는 만들지 않는다. 무대는 기본 도형으로 두고, 시각 품질은 조명, 포스트 프로세싱, 카메라 구도에 정해진 시간만 쓴다. 캐릭터 화면 품질만 그 예외로 따로 시간을 들인다([ADR-0003](Docs/Decisions/0003-character-quality-milestone.md), [ADR-0002](Docs/Decisions/0002-visual-quality-budget.md)를 대체).
 
 ## 출처와 라이선스
 
