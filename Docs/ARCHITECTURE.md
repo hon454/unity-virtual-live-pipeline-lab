@@ -49,7 +49,7 @@ flowchart LR
 
 `VirtualLive.Stage` 어셈블리가 무대를 런타임에 코드로 만든다. 장면 파일에는 GameObject 하나에 `StageBootstrap`과 송출 컴포넌트 `StageOutput`(아래 "송출")만 있다.
 
-- `StageLayout`: 아바타 파일과 배치, 조명, 카메라 구도의 고정 값. 무대를 바꾸려면 여기만 고친다. 아바타는 VRoid AvatarSample_C(1.767 m, 화면 왼쪽 x = 0.75)와 AvatarSample_A(1.558 m, 오른쪽 x = −0.75)이고 스케일을 걸지 않는다(#7). 두 파일은 VRM 0.x라 불러올 때 1.0으로 바뀐다.
+- `StageLayout`: 아바타 파일과 배치, 조명, 카메라 구도의 고정 값. 무대를 바꾸려면 여기만 고친다. 아바타는 VRoid AvatarSample_C(1.767 m, 화면 왼쪽 x = 0.85)와 AvatarSample_A(1.558 m, 오른쪽 x = −0.85)이고 스케일을 걸지 않는다(#7). 두 파일은 VRM 0.x라 불러올 때 1.0으로 바뀐다.
 - `StageBootstrap`: `Start`에서 `Build()`를 돈다. 다시 부르면 이전 무대를 지우고 같은 값으로 다시 만든다. 아바타 파일이 없으면 받는 명령(`python3 Tools/fetch_avatars.py`)을 경고로 찍고 `MissingAvatars`로 멈춘다. 불러오기에 실패해도 예외를 던지지 않고 `Failed`가 된다. 아바타를 세운 뒤 같은 GameObject의 `HumanoidRetargeter`에 두 아바타를 목표로 넣는다(아래 "리타기팅"). `MotionSource`를 `Build` 전에 넣으면 그 입력을 쓰고 닫지 않는다. 넣지 않으면 기본 입력인 `BvhUdpMotionSource`(UDP 39600)를 직접 열고 파괴될 때 닫는다. 다른 입력은 무대 밖에서 `MotionSource`로 넣는다. 데모 실행기(`Tools/run_demo.py`)는 기본 입력을 그대로 쓰고 송신기만 띄운다.
 - `StageBuilder`: 바닥, 원형 단, 배경 벽, 빛 막대(기본 도형), 3점 조명과 림 라이트(스포트, 키 라이트만 그림자), 전역 Volume(톤매핑, 블룸, 색 보정, 화이트 밸런스, 비네트), 출력 카메라와 구도별 `CinemachineCamera`를 만든다. 아바타의 MToon 재질 중 외곽선이 없는 것에만 기준선 외곽선을 건다. 런타임에 불러온 재질만 바꾸고 파일은 건드리지 않는다.
 - `StageCameraDirector`: 구도(`Wide`, `TwoShot`, `LowAngle`) 사이의 컷 전환 API(`Cut`, `CutToNext`, `ShotChanged`). 브레인의 기본 블렌드가 Cut이다.
