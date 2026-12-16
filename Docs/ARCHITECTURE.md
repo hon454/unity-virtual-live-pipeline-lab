@@ -38,7 +38,7 @@ flowchart LR
 | `Assets/Avatars/` | 아바타. `Downloaded/`는 받는 샘플(커밋 안 함) | 있음 |
 | `Assets/Photon/` | Photon Fusion SDK(커밋 안 함, 설정 파일만 커밋) | 있음 |
 | `MotionData/` | 커밋하는 모캡 클립과 출처 | 있음 |
-| `Tools/` | Python 송신기와 추적기, 받는 스크립트, SDK 가져오기. 테스트는 `Tools/tests/` | BVH 송신기, 수신 확인 스크립트, 받는 스크립트, 테스트용 녹화 묶음 스크립트 있음. 추적기 (계획) |
+| `Tools/` | Python 송신기와 추적기, 받는 스크립트, SDK 가져오기. 테스트는 `Tools/tests/` | BVH 송신기, 데모 실행기(`run_demo.py`), 수신 확인 스크립트, 받는 스크립트, 테스트용 녹화 묶음 스크립트 있음. 추적기 (계획) |
 | `Docs/` | 문서. 지도는 [AGENTS.md](../AGENTS.md) | 있음 |
 
 어셈블리는 `VirtualLive.<영역>`으로 이름 짓고 영역은 [writing.md](Guides/writing.md) "scope"를 따른다. 표준 데이터 형식을 담는 `VirtualLive.Input` 어셈블리는 다른 영역 어셈블리를 참조하지 않는다. `VirtualLive.Retarget`은 `VirtualLive.Input`만 참조하고 UniVRM을 모른다. `VirtualLive.Stage`가 둘을 참조해 무대에서 잇는다.
@@ -48,7 +48,7 @@ flowchart LR
 `VirtualLive.Stage` 어셈블리가 무대를 런타임에 코드로 만든다. 장면 파일에는 `StageBootstrap` 컴포넌트 하나만 있다.
 
 - `StageLayout`: 아바타 파일과 배치, 조명, 카메라 구도의 고정 값. 무대를 바꾸려면 여기만 고친다.
-- `StageBootstrap`: `Start`에서 `Build()`를 돈다. 다시 부르면 이전 무대를 지우고 같은 값으로 다시 만든다. 아바타 파일이 없으면 받는 명령(`python3 Tools/fetch_avatars.py`)을 경고로 찍고 `MissingAvatars`로 멈춘다. 불러오기에 실패해도 예외를 던지지 않고 `Failed`가 된다. 아바타를 세운 뒤 같은 GameObject의 `HumanoidRetargeter`에 두 아바타를 목표로 넣는다(아래 "리타기팅"). `MotionSource`를 `Build` 전에 넣으면 그 입력을 쓰고 닫지 않는다. 넣지 않으면 기본 입력인 `BvhUdpMotionSource`(UDP 39600)를 직접 열고 파괴될 때 닫는다. 다른 입력은 실행기(#25)처럼 무대 밖에서 `MotionSource`로 넣는다.
+- `StageBootstrap`: `Start`에서 `Build()`를 돈다. 다시 부르면 이전 무대를 지우고 같은 값으로 다시 만든다. 아바타 파일이 없으면 받는 명령(`python3 Tools/fetch_avatars.py`)을 경고로 찍고 `MissingAvatars`로 멈춘다. 불러오기에 실패해도 예외를 던지지 않고 `Failed`가 된다. 아바타를 세운 뒤 같은 GameObject의 `HumanoidRetargeter`에 두 아바타를 목표로 넣는다(아래 "리타기팅"). `MotionSource`를 `Build` 전에 넣으면 그 입력을 쓰고 닫지 않는다. 넣지 않으면 기본 입력인 `BvhUdpMotionSource`(UDP 39600)를 직접 열고 파괴될 때 닫는다. 다른 입력은 무대 밖에서 `MotionSource`로 넣는다. 데모 실행기(`Tools/run_demo.py`)는 기본 입력을 그대로 쓰고 송신기만 띄운다.
 - `StageBuilder`: 바닥, 원형 단, 배경 벽, 빛 막대(기본 도형), 3점 조명과 림 라이트(스포트, 키 라이트만 그림자), 전역 Volume(톤매핑, 블룸, 색 보정, 화이트 밸런스, 비네트), 출력 카메라와 구도별 `CinemachineCamera`를 만든다. 아바타의 MToon 재질 중 외곽선이 없는 것에만 기준선 외곽선을 건다. 런타임에 불러온 재질만 바꾸고 파일은 건드리지 않는다.
 - `StageCameraDirector`: 구도(`Wide`, `TwoShot`, `LowAngle`) 사이의 컷 전환 API(`Cut`, `CutToNext`, `ShotChanged`). 브레인의 기본 블렌드가 Cut이다.
 - `VirtualLive.Editor`의 `StageEditorSetup`: URP 렌더러에 MToon 외곽선 패스를 넣고 `Stage.unity`를 만든다. 여러 번 실행해도 결과가 같다.

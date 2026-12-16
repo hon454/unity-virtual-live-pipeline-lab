@@ -12,6 +12,14 @@
 
 Unity 6.7 URP 프로젝트와 송출·아바타 패키지의 호환 확인까지 했다. 계획은 [Docs/ROADMAP.md](Docs/ROADMAP.md), 구조는 [Docs/ARCHITECTURE.md](Docs/ARCHITECTURE.md), 작업 방식은 [AGENTS.md](AGENTS.md)에 있다. 개발 과정은 [Docs/Evidence/](Docs/Evidence/README.md)에 남긴다.
 
+## 직접 돌려 보기
+
+```bash
+python3 Tools/run_demo.py
+```
+
+BVH 송신기를 백그라운드로 켜고, 이 프로젝트를 연 Unity 에디터(없으면 새로 연다)에서 데모 장면을 열어 Play 모드로 들어간다. Ctrl+C로 끝내면 송신기와 Play 모드도 함께 멈춘다. Photon SDK나 아바타 파일이 없으면 준비 명령을 알려 주고 멈춘다. 옵션은 `--help`에 있다.
+
 ## 개발 로그
 
 마일스톤마다 무엇을 만들었고, 왜 그렇게 했고, 어디서 막혔는지를 한 편씩 쓴다. 목록과 쓰는 법은 [Docs/DevLog/](Docs/DevLog/README.md)에 있다.

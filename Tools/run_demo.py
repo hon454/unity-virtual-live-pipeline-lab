@@ -1,0 +1,376 @@
+"""명령 하나로 데모를 띄운다: BVH 송신기를 백그라운드로 켜고, 이 프로젝트를 연 Unity 에디터에서
+데모 장면(Assets/Scenes/Stage.unity)을 열어 Play 모드로 들어간다.
+
+    python3 Tools/run_demo.py                  # Ctrl+C로 끝낸다
+    python3 Tools/run_demo.py --duration 30 --capture Logs/demo
+
+- 이 프로젝트 경로를 연 에디터가 있으면 그 에디터를 쓰고, 없으면 `unity open`으로 연다.
+  다른 체크아웃(main이나 다른 워크트리)의 에디터는 건드리지 않는다. 모든 명령에 --project-path를 준다.
+- 끝나는 때: Ctrl+C, --duration이 지남, 에디터에서 Play를 끔, 에디터나 송신기가 꺼짐.
+  끝나면 송신기를 멈추고, 아직 Play 중이면 Play를 끈다. --batchmode로 이 명령이 연 에디터는 닫는다.
+  창이 있는 에디터는 열어 둔다.
+- Photon SDK나 아바타 파일이 없으면 준비 명령을 알려 주고 아무것도 띄우지 않는다.
+
+무대는 MotionSource가 비어 있으면 UDP 39600에서 BVH 소스를 직접 연다(StageBootstrap).
+그래서 이 명령은 무대 코드를 바꾸지 않고 송신기와 에디터만 다룬다.
+"""
+
+import argparse
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SCENE = "Scenes/Stage"  # Assets/ 기준, unity command scene open의 --path 형식
+DEFAULT_CLIP = ROOT / "MotionData" / "BandaiNamco" / "dataset-1_dance-short_normal_001.bvh"
+SENDER = ROOT / "Tools" / "bvh_udp_sender.py"
+
+# StageLayout.Avatars의 파일 이름. 바뀌면 여기도 고친다(테스트가 두 곳을 맞춰 본다).
+AVATAR_DIR = Path("Assets") / "Avatars" / "Downloaded"
+AVATAR_FILES = ("VRM1_Constraint_Twist_Sample.vrm", "Seed-san.vrm")
+PHOTON_MARKER = Path("Assets") / "Photon" / "Fusion"
+
+FETCH_AVATARS = "python3 Tools/fetch_avatars.py"
+IMPORT_PHOTON = "Tools/import_photon_fusion.sh <받은 .unitypackage>"
+
+STAGE_READY = "[Stage] ready"
+STAGE_FAILURES = ("[Stage] avatar files missing", "[Stage] failed")
+
+READY_TIMEOUT = 180.0  # 초. 첫 Play는 아바타 두 명을 불러오느라 수십 초 걸릴 수 있다
+POLL_INTERVAL = 1.0
+
+
+class DemoError(Exception):
+    """사용자에게 보여 주고 멈출 오류. 메시지에 다음에 할 일을 쓴다."""
+
+
+def missing_prerequisites(root, clip):
+    """없는 준비물과 그것을 준비하는 명령을 (무엇, 명령) 목록으로 돌려준다."""
+    missing = []
+    if not (root / PHOTON_MARKER).is_dir():
+        missing.append(("Photon Fusion SDK (Assets/Photon/Fusion)", IMPORT_PHOTON))
+    avatars = [name for name in AVATAR_FILES if not (root / AVATAR_DIR / name).is_file()]
+    if avatars:
+        missing.append((f"아바타 파일 ({', '.join(avatars)})", FETCH_AVATARS))
+    if not Path(clip).is_file():
+        missing.append((f"BVH 클립 ({clip})", "python3 Tools/fetch_bandai_clips.py"))
+    return missing
+
+
+def find_unity_cli():
+    found = shutil.which("unity")
+    if found:
+        return found
+    home = Path.home() / ".unity" / "bin" / "unity"
+    return str(home) if home.is_file() else None
+
+
+def same_path(a, b):
+    try:
+        return Path(a).resolve() == Path(b).resolve()
+    except OSError:
+        return False
+
+
+def editor_for_project(status, project):
+    """`unity status --json`의 data에서 이 프로젝트 경로를 연 에디터를 찾는다. 없으면 None."""
+    for item in (status or {}).get("instances", []):
+        path = item.get("projectPath") or item.get("project")
+        if path and same_path(path, project):
+            return item
+    return None
+
+
+def find_line(entries, needles):
+    for entry in entries:
+        message = entry.get("message", "")
+        for needle in needles:
+            if needle in message:
+                return message
+    return None
+
+
+class UnityCli:
+    """Unity CLI를 이 프로젝트에만 묶어 부른다. run은 테스트에서 바꿔 낄 수 있다."""
+
+    def __init__(self, exe, project, run=subprocess.run):
+        self.exe = exe
+        self.project = str(project)
+        self._run = run
+
+    def _call(self, args, timeout=60):
+        proc = self._run(
+            [self.exe, "--no-banner", "--non-interactive", *args],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+        return proc.returncode, proc.stdout, proc.stderr
+
+    def status(self):
+        code, out, err = self._call(["status", "--json"])
+        try:
+            result = json.loads(out)
+        except json.JSONDecodeError:
+            result = {}
+        if code != 0:
+            # 열린 에디터가 하나도 없으면 실패 코드와 함께 빈 목록을 준다.
+            codes = {e.get("code") for e in result.get("errors", [])}
+            if "STATUS_NO_INSTANCES" in codes:
+                return {"instances": []}
+            raise DemoError(f"`unity status` 실패: {(err or out).strip()}")
+        return result.get("data", {})
+
+    def open(self, batchmode, timeout):
+        args = ["open", self.project, "--until-ready", "--timeout", str(int(timeout))]
+        if batchmode:
+            args.append("--batchmode")
+        code, out, err = self._call(args, timeout=timeout + 30)
+        if code != 0:
+            text = (err or out).strip()
+            hint = ""
+            if "Software Terms" in text:
+                hint = ("\n처음 한 번은 에디터 창에서 Unity Editor Software Terms에 동의해야 한다. "
+                        "동의한 뒤 다시 실행하거나, 창 없이 돌리려면 --batchmode를 붙인다.")
+            raise DemoError(f"에디터를 열지 못했다: {text}{hint}")
+
+    def command(self, *args, timeout=60):
+        """`unity command ... --result-only`. 성공하면 결과(JSON)를, 실패하면 DemoError를 낸다."""
+        code, out, err = self._call(
+            ["command", *args, "--project-path", self.project, "--result-only"], timeout=timeout
+        )
+        try:
+            result = json.loads(out) if out.strip() else None
+        except json.JSONDecodeError:
+            result = None
+        if code != 0 or (isinstance(result, dict) and result.get("success") is False):
+            errors = result.get("errors") if isinstance(result, dict) else None
+            message = "; ".join(e.get("message", "") for e in errors or []) or (err or out).strip()
+            raise DemoError(f"`unity command {' '.join(args)}` 실패: {message}")
+        return result
+
+    def close(self, timeout=30):
+        self._call(["close", self.project, "--timeout", str(int(timeout))], timeout=timeout + 15)
+
+    # 자주 쓰는 명령
+    def editor_status(self):
+        return self.command("editor", "status") or {}
+
+    def console_cursor(self):
+        result = self.command("console", "get", "--tail", "1") or {}
+        return result.get("cursor", -1), result.get("session")
+
+    def console_since(self, cursor, session):
+        args = ["console", "get", "--tail", "200", "--since", str(cursor)]
+        if session:
+            args += ["--since-session", session]
+        result = self.command(*args) or {}
+        return result.get("entries", []), result.get("cursor", cursor), result.get("session", session)
+
+
+class Demo:
+    def __init__(self, cli, root, clip, port, batchmode, out=print, clock=time.monotonic,
+                 sleep=time.sleep, popen=subprocess.Popen):
+        self.cli = cli
+        self.root = Path(root)
+        self.clip = Path(clip)
+        self.port = port
+        self.batchmode = batchmode
+        self.out = out
+        self.clock = clock
+        self.sleep = sleep
+        self.popen = popen
+        self.sender = None
+        self.sender_log = None
+        self.opened_editor = False
+        self.started_play = False
+        self.stop_reason = None
+
+    # 시작
+    def ensure_editor(self, open_timeout):
+        editor = editor_for_project(self.cli.status(), self.root)
+        if editor:
+            self.out(f"에디터 사용: pid {editor.get('pid')}, 상태 {editor.get('state')}"
+                     f"{' (batchmode)' if editor.get('batchmode') else ''}")
+            return
+        mode = "batchmode" if self.batchmode else "창"
+        self.out(f"이 프로젝트를 연 에디터가 없다. 에디터를 연다({mode}). 처음이면 몇 분 걸린다…")
+        self.cli.open(self.batchmode, open_timeout)
+        self.opened_editor = True
+        if not editor_for_project(self.cli.status(), self.root):
+            raise DemoError("에디터를 열었지만 `unity status`에 이 프로젝트가 보이지 않는다.")
+
+    def start_sender(self, log_path):
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        self.sender_log = open(log_path, "w", encoding="utf-8")
+        cmd = [sys.executable, "-u", str(SENDER), "--clip", str(self.clip), "--port", str(self.port)]
+        # 새 프로세스 그룹: 터미널의 Ctrl+C는 이 명령이 받고, 송신기는 정리할 때 따로 멈춘다.
+        self.sender = self.popen(cmd, cwd=str(self.root), stdout=self.sender_log,
+                                 stderr=subprocess.STDOUT, start_new_session=True)
+        self.out(f"송신기 시작: pid {self.sender.pid}, {self.clip.name} → 127.0.0.1:{self.port} (로그 {log_path})")
+
+    def enter_play(self):
+        status = self.cli.editor_status()
+        if status.get("compiling"):
+            self.out("에디터가 컴파일 중이다. 끝나기를 기다린다…")
+            self.wait_until(lambda: not self.cli.editor_status().get("compiling"), 300, "컴파일")
+        if status.get("playMode") == "playing" or status.get("status") == "playing":
+            self.out("에디터가 이미 Play 중이다. 끄고 데모 장면으로 다시 들어간다.")
+            self.cli.command("editor.playmode", "stop")
+            self.wait_until(lambda: self.cli.editor_status().get("playMode") != "playing", 60, "Play 끄기")
+        try:
+            self.cli.command("scene", "open", "--path", SCENE)
+        except DemoError as e:
+            raise DemoError(f"{e}\n열린 장면에 저장하지 않은 변경이 있으면 저장하거나 되돌린 뒤 다시 실행한다.")
+        cursor, session = self.cli.console_cursor()
+        self.cli.command("editor.playmode", "start")
+        self.started_play = True
+        self.out(f"{SCENE}.unity를 열고 Play 모드로 들어갔다. 무대를 기다린다…")
+        return cursor, session
+
+    def wait_stage_ready(self, cursor, session, timeout=READY_TIMEOUT):
+        deadline = self.clock() + timeout
+        while self.clock() < deadline:
+            entries, cursor, session = self.cli.console_since(cursor, session)
+            failure = find_line(entries, STAGE_FAILURES)
+            if failure:
+                raise DemoError(f"무대를 만들지 못했다: {failure}")
+            ready = find_line(entries, (STAGE_READY,))
+            if ready:
+                self.out(ready)
+                return ready
+            self.check_running()
+            self.sleep(POLL_INTERVAL)
+        raise DemoError(f"{timeout:.0f}초 안에 '{STAGE_READY}' 로그가 오지 않았다. 에디터 콘솔을 본다.")
+
+    def capture(self, directory, count=3, interval=2.0):
+        directory = Path(directory)
+        directory.mkdir(parents=True, exist_ok=True)
+        paths = []
+        for i in range(count):
+            if i:
+                self.sleep(interval)
+            path = (directory / f"frame-{i + 1}.png").resolve()
+            self.cli.command("capture", "game_view", "--source", "camera", "--output-path", str(path))
+            paths.append(path)
+            self.out(f"화면 저장: {path}")
+        return paths
+
+    # 도는 동안
+    def check_running(self):
+        """끝낼 이유가 생기면 stop_reason을 채우고 True."""
+        if self.sender is not None and self.sender.poll() is not None:
+            self.stop_reason = f"송신기가 끝났다(종료 코드 {self.sender.returncode})"
+            return True
+        return False
+
+    def wait_until(self, predicate, timeout, what):
+        deadline = self.clock() + timeout
+        while self.clock() < deadline:
+            if predicate():
+                return
+            self.sleep(POLL_INTERVAL)
+        raise DemoError(f"{what}을(를) {timeout:.0f}초 기다렸지만 끝나지 않았다.")
+
+    def watch(self, duration=None):
+        end = None if duration is None else self.clock() + duration
+        self.out("데모가 돈다. Ctrl+C로 끝낸다." if end is None else f"{duration:g}초 동안 돈다.")
+        while True:
+            if end is not None and self.clock() >= end:
+                self.stop_reason = f"{duration:g}초가 지났다"
+                return
+            if self.check_running():
+                return
+            try:
+                status = self.cli.editor_status()
+            except DemoError:
+                self.stop_reason = "에디터에 닿지 않는다(닫혔을 수 있다)"
+                self.started_play = False
+                return
+            if status.get("playMode") != "playing":
+                self.stop_reason = "에디터에서 Play가 꺼졌다"
+                self.started_play = False
+                return
+            self.sleep(POLL_INTERVAL * 2)
+
+    # 끝
+    def cleanup(self):
+        if self.sender is not None and self.sender.poll() is None:
+            self.sender.send_signal(signal.SIGINT)  # 송신기는 Ctrl+C로 보낸 수를 찍고 끝난다
+            try:
+                self.sender.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                self.sender.kill()
+                self.sender.wait()
+        if self.sender is not None:
+            self.out(f"송신기 멈춤: 종료 코드 {self.sender.returncode}")
+        if self.sender_log is not None:
+            self.sender_log.close()
+            self.sender_log = None
+        if self.started_play:
+            try:
+                self.cli.command("editor.playmode", "stop")
+                self.out("Play 모드를 껐다.")
+            except DemoError as e:
+                self.out(f"Play 모드를 끄지 못했다: {e}")
+            self.started_play = False
+        if self.opened_editor and self.batchmode:
+            self.cli.close()
+            self.out("이 명령이 연 batchmode 에디터를 닫았다.")
+            self.opened_editor = False
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--clip", default=str(DEFAULT_CLIP),
+                        help="보낼 BVH (기본: 짧은 춤 클립 dataset-1_dance-short_normal_001)")
+    parser.add_argument("--port", type=int, default=39600, help="송신 포트 (기본 39600, 무대의 기본 입력)")
+    parser.add_argument("--duration", type=float, help="무대가 준비된 뒤 이 초만큼 돌고 끝낸다 (기본: Ctrl+C까지)")
+    parser.add_argument("--batchmode", action="store_true",
+                        help="에디터가 없을 때 창 없이 연다. 끝날 때 그 에디터를 닫는다")
+    parser.add_argument("--capture", metavar="DIR", help="무대가 준비되면 출력 카메라 화면 세 장을 2초 간격으로 저장한다")
+    parser.add_argument("--open-timeout", type=float, default=600, help="에디터를 열 때 기다리는 초 (기본 600)")
+    args = parser.parse_args(argv)
+
+    missing = missing_prerequisites(ROOT, args.clip)
+    if missing:
+        print("데모에 필요한 파일이 없다. 프로젝트 루트에서 아래 명령으로 준비한 뒤 다시 실행한다.", file=sys.stderr)
+        for what, command in missing:
+            print(f"  - {what}: {command}", file=sys.stderr)
+        return 2
+    exe = find_unity_cli()
+    if exe is None:
+        print("Unity CLI(`unity`)를 찾지 못했다. Docs/Environment.md의 도구 표를 본다.", file=sys.stderr)
+        return 2
+
+    demo = Demo(UnityCli(exe, ROOT), ROOT, args.clip, args.port, args.batchmode)
+    # SIGTERM도 Ctrl+C처럼 정리하고 끝낸다.
+    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
+    code = 0
+    try:
+        demo.ensure_editor(args.open_timeout)
+        demo.start_sender(ROOT / "Logs" / "demo-sender.log")
+        cursor, session = demo.enter_play()
+        demo.wait_stage_ready(cursor, session)
+        if args.capture:
+            demo.capture(args.capture)
+        demo.watch(args.duration)
+    except KeyboardInterrupt:
+        demo.stop_reason = "Ctrl+C"
+    except DemoError as e:
+        print(f"오류: {e}", file=sys.stderr)
+        code = 1
+    finally:
+        if demo.stop_reason:
+            print(f"끝낸다: {demo.stop_reason}")
+        demo.cleanup()
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())
