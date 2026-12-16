@@ -227,6 +227,7 @@ namespace VirtualLive.Tests
             PlayModeTestSupport.IgnoreIfStageAvatarsMissing(bootstrap);
             var source = new SteppedSource();
             bootstrap.MotionSource = source; // 기본 UDP 입력을 열지 않게
+            bootstrap.LockFeet = false; // 클린업만 비교한다. 발 고정은 다리 뼈 방향을 바꾼다(보정 비교는 FootLockComparisonTests)
             yield return bootstrap.Build();
             Assert.That(bootstrap.Status, Is.EqualTo(StageStatus.Ready));
             var retargeter = bootstrap.Retargeter;

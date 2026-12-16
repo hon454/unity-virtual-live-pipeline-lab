@@ -51,10 +51,10 @@ flowchart LR
 `VirtualLive.Stage` 어셈블리가 무대를 런타임에 코드로 만든다. 장면 파일에는 GameObject 하나에 `StageBootstrap`과 송출 컴포넌트 `StageOutput`(아래 "송출")만 있다.
 
 - `StageLayout`: 아바타 파일과 배치, 조명, 카메라 구도의 고정 값. 무대를 바꾸려면 여기만 고친다. 아바타는 VRoid AvatarSample_C(1.767 m, 화면 왼쪽 x = 0.85)와 AvatarSample_A(1.558 m, 오른쪽 x = −0.85)이고 스케일을 걸지 않는다(#7). 두 파일은 VRM 0.x라 불러올 때 1.0으로 바뀐다.
-- `StageBootstrap`: `Start`에서 `Build()`를 돈다. 다시 부르면 이전 무대를 지우고 같은 값으로 다시 만든다. 아바타 파일이 없으면 받는 명령(`python3 Tools/fetch_avatars.py`)을 경고로 찍고 `MissingAvatars`로 멈춘다. 불러오기에 실패해도 예외를 던지지 않고 `Failed`가 된다. 아바타를 세운 뒤 같은 GameObject의 `HumanoidRetargeter`에 두 아바타를 목표로 넣는다(아래 "리타기팅"). 클린업은 `CleanMotion`(인스펙터의 `cleanMotion`, 기본 켜짐)으로, 그 안의 떨림 필터는 `SmoothMotion`(`smoothMotion`, 기본 켜짐)으로 끄고 켜며, 필터 파라미터는 `Smoothing`(`smoothing`)이다. Play 중에 바꿔도 바로 적용된다. `MotionSource`를 `Build` 전에 넣으면 그 입력을 쓰고 닫지 않는다. 넣지 않으면 기본 입력인 `BvhUdpMotionSource`(UDP 39600)를 직접 열고 파괴될 때 닫는다. 다른 입력은 무대 밖에서 `MotionSource`로 넣는다. 데모 실행기(`Tools/run_demo.py`)는 기본 입력을 그대로 쓰고 송신기만 띄운다.
+- `StageBootstrap`: `Start`에서 `Build()`를 돈다. 다시 부르면 이전 무대를 지우고 같은 값으로 다시 만든다. 아바타 파일이 없으면 받는 명령(`python3 Tools/fetch_avatars.py`)을 경고로 찍고 `MissingAvatars`로 멈춘다. 불러오기에 실패해도 예외를 던지지 않고 `Failed`가 된다. 아바타를 세운 뒤 같은 GameObject의 `HumanoidRetargeter`에 두 아바타를 목표로 넣는다(아래 "리타기팅"). 클린업은 `CleanMotion`(인스펙터의 `cleanMotion`, 기본 켜짐)으로, 그 안의 떨림 필터는 `SmoothMotion`(`smoothMotion`, 기본 켜짐)으로 끄고 켜며, 필터 파라미터는 `Smoothing`(`smoothing`)이다. 발 고정은 `LockFeet`(`lockFeet`, 기본 켜짐)로 끄고 켜며 판정 값은 `FootLockSettings`(`footLock`)다. Play 중에 바꿔도 바로 적용된다(발 고정은 섞어 넘어간다). `MotionSource`를 `Build` 전에 넣으면 그 입력을 쓰고 닫지 않는다. 넣지 않으면 기본 입력인 `BvhUdpMotionSource`(UDP 39600)를 직접 열고 파괴될 때 닫는다. 다른 입력은 무대 밖에서 `MotionSource`로 넣는다. 데모 실행기(`Tools/run_demo.py`)는 기본 입력을 그대로 쓰고 송신기만 띄운다.
 - `StageBuilder`: 바닥, 원형 단, 배경 벽, 빛 막대(기본 도형), 3점 조명과 림 라이트(스포트, 키 라이트만 그림자), 전역 Volume(톤매핑, 블룸, 색 보정, 화이트 밸런스, 비네트), 출력 카메라와 구도별 `CinemachineCamera`를 만든다. 아바타의 MToon 재질 중 외곽선이 없는 것에만 기준선 외곽선을 건다. 런타임에 불러온 재질만 바꾸고 파일은 건드리지 않는다.
 - `StageCameraDirector`: 구도(`Wide`, `TwoShot`, `LowAngle`) 사이의 컷 전환 API(`Cut`, `CutToNext`, `ShotChanged`). 브레인의 기본 블렌드가 Cut이다.
-- `StageLateUpdate`(`[DefaultExecutionOrder(11500)]`): 무대 루트에 붙는 `LateUpdate` 단계다. UniVRM이 실제 뼈를 쓴 뒤 아바타마다 보정(`IAvatarCorrection.Correct(StageAvatar)`)을 부르고 t3을 찍은 다음(`LastCorrectionTime`), 같은 메서드에서 `CinemachineBrain.ManualUpdate()`로 카메라를 갱신한다. 브레인은 `ManualUpdate` 방식이라 스스로 돌지 않는다. 스스로 돌면 브레인의 실행 순서(100)가 UniVRM(11000)보다 앞이라, 아바타를 따라가는 카메라가 보정 전의 뼈를 본다. 보정은 `StageBootstrap.AvatarCorrection`으로 넣고 무대를 다시 만들어도 남는다. 기본은 없음(null)이고, 그래도 단계와 카메라 갱신은 매 프레임 돈다. 보정이 예외를 던지면 로그만 찍고 카메라는 그대로 갱신한다(불변식 5).
+- `StageLateUpdate`(`[DefaultExecutionOrder(11500)]`): 무대 루트에 붙는 `LateUpdate` 단계다. UniVRM이 실제 뼈를 쓴 뒤 아바타마다 보정(`IAvatarCorrection.Correct(StageAvatar)`)을 부르고 t3을 찍은 다음(`LastCorrectionTime`), 같은 메서드에서 `CinemachineBrain.ManualUpdate()`로 카메라를 갱신한다. 브레인은 `ManualUpdate` 방식이라 스스로 돌지 않는다. 스스로 돌면 브레인의 실행 순서(100)가 UniVRM(11000)보다 앞이라, 아바타를 따라가는 카메라가 보정 전의 뼈를 본다. 보정은 `StageBootstrap.AvatarCorrection`으로 넣고 무대를 다시 만들어도 남는다. 기본은 발 고정(`FootLockCorrection`, 아래 "리타기팅")이다. null을 넣으면 보정이 없고, 그래도 단계와 카메라 갱신은 매 프레임 돈다. 보정이 예외를 던지면 로그만 찍고 카메라는 그대로 갱신한다(불변식 5).
 - `VirtualLive.Editor`의 `StageEditorSetup`: URP 렌더러에 MToon 외곽선 패스를 넣고 `Stage.unity`를 만든다. 장면의 `StageOutput`에 패키지의 `SyphonResources`를 넣는다. 여러 번 실행해도 결과가 같다.
 
 무대 코드는 아바타를 `Vrm10Instance`로만 들고 있다. 리타기팅이 이 아바타들의 컨트롤 리그를 움직인다.
@@ -79,11 +79,17 @@ flowchart LR
 
 - `NormalizedHumanoidRig`: 숨은 휴머노이드 뼈대. 기준 자세가 표준 프레임의 T자세(모든 뼈 identity, +Z 정면, 미터)라서, 표준 프레임의 정규화 로컬 회전을 그대로 `localRotation`에 넣으면 그 자세가 된다. 런타임에 `AvatarBuilder.BuildHumanAvatar`로 Humanoid `Avatar`를 만들고 `HumanPoseHandler`로 `HumanPose`를 읽는다. 비율은 키 약 1.7 m의 성인(엉덩이 0.92 m)이다. 손가락, 눈, 턱은 없다.
 - `HumanoidRetargeter`(`[DefaultExecutionOrder(100)]`): `Update`에서 클린업을 거쳐(위 "클린업") 새 프레임을 읽어 리그에 쓰고, 리그의 `HumanPose`를 목표마다 `HumanPoseHandler.SetHumanPose`로 넣는다. 모든 목표에 넣은 뒤 t2를 찍는다(`LastRetargetTime`). 목표는 `AddTarget(Animator)` 또는 `AddTarget(Avatar, 루트)`로 넣는다.
-- **체형:** 근육 값은 뼈 축과 기준 자세에 상관없고, 엉덩이 이동은 각 아바타의 human scale에 맞춰 줄고 늘어난다. 루트에 균일 스케일을 걸어도 그대로 따른다(`RetargetTests`의 0.85배 리그). 표준 프레임에는 연기자의 키가 없으므로 엉덩이 높이는 리그의 비율(0.92 m)을 기준으로 옮긴다. 이 클립들의 연기자는 서 있을 때 엉덩이가 0.93 m라 발이 바닥 근처에 남는다. 발 고정은 아바타별 보정(M2)의 일이다.
+- **체형:** 근육 값은 뼈 축과 기준 자세에 상관없고, 엉덩이 이동은 각 아바타의 human scale에 맞춰 줄고 늘어난다. 루트에 균일 스케일을 걸어도 그대로 따른다(`RetargetTests`의 0.85배 리그). 표준 프레임에는 연기자의 키가 없으므로 엉덩이 높이는 리그의 비율(0.92 m)을 기준으로 옮긴다. 이 클립들의 연기자는 서 있을 때 엉덩이가 0.93 m라 발이 바닥 근처에 남는다. 남는 뜸과 미끄러짐은 아래 "발 고정"이 고친다.
 - **위치:** 엉덩이의 수평 위치는 그대로 옮긴다. 연기자 공간의 원점이 각 아바타 루트(무대의 자리)다. 짧은 클립은 뒤쪽(z = -1.9 m)에 서 있다가 약 12초에 무대 가운데로 걸어 나온다.
 - **UniVRM:** `Vrm10.LoadPathAsync`의 기본값은 컨트롤 리그를 만든다. 컨트롤 리그가 생기면 `Animator.avatar`가 정규화된 컨트롤 리그 뼈로 바뀌고, `Vrm10Instance`가 `LateUpdate`(실행 순서 11000)에서 컨트롤 리그의 자세를 실제 뼈로 옮긴다. 런타임은 처음 읽을 때 만들어지므로 `StageBootstrap`은 `Vrm10Instance.Runtime`을 먼저 읽은 뒤 `Animator`를 목표로 넣는다. 그래서 리타기팅은 컨트롤 리그를 움직이고, 실제 뼈는 같은 프레임의 `LateUpdate`에서 확정된다(불변식 3).
 - **입력이 끊기면:** 클린업이 켜져 있으면 0.1초 뒤부터 매 `Update`에 메운 프레임(마지막 자세)을 입히고, 입력이 돌아오면 0.3초 동안 섞어 넘어간다. 소스가 `Stalled`나 `Stopped`여도 마지막 자세를 유지하고 대기 자세로 넘어가지 않는다(위 "클린업"). 클린업을 끄면 새 프레임이 없을 때 목표를 건드리지 않아 마지막 자세가 남고, 돌아오는 프레임을 그대로 입힌다(불변식 5). 어느 쪽이든 신뢰도가 0이거나 회전이 유한하지 않은 뼈는 리그의 이전 회전을, 유한하지 않은 엉덩이 위치는 이전 위치를 유지한다. 다른 곳에서 파괴된 목표는 빠진다.
-- **오차:** 짧은 클립 64프레임(1초마다)에서 주요 뼈 9개(엉덩이→목, 위·아래팔, 허벅지, 정강이)의 방향을 BVH 원본 관절 위치로 계산한 방향과 비교하면 두 아바타 모두 평균 2.2°, 최대 11.4°다(`RetargetTests`, M1 무대에서는 2.3°, 14.2°). 최대값은 AvatarSample_A의 엉덩이→목이고, 근육 공간의 관절 한계와 아바타마다 다른 기준 자세가 만든다. 테스트의 허용 오차는 최대 20°, 평균 5°다. 같은 테스트가 낮은 쪽 발목 높이를 T자세와 비교한다. 중앙값이 A +4.2 cm, C +4.4 cm(M1 무대 +4.1 cm, +3.7 cm)로 체형과 상관없이 비슷하고, 허용치는 5 cm다.
+- **발 고정:** `FootLock`(이 어셈블리, Transform만 다룬다)이 보정 단계에서 실제 뼈를 고친다. 무대에서는 `VirtualLive.Stage`의 `FootLockCorrection`이 아바타마다 하나씩 만들어 돌리고, 발목의 기준 높이는 UniVRM 컨트롤 리그가 불러올 때 적어 둔 T자세 값(`Vrm10ControlBone.InitialTargetGlobalPosition`)이다.
+  - 땅에 닿음: 발목이 기준 높이 + 4.5 cm 아래이고 평활한 수평 속도가 0.3 m/s 아래면 디딘다. 8 cm 위로 올라가거나 0.6 m/s를 넘거나 디딘 곳에서 12 cm 넘게 밀리면 뗀다. 다 풀린 뒤에만 다시 디딘다. 4.5 cm는 결함 없는 기본 클립에서 느린 발목 높이가 모이는 두 무리(발바닥이 닿음 +2.5~3 cm, 발끝으로 섬 +5~6 cm) 사이다. 발끝으로 선 발은 고정하지 않는다.
+  - 고정: 디딘 곳의 수평 위치, 바닥(기준 높이)에 발목을 둔다. 두 뼈 IK(허벅지, 정강이)로 무릎을 지금 굽은 평면 안에서 굽히고, 발의 회전은 애니메이션 그대로 둔다. 편 다리로도 닿지 않으면 엉덩이를 내린다(최대 5 cm, 0.3 m/s). 디디지 않은 발은 원래 궤적을 따르되 바닥 아래로 내려가지 않는다.
+  - 섞기: 디딜 때 0.15초에 걸쳐 고정 위치로 간다. 뗄 때는 원래 궤적에 그때의 차이를 더하고 그 차이를 0.15초 이상, 0.5 m/s 이하로 줄인다. 그래서 빨리 움직이는 발(발차기, 끊김에서 돌아오는 섞기)도 원래 움직임보다 프레임당 1.7 cm 넘게 더 움직이지 않는다. 끄면 같은 방식으로 원래 자세로 돌아간다.
+  - UniVRM이 매 프레임 `LateUpdate`(11000)에서 엉덩이 위치와 모든 휴먼 뼈 회전을 컨트롤 리그에서 다시 쓰므로 보정은 쌓이지 않는다. 프레임마다 할당이 없고, 유한하지 않은 값이면 뼈를 건드리지 않는다(불변식 5).
+  - 전후 수치와 그림은 [발 고정 전후](Evidence/2026-12-16-foot-lock/results.md)에 있다. 재는 법은 [measurement.md](Guides/measurement.md) "보정 비교".
+- **오차:** 짧은 클립 64프레임(1초마다)에서 주요 뼈 9개(엉덩이→목, 위·아래팔, 허벅지, 정강이)의 방향을 BVH 원본 관절 위치로 계산한 방향과 비교하면 두 아바타 모두 평균 2.2°, 최대 11.4°다(`RetargetTests`, M1 무대에서는 2.3°, 14.2°). 최대값은 AvatarSample_A의 엉덩이→목이고, 근육 공간의 관절 한계와 아바타마다 다른 기준 자세가 만든다. 테스트의 허용 오차는 최대 20°, 평균 5°다. 같은 테스트가 낮은 쪽 발목 높이를 T자세와 비교한다(리타기팅만 보려고 발 고정을 끄고 잰다). 중앙값이 A +4.2 cm, C +4.4 cm(M1 무대 +4.1 cm, +3.7 cm)로 체형과 상관없이 비슷하고, 허용치는 5 cm다.
 
 ## 송출
 
@@ -108,7 +114,7 @@ flowchart LR
 | 클린업 | `Update`(100), `HumanoidRetargeter` 안에서 리타기팅 바로 앞 | |
 | 리타기팅 | `Update`(100), 클린업 다음. 컨트롤 리그에 쓴다 | t2 |
 | 실제 뼈 확정 | `LateUpdate`(11000), UniVRM `Vrm10Instance`가 컨트롤 리그를 실제 뼈로 옮긴다 | |
-| 아바타별 보정(IK) | `LateUpdate`(11500), `StageLateUpdate`. 지금은 넣은 보정이 없다 | t3 |
+| 아바타별 보정(IK) | `LateUpdate`(11500), `StageLateUpdate`. 기본은 발 고정(`FootLockCorrection`) | t3 |
 | 카메라 | `LateUpdate`(11500), 같은 `StageLateUpdate`에서 보정 다음(`CinemachineBrain.ManualUpdate`). 소품이 생기면 이 자리다 | |
 | 송출 준비 | `LateUpdate`(12000), `StageOutput`(보낼 카메라 잇기, 지연 표시 갱신) | |
 | 렌더, 송출 | 송출 카메라의 렌더 끝(`endCameraRendering`) | t4 |
