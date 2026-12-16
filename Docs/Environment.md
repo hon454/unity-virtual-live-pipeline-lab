@@ -19,7 +19,7 @@
 
 | 패키지 | 버전 | 설치 방법 | 컴파일 | Play 모드 | 확인한 날 |
 | --- | --- | --- | --- | --- | --- |
-| UniVRM (`com.vrmc.gltf`, `com.vrmc.vrm`) | 0.131.5 | git URL 태그 `v0.131.5` | 통과 | 통과(Seed-san 런타임 불러오기, Humanoid 뼈, URP MToon10 머티리얼, 30프레임) | 2026-12-16 |
+| UniVRM (`com.vrmc.gltf`, `com.vrmc.vrm`) | 0.131.5 | git URL 태그 `v0.131.5` | 통과 | 통과(Seed-san 런타임 불러오기, Humanoid 뼈, URP MToon10 머티리얼, 30프레임. VRM 0.x인 100Avatars 5개도 1.0으로 바뀌어 열림) | 2026-12-16 |
 | KlakSyphon (`jp.keijiro.klak.syphon`) | 1.0.4 | npm 범위 레지스트리 `jp.keijiro` | 통과 | 통과(카메라 캡처 30프레임) | 2026-12-16 |
 | KlakNDI (`jp.keijiro.klak.ndi`) | 2.1.6 | npm 범위 레지스트리 `jp.keijiro` | 통과 | 통과(카메라 캡처 30프레임) | 2026-12-16 |
 | Photon Fusion 2 | 2.1.4 (Build 2500) | `Tools/import_photon_fusion.sh`로 `.unitypackage`를 가져옴(커밋 안 함) | 통과(경고만 있음) | 통과(Single 모드 NetworkRunner 시작과 틱 진행) | 2026-12-16 |
