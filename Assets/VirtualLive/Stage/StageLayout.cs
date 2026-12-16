@@ -106,8 +106,8 @@ namespace VirtualLive.Stage
 
         public static readonly StageShotSpec[] Shots =
         {
-            new StageShotSpec(StageShot.Wide, new Vector3(0f, 1.45f, 5.6f), new Vector3(0f, 1.05f, 0f), 30f),
-            new StageShotSpec(StageShot.TwoShot, new Vector3(0f, 1.4f, 2.8f), new Vector3(0f, 1.2f, 0f), 36f),
+            new StageShotSpec(StageShot.Wide, new Vector3(0f, 1.4f, 5.0f), new Vector3(0f, 1.1f, 0f), 30f),
+            new StageShotSpec(StageShot.TwoShot, new Vector3(0f, 1.3f, 3.0f), new Vector3(0f, 1.05f, 0f), 36f),
             new StageShotSpec(StageShot.LowAngle, new Vector3(0.9f, 0.5f, 3.2f), new Vector3(-0.1f, 1.15f, 0f), 38f),
         };
 
