@@ -1,6 +1,7 @@
 """받는 아바타 샘플을 Assets/Avatars/Downloaded/에 내려받는다.
 
 재배포 조건이 분명하지 않은 샘플은 저장소에 넣지 않고 이 스크립트로만 받는다(Docs/Assets.md).
+배포처 로그인이 필요한 샘플(MANUAL)은 받지 않고, 받는 법을 알려 주고 받은 파일의 해시를 확인한다.
 커밋과 SHA-256을 고정해 같은 파일을 받는다. 이미 받은 파일은 해시가 맞으면 건너뛴다.
 
     python3 Tools/fetch_avatars.py
@@ -18,7 +19,7 @@ SPEC = "https://raw.githubusercontent.com/vrm-c/vrm-specification/94e82dd346fa6c
 POLY = "https://raw.githubusercontent.com/PolygonalMind/100Avatars/ff07c2ad0017819c4e5366656ee1e5bcc4029bd4"
 
 # (파일 이름, URL, SHA-256). 출처와 이용 조건은 Docs/Assets.md "아바타"에 있다.
-# VRoid AvatarSample A·B·C와 니코니코 입체짱은 배포처 로그인이 필요해 여기서 받지 않는다(#35).
+# VRoid AvatarSample A·B·C와 니코니코 입체짱은 배포처 로그인이 필요해 아래 MANUAL에 따로 둔다.
 AVATARS = [
     (
         "Seed-san.vrm",
@@ -59,6 +60,38 @@ AVATARS = [
 ]
 
 
+# 배포처 로그인과 규약 동의가 필요해 사람이 받는 샘플(#35). 이 스크립트는 받지 않고,
+# 파일이 있으면 해시만 확인하고 없으면 받는 법을 알려 준다. 받은 파일은 아래 이름으로 바꿔 DEST에 둔다.
+# (파일 이름, 받는 법, 기대하는 SHA-256). 해시는 2026-12-16에 받은 파일의 값이다.
+MANUAL = [
+    (
+        "AvatarSample_A.vrm",
+        "VRoid Hub에 pixiv 로그인 -> https://hub.vroid.com/characters/2843975675147313744/models/5644550979324015604"
+        " -> Use this model -> VRM 다운로드(파일 이름은 숫자)",
+        "2a0ccd84880b03d7b65503d8b6287f7a97f3bb4fab70a5fd0a47b433c97827f5",
+    ),
+    (
+        "AvatarSample_B.vrm",
+        "VRoid Hub에 pixiv 로그인 -> https://hub.vroid.com/characters/7939147878897061040/models/2292219474373673889"
+        " -> Use this model -> VRM 다운로드(파일 이름은 숫자)",
+        "7fca4a77fdc60ab2c78a9907430744562626180125fa386eb74fb2ea15c2e518",
+    ),
+    (
+        "AvatarSample_C.vrm",
+        "VRoid Hub에 pixiv 로그인 -> https://hub.vroid.com/characters/1248981995540129234/models/8640547963669442173"
+        " -> Use this model -> VRM 다운로드(파일 이름은 숫자)",
+        "6ad4acb74c2ea91b46a2c6755243efd9da4e0857635b659acd55d0de5832330a",
+    ),
+    (
+        "AliciaSolid.vrm",
+        "니코니코 로그인 -> https://3d.nicovideo.jp/works/td32797 -> 규약 동의 -> Alicia_VRM.zip"
+        "(SHA-256 2d71a6e135a2855cf295de7fc0c7bf0d2f579c902f97035146f228047670b3b8)을 새 빈 폴더에 풀어"
+        " Alicia_VRM/Alicia/VRM/AliciaSolid.vrm을 꺼낸다",
+        "237bb02efadf8c13a114af91dd8e860173081457dee87017e51011c448d05dc2",
+    ),
+]
+
+
 def sha256(path: Path) -> str:
     h = hashlib.sha256()
     with path.open("rb") as f:
@@ -85,6 +118,15 @@ def main() -> int:
             failed = True
             continue
         tmp.replace(path)
+    for name, how, expected in MANUAL:
+        path = DEST / name
+        if not path.exists():
+            print(f"manual {name}: 없음. {how}")
+        elif sha256(path) != expected:
+            # 배포처가 파일을 다시 만들었을 수 있다. 실패로 치지 않고 알린다.
+            print(f"warn  {name}: sha256이 기록({expected})과 다르다")
+        else:
+            print(f"ok    {name} (manual, sha256 matches)")
     return 1 if failed else 0
 
 

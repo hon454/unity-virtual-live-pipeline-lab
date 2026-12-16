@@ -12,12 +12,13 @@
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Seed-san | 무대 후보 | [VRM 사양 저장소 샘플](https://github.com/vrm-c/vrm-specification/tree/master/samples/Seed-san) | 받음 | 가능. [VRM Public License 1.0](https://vrm.dev/licenses/1.0/), 메타 `avatarPermission: everyone` | 필요(메타 `creditNotation: required`) | 가능, 법인 포함(메타 `commercialUsage: corporation`) | 넣지 않음. `Tools/fetch_avatars.py`로 받음 |
 | VRM1_Constraint_Twist_Sample | 무대 후보 | [VRM 사양 저장소 샘플](https://github.com/vrm-c/vrm-specification/tree/master/samples/VRM1_Constraint_Twist_Sample) | 받음 | 가능. VRM Public License 1.0, 메타 `avatarPermission: everyone` | 필요 없음(메타 `creditNotation: unnecessary`) | 가능, 법인 포함(메타 `commercialUsage: corporation`) | 넣지 않음. `Tools/fetch_avatars.py`로 받음 |
-| VRoid AvatarSample A·B·C | 무대 후보 | VRoid Studio 앱의 프리셋, VRoid Hub | **받지 못함**(앱 설치나 pixiv 로그인 필요, #35) | 확인 못 함 | 확인 못 함 | 확인 못 함 | 넣지 않음 |
-| 니코니코 입체짱(Alicia Solid) | 무대 후보 | [공식 페이지](https://3d.nicovideo.jp/alicia/) | **받지 못함**(니코니코 계정 로그인과 규약 동의 필요, [규약](https://3d.nicovideo.jp/alicia/rule.html) 제1조 1항 (2), #35) | 가능. 영상 작품과 기술 데모에 쓸 수 있고 공중송신을 허락한다(규약 제3조 1항) | 필요 없음(공식 페이지 "표기 불필요". 콘텐츠 트리 등록은 노력 의무, 제3조 4항) | 개인과 단체는 가능, 법인은 대상이 아님(제1조 1항 (6)) | 넣지 않음 |
+| VRoid AvatarSample A·B·C | 무대 후보 | [VRoid Hub](https://hub.vroid.com/characters/2843975675147313744/models/5644550979324015604)(A. B·C 주소는 `Tools/fetch_avatars.py`), VRoid Studio 앱의 프리셋 | 받음. pixiv 로그인과 VRoid Hub 약관 동의가 필요해 사람이 받는다(#35) | 가능. [샘플 모델 이용 조건](https://vroid.pixiv.help/hc/ja/articles/4402394424089)(최종 갱신 2024-12-26)이 영리·비영리를 가리지 않고 상업 활동을 포함한 여러 용도를 허락하고, 촬영한 영상으로 작품을 만드는 것을 예로 든다 | 필요 없음(이용 조건, 메타 `credit=unnecessary`) | 가능, 법인 포함(메타 `corporate_commercial_use=allow`). CC0는 아니다 | 넣지 않음. 정당한 이유 없는 유료 재배포는 금지다. `Tools/fetch_avatars.py`에 받는 법과 SHA-256이 있다 |
+| 니코니코 입체짱(Alicia Solid) | 무대 후보 | [공식 페이지](https://3d.nicovideo.jp/alicia/), [VRM 배포 페이지](https://3d.nicovideo.jp/works/td32797) | 받음. 니코니코 계정 로그인과 규약 동의가 필요해 사람이 받는다([규약](https://3d.nicovideo.jp/alicia/rule.html) 제1조 1항 (2), #35) | 가능. 영상 작품과 기술 데모에 쓸 수 있고 공중송신을 허락한다(규약 제3조 1항) | 필요 없음(공식 페이지 "표기 불필요". 콘텐츠 트리 등록은 노력 의무, 제3조 4항) | 개인과 단체는 가능, 법인은 대상이 아님(제1조 1항 (6)). 메타의 폭력·성적 표현은 `Disallow` | 넣지 않음. `Tools/fetch_avatars.py`에 받는 법과 SHA-256이 있다 |
 | [100Avatars](https://github.com/PolygonalMind/100Avatars) Jimmy, Kate, Samuela, LilBro, BigBro | 극단적인 비율의 시험용, VRM 0.x 변환 확인. 시연 영상에는 쓰지 않음 | [제작자 저장소](https://github.com/PolygonalMind/100Avatars) | 받음 | 가능(README "any project", 메타 `allowedUserName: Everyone`) | 필요 없음(메타 `licenseName: CC0`) | 가능. 다만 크게 고치지 않고 그대로 파는 것은 금지(README) | 넣지 않음. `Tools/fetch_avatars.py`로 받음 |
 | VRoid Studio로 직접 만든 아바타(필요할 때) | 키가 작고 머리 비율이 큰 체형 | 직접 제작(VRoid 기본 자산) | - | - | - | - | `.vrm`, `.vroid`를 Git LFS로 넣음 |
 
-- VRoid 샘플 모델 이용 조건의 예전 도움말 주소(`vroid.pixiv.help/hc/en-us/articles/4402614652569`)는 2026-12-16에 404였다. 원문 확인도 #35에서 한다.
+- VRoid 샘플 모델 이용 조건의 예전 도움말 주소(`vroid.pixiv.help/hc/en-us/articles/4402614652569`)는 404다. 지금 원문은 위 표의 `4402394424089` 글이고, VRoid Hub의 각 모델 페이지도 이 글을 가리킨다(2026-12-16 확인). 같은 글은 샘플로 만든 VRM의 재배포·개변 범위를 CC0로 설정하는 것을 금지한다.
+- VRoid AvatarSample과 입체짱은 배포처 로그인이 필요해 스크립트로 받지 않는다. 사람이 받아 `Tools/fetch_avatars.py`의 `MANUAL`에 적힌 이름으로 `Assets/Avatars/Downloaded/`에 두면, 스크립트가 SHA-256을 확인한다.
 - VRM Public License 1.0은 세부 조건을 파일의 "라이선스 설정"(메타 정보)에 맡긴다(제1조 8항, 제2조 1항). 그래서 위 칸은 메타 값을 적었다.
 
 - 받지 않은 샘플은 `Tools/`의 스크립트로 받아 `Assets/Avatars/Downloaded/`에 둔다. 이 폴더는 `.gitignore`에 있다.
@@ -52,5 +53,3 @@
 ## 확인할 것
 
 - CMU 원본 사이트의 이용 조건 원문
-- VRoid AvatarSample과 입체짱(VRM 0.x)이 1.0으로 바뀌어 열리는지. 같은 0.x인 100Avatars는 확인했다([비교](Avatars/comparison.md)). 두 샘플은 #35에서 받은 뒤 확인한다
-- VRoid AvatarSample의 이용 조건 원문(#35)
