@@ -317,14 +317,30 @@ class FacingContinuityTests(unittest.TestCase):
         self.assertLessEqual(steps[199], 1.0 + 1e-6)
 
     def test_tilt_keeps_clip_value(self):
+        # 방향 잇기만 보면 기울기는 클립 값 그대로다. 자세 잇기(#75)를 켜면 경계 뒤 잠깐 Hips 기울기도 섞인다
         clip = tiny_turn(frames=100)
         stream = sender_mod.ClipStream(clip, "t")
-        playlist = sender_mod.Playlist([stream])
+        playlist = sender_mod.Playlist([stream], pose_blend=False)
         path = facings(playlist, 250)
         for i, (_, rotation) in enumerate(path):
             want = stream.root_rotation(stream.pose(i % 100)[1])
             self.assertAlmostEqual(tilt_of(rotation), tilt_of(want), places=6)
             self.assertAlmostEqual(tilt_of(rotation), 10.0, places=6)
+
+    def test_tilt_returns_to_clip_value_after_pose_blend(self):
+        clip = tiny_turn(frames=100)
+        stream = sender_mod.ClipStream(clip, "t")
+        playlist = sender_mod.Playlist([stream])
+        path, weights = [], []
+        for _ in range(250):
+            weights.append(playlist.pose_weight())
+            root, rotations = playlist.pose()
+            path.append(stream.root_rotation(rotations))
+            playlist.advance()
+        self.assertGreater(weights[100], 0.0)
+        for i, rotation in enumerate(path):
+            if weights[i] == 0.0:
+                self.assertAlmostEqual(tilt_of(rotation), 10.0, places=6)
 
     def test_yaw_offset_returns_within_speed_limit(self):
         clip = tiny_turn(frames=100)
@@ -409,6 +425,122 @@ class FacingContinuityTests(unittest.TestCase):
             self.assertLess(horizontal_step(path[boundary][0], path[boundary + 1][0]), 1.0)
 
 
+def tiny_dance(frames, arm=1.0, turn=1.0, tilt=10.0, frame_time=0.1, suffix=""):
+    """tiny_turn처럼 돌며 Child(팔)를 프레임마다 arm도씩 Y축으로 돌리는 클립.
+
+    마지막과 첫 프레임의 팔 차이는 (frames - 1) × arm도다.
+    """
+    rows = []
+    for i in range(frames):
+        rows.append(f"0 90 0 0 {tilt} {i * turn} 0 0 {i * arm}")
+    text = TINY.format(suffix=suffix, length=10, frames=frames, frame_time=frame_time,
+                       rows="\n".join(rows))
+    return bvh_reader.parse(text, f"dance{suffix}")
+
+
+def joint_step(a, b):
+    """두 자세(관절별 로컬 회전) 사이에서 가장 많이 돈 관절의 회전각(도)."""
+    return max(sender_mod.angle_degrees(bvh_reader.quat_mul(y, sender_mod._inverse(x)))
+               for x, y in zip(a, b))
+
+
+def poses(playlist, count):
+    """(루트 위치, 관절별 로컬 회전, Hips 세계 회전, 그 프레임의 yaw 오프셋, 자세 비율)을 모은다."""
+    out = []
+    for _ in range(count):
+        yaw, weight = playlist.yaw_offset(), playlist.pose_weight()
+        root, rotations = playlist.pose()
+        out.append((root, rotations, playlist.current.root_rotation(rotations), yaw, weight))
+        playlist.advance()
+    return out
+
+
+class PoseContinuityTests(unittest.TestCase):
+    """경계에서 관절 회전을 섞는다(#75). 위치(#63)와 방향(#68) 잇기 위에 얹힌다."""
+
+    def test_lap_boundary_pose_step_is_one_frame_motion(self):
+        clip = tiny_dance(frames=100, arm=1.0, turn=0.0)  # 팔이 끝과 처음에 99도 다르다
+        stream = sender_mod.ClipStream(clip, "t")
+        path = poses(sender_mod.Playlist([stream], pose_speed=180.0), 300)
+        steps = [joint_step(a[1], b[1]) for a, b in zip(path, path[1:])]
+        # 이어 붙이지 않으면 경계에서 99도 튄다
+        off = poses(sender_mod.Playlist([stream], pose_blend=False), 101)
+        self.assertGreater(joint_step(off[99][1], off[100][1]), 98.0)
+        # 경계 프레임은 직전 자세 그대로다. 한 프레임 동작(1도)을 넘지 않는다
+        self.assertLessEqual(steps[99], 1.0 + 1e-6)
+        self.assertLessEqual(steps[199], 1.0 + 1e-6)
+        # 되돌리는 동안 더해지는 회전은 각속도 상한(180 °/s × 0.1초 = 18도)을 넘지 않는다
+        self.assertLessEqual(max(steps), 1.0 + 18.0 + 1e-6)
+
+    def test_returns_to_clip_pose_after_blend(self):
+        clip = tiny_dance(frames=100, arm=1.0, turn=0.0)
+        stream = sender_mod.ClipStream(clip, "t")
+        path = poses(sender_mod.Playlist([stream], pose_speed=180.0, pose_min=0.5), 200)
+        # 99도 → 1.5 × 99 / 180 ≈ 0.83초 → 올림 9프레임
+        self.assertEqual([p[4] > 0.0 for p in path[100:111]], [True] * 9 + [False] * 2)
+        for i in range(109, 200):
+            want = stream.pose(i - 100)[1]
+            self.assertLess(joint_step(path[i][1], want), 1e-4, i)
+
+    def test_hips_yaw_and_root_path_match_facing_continuity(self):
+        # 자세를 섞는 동안에도 Hips yaw와 루트 경로는 방향 잇기(#68) 결과 그대로다
+        clip = tiny_dance(frames=100, arm=2.0, turn=1.0, tilt=10.0)
+        stream = sender_mod.ClipStream(clip, "t")
+        on = poses(sender_mod.Playlist([stream]), 300)
+        off = poses(sender_mod.Playlist([stream], pose_blend=False), 300)
+        self.assertTrue(any(p[4] > 0.0 for p in on))
+        for i, (a, b) in enumerate(zip(on, off)):
+            self.assertEqual(a[0], b[0])  # 루트 경로
+            self.assertEqual(a[3], b[3])  # yaw 오프셋
+            self.assertLess(yaw_step(a[2], b[2]), 1e-6, i)  # Hips 수평 방향
+            clip_hips = stream.root_rotation(stream.pose(i % 100)[1])
+            relative = sender_mod.yaw_degrees(bvh_reader.quat_mul(a[2], sender_mod._inverse(clip_hips)))
+            self.assertAlmostEqual(sender_mod._wrap(relative - a[3]), 0.0, places=6)
+        # Hips 세계 회전(기울기 포함)도 경계에서 한 프레임 회전(1도) 수준이다
+        for boundary in (99, 199):
+            self.assertLessEqual(sender_mod.angle_degrees(bvh_reader.quat_mul(
+                on[boundary + 1][2], sender_mod._inverse(on[boundary][2]))), 1.0 + 1e-6)
+
+    def test_chained_clips_match_joints_by_name(self):
+        a = tiny_dance(frames=50, arm=2.0, suffix="")
+        b = tiny_dance(frames=40, arm=-3.0, suffix="")
+        c = tiny_dance(frames=30, arm=1.0, suffix="X")  # 팔 이름이 달라 팔은 섞지 않는다
+        playlist = sender_mod.Playlist([sender_mod.ClipStream(x, "t") for x in (a, b, c)])
+        path = poses(playlist, 200)
+        steps = [joint_step(x[1], y[1]) for x, y in zip(path, path[1:])]
+        for boundary in (49, 169):  # A→B, C→A
+            self.assertLessEqual(steps[boundary], 3.0 + 1e-6, boundary)
+        # B→C: 이름이 같은 Root만 잇고, 이름이 다른 팔은 클립 값 그대로 시작한다
+        root_step = sender_mod.angle_degrees(bvh_reader.quat_mul(path[90][1][0],
+                                                                 sender_mod._inverse(path[89][1][0])))
+        self.assertLessEqual(root_step, 3.0 + 1e-6)
+        self.assertEqual(path[90][1][1], sender_mod.ClipStream(c, "t").pose(0)[1][1])
+
+    def test_default_clips_have_no_pose_jump(self):
+        streams = [sender_mod.ClipStream(bvh_reader.load(p), "t") for p in sender_mod.DEFAULT_CLIPS]
+        total = sum(s.frame_count for s in streams)
+        within = []
+        for stream in streams:
+            rots = [stream.pose(i)[1] for i in range(stream.frame_count)]
+            within += [joint_step(a, b) for a, b in zip(rots, rots[1:])]
+        within.sort()
+        median, clip_max = within[len(within) // 2], within[-1]
+        first = streams[0].frame_count
+        boundaries = (first - 1, total - 1, total + first - 1, 2 * total - 1)
+        off = poses(sender_mod.Playlist(streams, pose_blend=False), 2 * total + 1)
+        for boundary in boundaries:
+            # 이어 붙이지 않으면 관절 하나가 110~126도 튄다
+            self.assertGreater(joint_step(off[boundary][1], off[boundary + 1][1]), 100.0)
+        path = poses(sender_mod.Playlist(streams), 2 * total + 1)
+        steps = [joint_step(a[1], b[1]) for a, b in zip(path, path[1:])]
+        for boundary in boundaries:
+            # 경계 프레임의 관절 회전 변화는 클립 안 한 프레임 동작의 중앙값(7~13도)보다 작다
+            self.assertLess(steps[boundary], median, (boundary, steps[boundary]))
+            # 되돌리는 동안에도 클립 안에서 가장 큰 한 프레임 동작을 넘지 않는다
+            window = steps[boundary:boundary + 45]
+            self.assertLessEqual(max(window), clip_max, (boundary, max(window)))
+
+
 def hips_of(frame, stream):
     return stream.root_rotation(list(frame.rotations))
 
@@ -457,6 +589,43 @@ class FacingWithFaultsTests(unittest.TestCase):
         self.assertGreater(max(diffs), 0.1)
         self.assertLess(max(diffs[150:]), 15.0)
         self.assertLess(sum(diffs[150:]) / len(diffs[150:]), sum(diffs) / len(diffs) * 1.5)
+
+
+class PoseWithFaultsTests(unittest.TestCase):
+    """자세 잇기는 결함 단계 앞에서 끝나서, 결함 구간과 로그를 바꾸지 않는다."""
+
+    def run_sender(self, clip, pose_blend=True):
+        stream = sender_mod.ClipStream(clip, "t")
+        playlist = sender_mod.Playlist([stream], pose_blend=pose_blend)
+        skeletons = {stream.skeleton.skeleton_id: [j.name for j in clip.joints]}
+        lines, packets = [], []
+        clock = FakeClock()
+        log = sender_faults.FaultLog(lines.append, lambda: int(clock.now * 1e6))
+        stages = sender_faults.build_stages(
+            (0.2, 0.5), [("child", ("Child",), 0.3, 1.0)], 11, clip.frame_time, skeletons, log=log,
+            jitters=[("all", ("all",), 2.0, 0.3, 1.0)])
+        log.config(11, stages)
+        s = sender_mod.Sender(playlist, packets.append, clock=clock, sleep=clock.sleep,
+                              t0_clock=lambda: int(clock.now * 1e6), spin=0.0, stages=stages)
+        s.run(max_frames=300)
+        log.close()
+        return packets, lines
+
+    def test_same_seed_same_result_and_same_fault_log(self):
+        clip = tiny_dance(frames=100, arm=1.0)
+        packets, lines = self.run_sender(clip)
+        again, again_lines = self.run_sender(clip)
+        self.assertEqual(packets, again)
+        self.assertEqual(lines, again_lines)
+        # 자세 잇기를 꺼도 결함 구간, 로그, 빠진 시퀀스는 같다. 바뀌는 것은 관절 회전뿐이다
+        off, off_lines = self.run_sender(clip, pose_blend=False)
+        self.assertEqual(lines, off_lines)
+        self.assertGreater(len(lines), 3)
+        on_frames, off_frames = frames_of(packets), frames_of(off)
+        self.assertEqual([f.sequence for f in on_frames], [f.sequence for f in off_frames])
+        self.assertEqual([f.confidences for f in on_frames], [f.confidences for f in off_frames])
+        self.assertEqual([f.root_position for f in on_frames], [f.root_position for f in off_frames])
+        self.assertNotEqual([f.rotations for f in on_frames], [f.rotations for f in off_frames])
 
 
 class StageTests(unittest.TestCase):

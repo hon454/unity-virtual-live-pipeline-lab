@@ -8,7 +8,9 @@ BVH 원본 뼈대를 파일의 좌표계와 단위 그대로 보낸다. 오일�
 
 바퀴가 돌거나 다음 클립으로 넘어갈 때 루트의 수평 위치(x, z)와 몸의 수평 방향(Hips yaw)을 이어 붙인다.
 새 클립의 첫 프레임은 직전 프레임 자리와 방향에서 시작하고, 그 차이는 짧은 시간에 걸쳐 0으로 줄어 클립
-본래 자리와 방향으로 돌아간다(Playlist 참고). 높이(y)와 기울기(pitch, roll)는 클립 값 그대로다.
+본래 자리와 방향으로 돌아간다(Playlist 참고). 높이(y)는 클립 값 그대로다. 관절 회전(자세)도 같은 방식으로
+잇는다: 새 클립 첫 프레임은 직전에 보낸 자세 그대로이고, 관절마다의 차이가 짧은 시간에 걸쳐 0으로 줄어
+클립 자세로 돌아간다.
 
     python3 Tools/bvh_udp_sender.py                                   # 기본 두 클립, 127.0.0.1:39600
     python3 Tools/bvh_udp_sender.py --clip MotionData/BandaiNamco/dataset-1_dance-short_normal_001.bvh \\
@@ -57,6 +59,13 @@ ROOT_BLEND_MIN = 1.0  # 초
 # (17~37 °/s)보다 느리게 잡아, 되돌림이 춤 안의 작은 몸 돌림에 묻히게 한다. 180°를 되돌려도 9초다.
 YAW_BLEND_SPEED = 30.0  # 도/초
 YAW_BLEND_MIN = 1.0  # 초
+# 바퀴 경계에서 이어 붙인 관절 회전(자세) 차이를 클립 자세로 되돌리는 보간. 위와 같은 smoothstep이고, 가장
+# 많이 다른 관절의 되돌림 각속도가 POSE_BLEND_SPEED를 넘지 않는다. 기본 클립 경계의 차이는 관절당 최대
+# 110~126°이고, 클립 안에서 가장 많이 움직인 관절의 한 프레임 회전은 중앙값 7~13°, 최대 33~49°다. 그런데
+# 기본 클립은 끝과 처음에 거의 멈춰 있어(한 프레임 1° 아래) 경계 앞뒤에서는 되돌림이 그대로 보인다.
+# 180 °/s면 1초 남짓에 걸쳐 한 프레임에 많아야 6° 남짓 돌아, 춤 안의 보통 동작보다 느리게 넘어간다.
+POSE_BLEND_SPEED = 180.0  # 도/초
+POSE_BLEND_MIN = 0.5  # 초
 UP = (0.0, 1.0, 0.0)  # BVH 좌표계의 위(Y)
 
 
@@ -129,6 +138,23 @@ def yaw_degrees(q):
     return _wrap(math.degrees(2.0 * math.atan2(q[1], q[3])))
 
 
+def angle_degrees(q):
+    """회전 q의 회전각(도, 0~180)."""
+    return math.degrees(2.0 * math.acos(min(1.0, abs(q[3]))))
+
+
+def _scale(q, w):
+    """회전 q를 같은 축으로 w배만 돈 회전. w=1이면 q, 0이면 항등(짧은 쪽으로 돈다)."""
+    if q[3] < 0.0:
+        q = (-q[0], -q[1], -q[2], -q[3])
+    s = math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2])
+    if s < 1e-12:
+        return bvh_reader.IDENTITY
+    half = math.atan2(s, q[3]) * w
+    k = math.sin(half) / s
+    return (q[0] * k, q[1] * k, q[2] * k, math.cos(half))
+
+
 def _wrap(degrees):
     return (degrees + 180.0) % 360.0 - 180.0
 
@@ -149,19 +175,27 @@ class Playlist:
       둘레로 돌리고, ψ를 smoothstep으로 0까지 줄인다. 세계 쪽에서 yaw만 곱하므로 기울기는 클립 값이다.
       되돌아가는 동안 루트 경로도 새 클립 첫 루트를 중심으로 같은 ψ만큼 돌려, 발 아래 경로가 몸 방향과
       맞게 한다.
+    - 자세: 관절마다 "직전에 보낸 로컬 회전 · 새 클립 첫 로컬 회전⁻¹"(D)을 클립 로컬 회전 앞에 곱하고,
+      D를 smoothstep으로 항등까지 줄인다(같은 축으로 덜 돈다). 새 클립의 움직임은 처음부터 그대로 흐르고
+      그 위에 얹힌 차이만 줄어든다. Hips는 세계 회전에서 같은 일을 하되, 차이에서 위 축 둘레 비틀림(ψ)을
+      뺀 기울기 성분(swing)만 줄인다. 비틀림은 위의 방향 잇기가 맡으므로 Hips yaw는 방향 잇기 결과 그대로다.
+      이동 관절의 조상(맨 위 고정 관절)은 루트 위치를 정하므로 건드리지 않는다. 관절은 이름으로 맞춘다.
 
-    보간이 끝나면 클립 위치와 방향 그대로다. 그래서 루트는 늘 클립 본래 경로 근처에만 있어서, 오래
+    보간이 끝나면 클립 위치와 방향과 자세 그대로다. 그래서 루트는 늘 클립 본래 경로 근처에만 있어서, 오래
     돌려도 무대 밖으로 나가지 않는다. 결함 단계는 pose() 뒤에서 프레임을 바꾸므로 이 상태에 닿지 않는다.
     """
 
     def __init__(self, streams, blend_speed=ROOT_BLEND_SPEED, blend_min=ROOT_BLEND_MIN,
-                 yaw_speed=YAW_BLEND_SPEED, yaw_min=YAW_BLEND_MIN):
+                 yaw_speed=YAW_BLEND_SPEED, yaw_min=YAW_BLEND_MIN,
+                 pose_speed=POSE_BLEND_SPEED, pose_min=POSE_BLEND_MIN, pose_blend=True):
         if not streams:
             raise ValueError("at least one clip")
         if blend_speed <= 0:
             raise ValueError("blend_speed must be positive")
         if yaw_speed <= 0:
             raise ValueError("yaw_speed must be positive")
+        if pose_speed <= 0:
+            raise ValueError("pose_speed must be positive")
         self.streams = streams
         self.clip_index = 0
         self.frame_index = 0
@@ -178,6 +212,13 @@ class Playlist:
         self._pivot = (0.0, 0.0, 0.0)  # 루트 경로를 돌리는 중심(새 클립 첫 루트)
         self._last_root = None  # 직전에 pose()가 돌려준 루트 위치
         self._last_rotation = None  # 직전에 pose()가 돌려준 Hips 세계 회전
+        self.pose_speed = pose_speed
+        self.pose_min = pose_min
+        self.pose_blend = pose_blend  # False면 자세는 잇지 않는다(#75 이전 동작, 비교용)
+        self._pose_deltas = {}  # 관절 번호 -> 보간을 시작할 때의 차이 D. 이동 관절은 세계 쪽 기울기 차이
+        self._pose_frames = 0
+        self._pose_index = 0
+        self._last_pose = None  # 직전에 pose()가 돌려준 {관절 이름: 로컬 회전}
 
     @property
     def current(self):
@@ -196,19 +237,36 @@ class Playlist:
             return 0.0
         return self._yaw * (1.0 - _smoothstep(self._yaw_index / self._yaw_frames))
 
+    def pose_weight(self):
+        """지금 프레임에 남기는 자세 차이의 비율(1이면 직전에 보낸 자세, 0이면 클립 자세)."""
+        if self._pose_index >= self._pose_frames:
+            return 0.0
+        return 1.0 - _smoothstep(self._pose_index / self._pose_frames)
+
     def pose(self):
-        """지금 프레임의 (루트 위치, 관절별 로컬 회전). 이어 붙인 오프셋과 yaw가 들어 있다."""
+        """지금 프레임의 (루트 위치, 관절별 로컬 회전). 이어 붙인 오프셋, yaw, 자세 차이가 들어 있다."""
         stream = self.current
         root, rotations = stream.pose(self.frame_index)
         yaw = self.yaw_offset()
-        if yaw != 0.0:
+        weight = self.pose_weight()
+        m = stream.motion_root
+        swing = None
+        if weight > 0.0:
+            for i, delta in self._pose_deltas.items():
+                if i == m:
+                    swing = _scale(delta, weight)
+                else:
+                    rotations[i] = bvh_reader.quat_mul(_scale(delta, weight), rotations[i])
+        if yaw != 0.0 or swing is not None:
             turn = bvh_reader.quat_axis_angle(UP, yaw)
-            m = stream.motion_root
             parent = stream.parent_rotation(rotations)
-            # 세계 회전 P·L 앞에 turn을 곱한다: 로컬은 P⁻¹·turn·P·L
+            # 세계 회전 P·L 앞에 turn을, 그 앞에 Hips 기울기 차이를 곱한다: 로컬은 P⁻¹·S·turn·P·L.
+            # S는 위 축 성분이 없는 회전이라 turn이 정한 yaw를 바꾸지 않는다
             world = bvh_reader.quat_mul(turn, bvh_reader.quat_mul(parent, rotations[m]))
+            if swing is not None:
+                world = bvh_reader.quat_mul(swing, world)
             rotations[m] = bvh_reader.quat_mul(_inverse(parent), world)
-            if stream.moves:
+            if yaw != 0.0 and stream.moves:
                 p = self._pivot
                 d = bvh_reader.quat_rotate(turn, (root[0] - p[0], 0.0, root[2] - p[2]))
                 root = (p[0] + d[0], root[1], p[2] + d[2])
@@ -216,17 +274,20 @@ class Playlist:
         root = (root[0] + dx, root[1], root[2] + dz)
         self._last_root = root
         self._last_rotation = stream.root_rotation(rotations)
+        self._last_pose = {j.name: r for j, r in zip(stream.clip.joints, rotations)}
         return root, rotations
 
     def advance(self):
         self.frame_index += 1
         self._blend_index += 1
         self._yaw_index += 1
+        self._pose_index += 1
         if self.frame_index >= self.current.frame_count:
             self.frame_index = 0
             self.clip_index = (self.clip_index + 1) % len(self.streams)
             self._start_blend()
             self._start_yaw()
+            self._start_pose()
 
     def _start_blend(self):
         self._blend_frames = 0
@@ -263,6 +324,39 @@ class Playlist:
         seconds = max(self.yaw_min, 1.5 * abs(yaw) / self.yaw_speed)
         # 올림해야 각속도 상한을 넘지 않는다
         self._yaw_frames = max(1, math.ceil(seconds / stream.frame_time - EPSILON))
+
+    def _start_pose(self):
+        self._pose_deltas = {}
+        self._pose_frames = 0
+        self._pose_index = 0
+        stream = self.current
+        if not self.pose_blend or self._last_pose is None:
+            return
+        _, first = stream.pose(0)
+        joints = stream.clip.joints
+        m = stream.motion_root
+        fixed = set()  # 이동 관절의 조상
+        i = joints[m].parent
+        while i >= 0:
+            fixed.add(i)
+            i = joints[i].parent
+        deltas = {}
+        for i, joint in enumerate(joints):
+            last = self._last_pose.get(joint.name)
+            if i in fixed or i == m or last is None:
+                continue
+            deltas[i] = bvh_reader.quat_mul(last, _inverse(first[i]))
+        # Hips: 직전 세계 회전 · 첫 세계 회전⁻¹ = S·turn(ψ). 방향 잇기가 쓰는 turn(ψ)을 떼어 기울기 S만 남긴다
+        world = bvh_reader.quat_mul(self._last_rotation, _inverse(stream.root_rotation(first)))
+        turn = bvh_reader.quat_axis_angle(UP, self._yaw if self._yaw_frames else 0.0)
+        deltas[m] = bvh_reader.quat_mul(world, _inverse(turn))
+        largest = max(angle_degrees(d) for d in deltas.values())
+        if largest < 1e-6:
+            return
+        self._pose_deltas = deltas
+        # 바퀴보다 길어도 자르지 않는다(방향과 같은 이유). 올림해야 각속도 상한을 넘지 않는다
+        seconds = max(self.pose_min, 1.5 * largest / self.pose_speed)
+        self._pose_frames = max(1, math.ceil(seconds / stream.frame_time - EPSILON))
 
 
 class PassThrough:
