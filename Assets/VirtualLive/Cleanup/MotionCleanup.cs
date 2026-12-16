@@ -33,7 +33,7 @@ namespace VirtualLive.Cleanup
     /// Disabled, a read is exactly <see cref="IMotionSource.TryReadLatest"/> (the behavior before
     /// cleanup existed). Switched during Play, the output fades between the raw input and the
     /// cleaned pose over <see cref="BlendSeconds"/>, so switching cleanup or the filter on and off
-    /// never pops, also when switched back during the fade (#93).
+    /// never pops, also when switched back during the fade (#93) or switched on during a fault (#117).
     /// Nothing here allocates per frame or throws on bad input (invariant 5).
     /// </para>
     /// </summary>
@@ -90,6 +90,9 @@ namespace VirtualLive.Cleanup
         double _lastSourceTime = double.NaN;
         bool _hasOutput;
         bool _filling;
+        // Switched on from fully off: the next real frame is a return from dropout if the last one
+        // shown is older than GapSeconds, even when no filled frame came in between.
+        bool _resumed;
         double _lastRealTime;
         IMotionSource _source;
         bool _enabled = true;
@@ -104,8 +107,11 @@ namespace VirtualLive.Cleanup
         /// <summary>
         /// On by default. The switch does not pop: the output fades between the raw input and the
         /// cleaned pose over <see cref="BlendSeconds"/>, while cleanup keeps running. Switched back
-        /// during the fade, it fades back from where it got to. Once fully off, the held pose is
-        /// forgotten and reads pass through; switched on from there, cleanup starts afresh.
+        /// during the fade, it fades back from where it got to. Once fully off, reads pass through and
+        /// cleanup only keeps the pose they leave on the stage. Switched on from there, it takes over
+        /// from that pose: a bone occluded or a dropout going on at the switch is held and blends in
+        /// when the input returns, as if cleanup had been on all along (#117). The filter restarts at
+        /// the live rotation and fades in over <see cref="BlendSeconds"/>.
         /// </summary>
         public bool Enabled
         {
@@ -116,16 +122,29 @@ namespace VirtualLive.Cleanup
                 _enabled = value;
                 if (value)
                 {
-                    if (!_cleanFading)
+                    if (_cleanFading)
                     {
-                        // 다 꺼져 있었다: 처음부터 다시 시작하고 입력 그대로에서 클린업 출력으로 섞는다.
-                        // 소스는 잊지 않는다. 잊으면 다음 읽기가 소스가 바뀐 줄 알고 섞기 없이 시작한다.
-                        var source = _source;
-                        Reset();
-                        _source = source;
-                        _cleanMix = 0f;
+                        StartCleanFade(1f); // 섞어 나가는 도중이었다: 섞인 데서 거꾸로 섞는다
+                        return;
                     }
-                    StartCleanFade(1f);
+                    // 다 꺼져 있었다: 끈 동안 무대에 보인 자세(TrackShown)를 붙잡은 자세로 이어받는다. 가려진 뼈는
+                    // 그 자세를 붙잡고 있다가, 끊긴 동안이면 메운 프레임으로 그 자세를 내다가 입력이 돌아올 때 처음부터
+                    // 켜 둔 것처럼 섞는다(#117). 필터는 지금 입력에서 다시 시작하고, 필터 값으로는 입력 값에서
+                    // BlendSeconds 동안 섞어 들어가 튀지 않는다.
+                    _cleanFading = false;
+                    _cleanStart = double.NaN;
+                    _cleanMix = 1f;
+                    _resumed = true;
+                    ResetFilter();
+                    _mix = 1f;
+                    if (_smoothing)
+                    {
+                        _mixFrom = 1f;
+                        _mixTo = 0f;
+                        _fading = true;
+                        _fadeStart = double.NaN; // starts at the next real frame
+                    }
+                    else StopFade();
                 }
                 else if (_hasOutput) StartCleanFade(0f);
                 else Reset();
@@ -192,6 +211,7 @@ namespace VirtualLive.Cleanup
         {
             _hasOutput = false;
             _filling = false;
+            _resumed = false;
             _source = null;
             _hipsBlendStart = double.NaN;
             _cleanFading = false;
@@ -257,6 +277,45 @@ namespace VirtualLive.Cleanup
             if (IsFinite(hips)) destination.HipsPosition = Vector3.LerpUnclamped(hips, destination.HipsPosition, mix);
         }
 
+        // While fully off, keeps in _output the pose a pass-through read leaves on the stage: the
+        // retargeter keeps a bone's previous rotation when its confidence is 0 or its rotation is
+        // unusable, and the previous hips position when it is not finite. A bone kept that way is held,
+        // so switching cleanup on takes over from exactly what is shown (#117).
+        void TrackShown(MotionFrame shown, double now)
+        {
+            for (var i = 0; i < BoneCount; i++)
+            {
+                var rotation = shown.BoneRotations[i];
+                var confidence = shown.BoneConfidence[i];
+                if (confidence > 0f && TryNormalize(ref rotation))
+                {
+                    _output.BoneRotations[i] = rotation;
+                    _output.BoneConfidence[i] = Mathf.Min(confidence, 1f);
+                    _held[i] = false;
+                    continue;
+                }
+                if (_hasOutput && _output.BoneConfidence[i] > 0f)
+                {
+                    _held[i] = true;
+                    continue;
+                }
+                _held[i] = false;
+                _output.BoneRotations[i] = Quaternion.identity;
+                _output.BoneConfidence[i] = 0f;
+            }
+            if (IsFinite(shown.HipsPosition)) _output.HipsPosition = shown.HipsPosition;
+            else if (!_hasOutput) _output.HipsPosition = Vector3.zero;
+            _output.SourceId = shown.SourceId;
+            _output.Sequence = shown.Sequence;
+            _output.SourceTime = shown.SourceTime;
+            _output.ReceiveTime = shown.ReceiveTime;
+            _output.Face.CopyFrom(shown.Face);
+            _output.IsFilled = false;
+            _hasOutput = true;
+            _filling = false;
+            if (IsFinite(now)) _lastRealTime = now;
+        }
+
         /// <summary>
         /// Reads <paramref name="source"/> at time <paramref name="now"/> (seconds, any monotonic
         /// clock; the stage uses <see cref="MotionClock"/>) and writes the cleaned frame into
@@ -268,9 +327,10 @@ namespace VirtualLive.Cleanup
             if (source == null || destination == null) return false;
             if (!_enabled && !_cleanFading)
             {
-                _source = source; // 다시 켤 때 같은 소스면 입력 그대로에서 섞어 들어간다
+                _source = source; // 다시 켤 때 같은 소스면 끈 동안 보인 자세에서 이어 간다
                 if (!source.TryReadLatest(destination)) return false;
                 destination.IsFilled = false;
+                TrackShown(destination, now);
                 return true;
             }
             if (source != _source)
@@ -287,7 +347,13 @@ namespace VirtualLive.Cleanup
                 var mix = StepCleanMix(now);
                 destination.CopyFrom(_output);
                 if (mix < 1f) MixWithRaw(destination, mix);
-                if (!_enabled && !_cleanFading) Reset(); // faded out: from now on reads pass through
+                if (!_enabled && !_cleanFading)
+                {
+                    // faded out: from now on reads pass through, and only what they show is kept
+                    Reset();
+                    _source = source;
+                    TrackShown(destination, now);
+                }
                 return true;
             }
 
@@ -303,8 +369,9 @@ namespace VirtualLive.Cleanup
 
         void Clean(double now)
         {
-            var recovering = _filling;
+            var recovering = _filling || (_resumed && _hasOutput && now - _lastRealTime > _gapSeconds);
             _filling = false;
+            _resumed = false;
             var step = FilterStep(now);
             // After a dropout, or when the sender's clock jumped ahead (frames lost or skipped), the
             // frames are not consecutive: the filter restarts instead of smoothing across the gap.
