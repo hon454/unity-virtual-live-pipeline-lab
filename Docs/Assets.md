@@ -24,11 +24,11 @@
 
 | 데이터 | 쓰임 | 라이선스 | 저장소 |
 | --- | --- | --- | --- |
-| [반다이남코 연구소 모션 데이터셋](https://github.com/BandaiNamcoResearchInc/Bandai-Namco-Research-Motiondataset) 첫 번째 데이터셋(17종 동작 × 15 스타일)의 BVH | 주 데이터. 춤 클립을 송신기로 보낸다 | CC BY-NC 4.0 | 쓰는 클립만 `MotionData/BandaiNamco/`에 넣고 같은 폴더에 출처와 라이선스를 적는다 |
+| [반다이남코 연구소 모션 데이터셋](https://github.com/BandaiNamcoResearchInc/Bandai-Namco-Research-Motiondataset) 첫 번째 데이터셋(17종 동작 × 15 스타일)의 BVH | 주 데이터. 춤 클립을 송신기로 보낸다 | CC BY-NC 4.0(2026-12-16 확인) | `dance-long`, `dance-short`의 `normal` 클립만 [MotionData/BandaiNamco/](../MotionData/BandaiNamco/README.md)에 넣었다. 출처, 라이선스, 원본 커밋, 길이는 그 README에 있다. `Tools/fetch_bandai_clips.py`로 다시 받거나 확인한다 |
 | [CMU 모션캡처 데이터베이스](https://mocap.cs.cmu.edu/resources.php)의 cgspeed BVH 변환본 | 보조 데이터. 거친 데이터라 클린업 시연 재료 | 변환자가 용도 제한 없음, 출처 표시 요청 | 넣지 않음. 받는 스크립트만 둔다 |
 | Mixamo 대기 애니메이션 | 입력이 끊겼을 때 넘어갈 대기 자세 | 상업 이용 가능, 원본 재배포 금지 | 넣지 않음. 사용자가 받는다(Adobe 로그인) |
 
-- 반다이남코 데이터는 노이즈 제거와 비율 정리를 거쳤다. 클립이 짧아 30초 시연은 여러 클립을 잇거나 반복한다.
+- 반다이남코 데이터는 노이즈 제거와 비율 정리를 거쳤다. 춤 클립은 약 158초와 63초라 30초 시연은 한 클립의 구간을 잘라 쓸 수 있다.
 - CMU 데이터의 [4TU FBX 변환본](https://data.4tu.nl/datasets/0448aab2-3332-449f-a8e2-d208cb58c7df)은 CC BY-NC 4.0이라 cgspeed 변환본과 섞지 않는다.
 - 쓰지 않는 것: Motorica Dance Dataset(연구용, 재배포와 상업 이용 금지), AIST++(SMPL 형식, 원본 영상과 SMPL 라이선스가 따로 있음).
 - 데이터셋마다 BVH 뼈 이름이 다르다. 데이터셋별로 BVH 뼈와 Unity Humanoid 뼈를 잇는 매핑표를 송신기나 어댑터에 둔다.
@@ -45,7 +45,6 @@
 
 ## 확인할 것
 
-- 반다이남코 데이터셋의 현재 라이선스와 춤 클립의 실제 길이(저장소 README의 라이선스가 바뀌지 않았는지)
 - CMU 원본 사이트의 이용 조건 원문
 - 샘플 아바타 중 VRM 0.x 파일(VRoid AvatarSample, 입체짱)이 Unity 6.7의 UniVRM에서 1.0으로 바뀌어 문제없이 열리는지. VRM 1.0인 Seed-san은 확인했다
 - VRoid AvatarSample과 니코니코 입체짱의 정확한 이용 조건
