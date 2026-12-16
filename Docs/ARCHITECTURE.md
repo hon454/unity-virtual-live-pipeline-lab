@@ -50,7 +50,7 @@ flowchart LR
 `VirtualLive.Stage` 어셈블리가 무대를 런타임에 코드로 만든다. 장면 파일에는 GameObject 하나에 `StageBootstrap`과 송출 컴포넌트 `StageOutput`(아래 "송출")만 있다.
 
 - `StageLayout`: 아바타 파일과 배치, 조명, 카메라 구도의 고정 값. 무대를 바꾸려면 여기만 고친다. 아바타는 VRoid AvatarSample_C(1.767 m, 화면 왼쪽 x = 0.85)와 AvatarSample_A(1.558 m, 오른쪽 x = −0.85)이고 스케일을 걸지 않는다(#7). 두 파일은 VRM 0.x라 불러올 때 1.0으로 바뀐다.
-- `StageBootstrap`: `Start`에서 `Build()`를 돈다. 다시 부르면 이전 무대를 지우고 같은 값으로 다시 만든다. 아바타 파일이 없으면 받는 명령(`python3 Tools/fetch_avatars.py`)을 경고로 찍고 `MissingAvatars`로 멈춘다. 불러오기에 실패해도 예외를 던지지 않고 `Failed`가 된다. 아바타를 세운 뒤 같은 GameObject의 `HumanoidRetargeter`에 두 아바타를 목표로 넣는다(아래 "리타기팅"). 클린업은 `CleanMotion`(인스펙터의 `cleanMotion`, 기본 켜짐)으로 끄고 켠다. Play 중에 바꿔도 바로 적용된다. `MotionSource`를 `Build` 전에 넣으면 그 입력을 쓰고 닫지 않는다. 넣지 않으면 기본 입력인 `BvhUdpMotionSource`(UDP 39600)를 직접 열고 파괴될 때 닫는다. 다른 입력은 무대 밖에서 `MotionSource`로 넣는다. 데모 실행기(`Tools/run_demo.py`)는 기본 입력을 그대로 쓰고 송신기만 띄운다.
+- `StageBootstrap`: `Start`에서 `Build()`를 돈다. 다시 부르면 이전 무대를 지우고 같은 값으로 다시 만든다. 아바타 파일이 없으면 받는 명령(`python3 Tools/fetch_avatars.py`)을 경고로 찍고 `MissingAvatars`로 멈춘다. 불러오기에 실패해도 예외를 던지지 않고 `Failed`가 된다. 아바타를 세운 뒤 같은 GameObject의 `HumanoidRetargeter`에 두 아바타를 목표로 넣는다(아래 "리타기팅"). 클린업은 `CleanMotion`(인스펙터의 `cleanMotion`, 기본 켜짐)으로, 그 안의 떨림 필터는 `SmoothMotion`(`smoothMotion`, 기본 켜짐)으로 끄고 켜며, 필터 파라미터는 `Smoothing`(`smoothing`)이다. Play 중에 바꿔도 바로 적용된다. `MotionSource`를 `Build` 전에 넣으면 그 입력을 쓰고 닫지 않는다. 넣지 않으면 기본 입력인 `BvhUdpMotionSource`(UDP 39600)를 직접 열고 파괴될 때 닫는다. 다른 입력은 무대 밖에서 `MotionSource`로 넣는다. 데모 실행기(`Tools/run_demo.py`)는 기본 입력을 그대로 쓰고 송신기만 띄운다.
 - `StageBuilder`: 바닥, 원형 단, 배경 벽, 빛 막대(기본 도형), 3점 조명과 림 라이트(스포트, 키 라이트만 그림자), 전역 Volume(톤매핑, 블룸, 색 보정, 화이트 밸런스, 비네트), 출력 카메라와 구도별 `CinemachineCamera`를 만든다. 아바타의 MToon 재질 중 외곽선이 없는 것에만 기준선 외곽선을 건다. 런타임에 불러온 재질만 바꾸고 파일은 건드리지 않는다.
 - `StageCameraDirector`: 구도(`Wide`, `TwoShot`, `LowAngle`) 사이의 컷 전환 API(`Cut`, `CutToNext`, `ShotChanged`). 브레인의 기본 블렌드가 Cut이다.
 - `VirtualLive.Editor`의 `StageEditorSetup`: URP 렌더러에 MToon 외곽선 패스를 넣고 `Stage.unity`를 만든다. 장면의 `StageOutput`에 패키지의 `SyphonResources`를 넣는다. 여러 번 실행해도 결과가 같다.
@@ -59,15 +59,17 @@ flowchart LR
 
 ## 클린업
 
-`VirtualLive.Cleanup`의 `MotionCleanup` 하나가 입력과 리타기팅 사이에서 가림과 끊김을 메운다. 표준 모션 프레임만 읽으므로 입력 어댑터는 클린업을 모르고, 새 어댑터를 붙일 때 고칠 것이 없다(불변식 1·2). `HumanoidRetargeter`가 하나를 들고(`Cleanup`) 자기 `Update`(실행 순서 100)에서 `IMotionSource.TryReadLatest` 대신 `Cleanup.TryRead(소스, MotionClock.Seconds, 프레임)`을 부른다. 그래서 클린업은 같은 `Update` 안에서 리타기팅 바로 앞에 돈다. 무대 밖에서 넣은 소스도 똑같이 거친다. `HumanoidRetargeter.Apply(frame)`로 직접 넣는 프레임은 거치지 않는다.
+`VirtualLive.Cleanup`의 `MotionCleanup` 하나가 입력과 리타기팅 사이에서 떨림을 거르고 가림과 끊김을 메운다. 표준 모션 프레임만 읽으므로 입력 어댑터는 클린업을 모르고, 새 어댑터를 붙일 때 고칠 것이 없다(불변식 1·2). `HumanoidRetargeter`가 하나를 들고(`Cleanup`) 자기 `Update`(실행 순서 100)에서 `IMotionSource.TryReadLatest` 대신 `Cleanup.TryRead(소스, MotionClock.Seconds, 프레임)`을 부른다. 그래서 클린업은 같은 `Update` 안에서 리타기팅 바로 앞에 돈다. 무대 밖에서 넣은 소스도 똑같이 거친다. `HumanoidRetargeter.Apply(frame)`로 직접 넣는 프레임은 거치지 않는다.
 
 - **가림:** 신뢰도가 0이거나 회전이 유한하지 않은(또는 크기가 거의 0인) 뼈는 클린업이 마지막으로 내보낸 회전과 신뢰도를 그대로 낸다. 한 번도 믿을 값이 없던 뼈(클립에 없는 손가락 등)는 identity와 신뢰도 0으로 둔다. 신뢰도가 돌아오면 붙잡고 있던 회전에서 새 회전으로 0.3초(`BlendSeconds`) 동안 smoothstep 가중치로 slerp해 넘어간다. 엉덩이 위치가 유한하지 않으면 이전 위치를 낸다.
 - **끊김:** 새 프레임 없이 0.1초(`GapSeconds`, 30 fps에서 3프레임)가 지나면 읽을 때마다 메운 프레임(`MotionFrame.IsFilled`)을 낸다. 마지막으로 내보낸 자세, 시퀀스, t0·t1을 그대로 되풀이한다. 한두 프레임 늦는 것은 흔들림이라 메우지 않는다. 메운 프레임 뒤 첫 실제 프레임이 오면 모든 뼈와 엉덩이 위치를 붙잡은 자세에서 0.3초 동안 섞어 새 자세로 넘어간다.
 - **외삽하지 않는다:** 춤은 방향이 자주 바뀌어서, 직전 두 프레임의 속도로 0.5\~2초(결함 끊김의 길이)를 밀면 팔다리가 관절 한계를 넘어 엉뚱한 곳으로 간다. 그러면 돌아올 때 차이가 오히려 커진다. 유지는 틀려도 이미 본 자세라 덜 어색하고, 돌아올 때의 차이는 섞기가 흡수한다.
 - **오래 끊기면:** 소스가 `Stalled`나 `Stopped`여도 마지막 자세를 유지한다. 이 프로젝트에는 아직 정해진 대기 자세가 없고, 아무 자세로 천천히 넘어가면 송출 중 운영자가 고르지 않은 동작이 나간다. 대기 자세로 넘어가는 것은 운영자 콘솔(M2)이 결정할 일로 남긴다.
 - **섞기 길이:** smoothstep의 최대 기울기는 1.5/길이라서, 0.3초면 30 fps에서 90° 차이가 한 프레임에 15° 이하로 나뉜다. 그보다 길면 돌아온 뒤 아바타가 춤을 눈에 띄게 늦게 따라간다.
-- **끄기:** `Enabled = false`면 읽기가 `TryReadLatest` 그대로다(클린업 전 동작). 켜고 끌 때와 소스가 바뀔 때 붙잡은 자세를 잊는다.
-- 시각은 `MotionClock`이다. 프레임마다 할당하지 않고, 어떤 입력에도 예외를 던지지 않는다(불변식 5). EditMode 테스트(`MotionCleanupTests`)가 가림·끊김 구간과 복귀에서 30 fps 한 프레임의 회전 변화가 20°를 넘지 않는지 본다.
+- **떨림:** `Smoothing`이 켜져 있으면(기본) 믿을 수 있는 뼈의 회전마다 One Euro filter를 먼저 거친 뒤 위의 가림 유지와 섞기로 간다. 직전 필터 출력과 새 회전 사이의 각도를 간격으로 나눈 각속도(°/s)를 `DerivativeCutoff`로 거르고, 컷오프를 `MinCutoff + Beta × 각속도`로 정해 그 컷오프의 비율로 직전 출력에서 새 회전 쪽으로 slerp한다. 멈춘 관절은 1 Hz 근처로 세게 거르고, 빠르게 도는 관절은 컷오프가 올라가 늦게 따라가지 않는다. 기본값은 `MinCutoff` 1 Hz, `Beta` 0.01 Hz/(°/s), `DerivativeCutoff` 1 Hz다(`OneEuroSettings`, 고른 근거는 #77 PR). 간격은 송신 시각(t0)의 차이를 쓴다. 읽는 때는 화면 프레임에 맞춰 들쭉날쭉하기 때문이다. t0이 앞으로 가지 않거나 0.5초 넘게 건너뛰면 읽는 시각의 차이를, 그것도 쓸 수 없으면 1/30초를 쓴다.
+- **떨림 필터와 메우기:** 필터는 실제 프레임에서만 한 걸음 나아가고, 메운 프레임은 마지막 출력을 되풀이할 뿐 필터를 건드리지 않는다. 가림에서 돌아온 뼈와 끊김 뒤의 모든 뼈는 필터를 새 회전에서 다시 시작하고, 붙잡은 자세와의 차이는 0.3초 섞기가 맡는다. t0이 0.5초 넘게 건너뛴 프레임(이어진 움직임이 아님)에서도 필터를 다시 시작한다. 엉덩이 위치는 거르지 않는다. 송신기의 떨림 결함은 회전만 흔들어 위치에는 거를 떨림이 없고, 위치는 단위(m/s)가 달라 `Beta`를 따로 맞춰야 하는데 맞출 입력이 아직 없다. 위치가 떨리는 입력(카메라 추정 등)이 붙을 때 같은 필터를 위치용 설정으로 더한다.
+- **끄기:** `Enabled = false`면 읽기가 `TryReadLatest` 그대로다(클린업 전 동작). 켜고 끌 때와 소스가 바뀔 때 붙잡은 자세를 잊는다. `Smoothing = false`면 떨림 필터만 빠진다(#76의 클린업). Play 중에 끄면 필터를 계속 돌리며 출력을 0.3초 동안 필터 값에서 입력 값으로 옮기고, 켜면 필터가 지금 입력에서 시작해 어느 쪽이든 그 순간 튀지 않는다.
+- 시각은 `MotionClock`이다. 프레임마다 할당하지 않고, 어떤 입력에도 예외를 던지지 않는다(불변식 5). EditMode 테스트(`MotionCleanupTests`)가 가림·끊김 구간과 복귀에서 30 fps 한 프레임의 회전 변화가 20°를 넘지 않는지 본다. `MotionCleanupSmoothingTests`가 떨림이 줄고 360 °/s 회전을 2프레임 안에서 따라오는지, 메우기와 함께 돌 때 튀지 않는지 본다.
 
 ## 리타기팅
 

@@ -8,6 +8,7 @@ namespace VirtualLive.Tests
 {
     // 클린업(ARCHITECTURE.md "클린업"): 가림은 마지막으로 믿을 수 있던 회전을 쓰고, 끊김은 메운 프레임을
     // 내고, 돌아올 때 BlendSeconds 동안 섞는다. 끄면 소스를 그대로 읽는다.
+    // 여기서는 떨림 필터를 끄고 메우기만 본다. 필터와 함께 도는 경우는 MotionCleanupSmoothingTests.
     public class MotionCleanupTests
     {
         const double Dt = 1.0 / 30.0; // 클립과 같은 30 fps로 읽는다
@@ -93,7 +94,7 @@ namespace VirtualLive.Tests
             var off = Run(new MotionCleanup { Enabled = false }, 120, _ => true, occluded);
             Assert.That(off.effective.MaxStep, Is.GreaterThan(55f), "the scenario should pop without cleanup");
 
-            var cleanup = new MotionCleanup();
+            var cleanup = new MotionCleanup { Smoothing = false };
             var source = new ScriptedSource();
             var output = new MotionFrame();
             var effective = new Effective();
@@ -127,7 +128,7 @@ namespace VirtualLive.Tests
             Assert.That(off.effective.MaxHipsStep, Is.GreaterThan(0.35f));
 
             // 경계(3프레임 = 0.1초)에서 부동소수 비교가 흔들리지 않게 조금 짧게 둔다.
-            var cleanup = new MotionCleanup { GapSeconds = 0.09f };
+            var cleanup = new MotionCleanup { GapSeconds = 0.09f, Smoothing = false };
             var source = new ScriptedSource { Status = MotionSourceStatus.Receiving };
             var output = new MotionFrame();
             var effective = new Effective();
@@ -259,9 +260,10 @@ namespace VirtualLive.Tests
                             f.BoneConfidence[b] = Value();
                         }
                         f.HipsPosition = new Vector3(Value(), Value(), Value());
+                        f.SourceTime = random.Next(5) == 0 ? Value() : i * Dt;
                         source.Next = f;
                     }
-                    var now = random.Next(20) == 0 ? double.NaN : i * Dt;
+                    var now = random.Next(20) == 0 ? double.NaN : random.Next(20) == 0 ? i * Dt - 1.0 : i * Dt;
                     if (!cleanup.TryRead(source, now, output)) continue;
                     for (var b = 0; b < MotionFrame.BoneCount; b++)
                     {
@@ -273,6 +275,8 @@ namespace VirtualLive.Tests
                 }
                 cleanup.GapSeconds = float.NaN;
                 cleanup.BlendSeconds = float.PositiveInfinity;
+                cleanup.SmoothingSettings = new OneEuroSettings
+                    { MinCutoff = float.NaN, Beta = float.NegativeInfinity, DerivativeCutoff = 0f };
                 cleanup.TryRead(source, 100.0, output);
             });
         }
