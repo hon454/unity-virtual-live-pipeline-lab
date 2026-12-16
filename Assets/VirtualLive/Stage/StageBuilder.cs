@@ -14,6 +14,7 @@ namespace VirtualLive.Stage
     {
         public GameObject Root;
         public StageCameraDirector Director;
+        public StageLateUpdate LateStep;
         public Volume PostProcessVolume;
         public readonly List<Light> Lights = new List<Light>();
         public readonly List<StageAvatar> Avatars = new List<StageAvatar>();
@@ -54,6 +55,8 @@ namespace VirtualLive.Stage
             BuildLights(rig);
             rig.PostProcessVolume = BuildVolume(rig.Root.transform, assets);
             rig.Director = BuildCameras(rig.Root.transform);
+            rig.LateStep = rig.Root.AddComponent<StageLateUpdate>();
+            rig.LateStep.Initialize(rig);
             var avatars = new GameObject("Avatars");
             avatars.transform.SetParent(rig.Root.transform, false);
             return rig;
@@ -217,6 +220,8 @@ namespace VirtualLive.Stage
             cameraData.renderShadows = true;
             var brain = outputGo.AddComponent<CinemachineBrain>();
             brain.DefaultBlend = new CinemachineBlendDefinition(CinemachineBlendDefinition.Styles.Cut, 0f);
+            // 카메라는 아바타별 보정 다음에 StageLateUpdate가 갱신한다. 브레인 스스로는 UniVRM(11000)보다 먼저 돈다.
+            brain.UpdateMethod = CinemachineBrain.UpdateMethods.ManualUpdate;
 
             var director = cameras.gameObject.AddComponent<StageCameraDirector>();
             director.Initialize(camera, brain);

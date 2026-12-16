@@ -28,7 +28,10 @@ namespace VirtualLive.Output
     [DefaultExecutionOrder(ExecutionOrder)]
     public sealed class StageOutput : MonoBehaviour
     {
-        /// <summary>After UniVRM copies the control rig to the real bones (11000).</summary>
+        /// <summary>
+        /// After UniVRM copies the control rig to the real bones (11000) and the stage corrects the
+        /// avatars and moves the cameras (<see cref="StageLateUpdate.ExecutionOrder"/>).
+        /// </summary>
         public const int ExecutionOrder = 12000;
 
         public const string DefaultServerName = "VirtualLive Stage";
