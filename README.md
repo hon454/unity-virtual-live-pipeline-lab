@@ -82,7 +82,7 @@ flowchart LR
 ### 클린업 지연
 
 - **결과:** 받은 프레임이 아바타에 입혀지기까지(t1→t2) 섞인 결함에서 클린업을 끄면 평균 8.31 ms(p95 15.92 ms), 메우기+필터 기본값이면 평균 8.07 ms(p95 15.96 ms)였다. 결함 5종과 설정 3가지의 15조합 모두 평균 8.07\~9.23 ms, p95 15.88\~16.37 ms라 클린업이 더하는 시간은 보이지 않았다. 값의 대부분은 다음 Unity 프레임(60 fps, 16.7 ms)을 기다리는 시간이다.
-- **조건:** 위 클린업 비교와 같은 클립, 구간, 시드 24의 결함을 실시간 송신기로 보내 main 체크아웃에서 쟀다. batch 모드 PlayMode 테스트(렌더 없음), `Application.targetFrameRate` 60, Apple M1 Pro, macOS 27.2.1. 끊긴 동안 클린업이 메운 프레임은 표본에서 뺐다.
+- **조건:** 위 클린업 비교와 같은 클립, 구간, 시드 24의 결함을 실시간 송신기로 보내 main 체크아웃에서 쟀다. 렌더가 없는 batch 모드 PlayMode 테스트에서 `Application.targetFrameRate`를 60으로 두었고, 기기는 Apple M1 Pro(macOS 27.2.1)다. 끊긴 동안 클린업이 메운 프레임은 표본에서 뺐다.
 - **재현:** `python3 Tools/measure_cleanup_latency.py`, 실행 라벨 `m2-cleanup-latency-1`. 결함별 줄은 [지연 표](Docs/Evidence/2026-12-16-cleanup-compare/latency.md)에 있다.
 
 ## 범위
