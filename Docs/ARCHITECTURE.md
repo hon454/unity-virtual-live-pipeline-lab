@@ -19,7 +19,7 @@ flowchart LR
         Vrm --> IK["아바타별 보정(IK)<br/>LateUpdate 11500"]
         IK --> Stage["무대 카메라<br/>LateUpdate 11500, 보정 다음"]
         Stage --> Out["송출 · 지연 표시<br/>LateUpdate 12000 · 렌더 끝"]
-        Console["운영자 콘솔 (계획)"] --- Stage
+        Console["운영자 콘솔<br/>Update · 화면 왼쪽 위"] --- Stage
         Net["역할 세션<br/>Photon Fusion (계획)"] --- Stage
     end
     Rec -- UDP --> Ad
@@ -32,9 +32,9 @@ flowchart LR
 
 | 위치 | 하는 일 | 상태 |
 | --- | --- | --- |
-| `Assets/VirtualLive/` | 이 프로젝트의 코드. 영역마다 어셈블리(asmdef) 하나 | `Input/`, `Cleanup/`, `Retarget/`, `Stage/`, `Output/`, `Editor/` 있음 |
+| `Assets/VirtualLive/` | 이 프로젝트의 코드. 영역마다 어셈블리(asmdef) 하나 | `Input/`, `Cleanup/`, `Retarget/`, `Stage/`, `Output/`, `Console/`, `Editor/` 있음 |
 | `Assets/VirtualLive/UI/` | 운영자 화면(지연 표시, M2 운영자 콘솔)이 같이 쓰는 UI Toolkit 테마, USS, 폰트. 코드는 없다 | 있음 |
-| `Assets/Scenes/Stage.unity` | `StageBootstrap`과 `StageOutput`이 붙은 GameObject 하나만 있는 장면. 에디터 스크립트가 만든다 | 있음 |
+| `Assets/Scenes/Stage.unity` | `StageBootstrap`, `StageOutput`, `OperatorConsole`이 붙은 GameObject 하나만 있는 장면. 에디터 스크립트가 만든다 | 있음 |
 | `Assets/Tests/EditMode/` | 순수 로직 테스트 | 있음 |
 | `Assets/Tests/PlayMode/` | 패키지 스모크 테스트, 런타임 테스트. Photon SDK 없이 컴파일된다 | 있음 |
 | `Assets/Tests/PlayMode.Fusion/` | Photon Fusion 스모크 테스트. SDK가 있을 때만 컴파일된다(`FusionTestsGate`) | 있음 |
@@ -44,18 +44,18 @@ flowchart LR
 | `Tools/` | Python 송신기와 추적기, 받는 스크립트, SDK 가져오기. 테스트는 `Tools/tests/` | BVH 송신기와 결함 단계(`sender_faults.py`), 데모 실행기(`run_demo.py`), 수신 확인 스크립트, 받는 스크립트, 테스트용 녹화 묶음 스크립트, 결함 비교 녹화와 비교 표 실행기(`make_fault_recordings.py`, `compare_cleanup.py`) 있음. 추적기 (계획) |
 | `Docs/` | 문서. 지도는 [AGENTS.md](../AGENTS.md) | 있음 |
 
-어셈블리는 `VirtualLive.<영역>`으로 이름 짓고 영역은 [writing.md](Guides/writing.md) "scope"를 따른다. 표준 데이터 형식을 담는 `VirtualLive.Input` 어셈블리는 다른 영역 어셈블리를 참조하지 않는다. `VirtualLive.Cleanup`은 `VirtualLive.Input`만 참조한다. `VirtualLive.Retarget`은 `VirtualLive.Input`과 `VirtualLive.Cleanup`만 참조하고 UniVRM을 모른다. `VirtualLive.Stage`가 셋을 참조해 무대에서 잇는다. `VirtualLive.Output`은 `Input`, `Retarget`, `Stage`와 KlakSyphon을 참조하고, 무대 코드는 송출을 모른다.
+어셈블리는 `VirtualLive.<영역>`으로 이름 짓고 영역은 [writing.md](Guides/writing.md) "scope"를 따른다. 표준 데이터 형식을 담는 `VirtualLive.Input` 어셈블리는 다른 영역 어셈블리를 참조하지 않는다. `VirtualLive.Cleanup`은 `VirtualLive.Input`만 참조한다. `VirtualLive.Retarget`은 `VirtualLive.Input`과 `VirtualLive.Cleanup`만 참조하고 UniVRM을 모른다. `VirtualLive.Stage`가 셋을 참조해 무대에서 잇는다. `VirtualLive.Output`은 `Input`, `Retarget`, `Stage`와 KlakSyphon을 참조하고, 무대 코드는 송출을 모른다. `VirtualLive.Console`은 `Input`, `Stage`와 Input System을 참조하고, 무대와 송출 코드는 콘솔을 모른다.
 
 ## 무대
 
-`VirtualLive.Stage` 어셈블리가 무대를 런타임에 코드로 만든다. 장면 파일에는 GameObject 하나에 `StageBootstrap`과 송출 컴포넌트 `StageOutput`(아래 "송출")만 있다.
+`VirtualLive.Stage` 어셈블리가 무대를 런타임에 코드로 만든다. 장면 파일에는 GameObject 하나에 `StageBootstrap`, 송출 컴포넌트 `StageOutput`(아래 "송출"), `OperatorConsole`(아래 "운영자 콘솔")만 있다.
 
 - `StageLayout`: 아바타 파일과 배치, 조명, 카메라 구도의 고정 값. 무대를 바꾸려면 여기만 고친다. 아바타는 VRoid AvatarSample_C(1.767 m, 화면 왼쪽 x = 0.85)와 AvatarSample_A(1.558 m, 오른쪽 x = −0.85)이고 스케일을 걸지 않는다(#7). 두 파일은 VRM 0.x라 불러올 때 1.0으로 바뀐다.
-- `StageBootstrap`: `Start`에서 `Build()`를 돈다. 다시 부르면 이전 무대를 지우고 같은 값으로 다시 만든다. 아바타 파일이 없으면 받는 명령(`python3 Tools/fetch_avatars.py`)을 경고로 찍고 `MissingAvatars`로 멈춘다. 불러오기에 실패해도 예외를 던지지 않고 `Failed`가 된다. 아바타를 세운 뒤 같은 GameObject의 `HumanoidRetargeter`에 두 아바타를 목표로 넣는다(아래 "리타기팅"). 클린업은 `CleanMotion`(인스펙터의 `cleanMotion`, 기본 켜짐)으로, 그 안의 떨림 필터는 `SmoothMotion`(`smoothMotion`, 기본 켜짐)으로 끄고 켜며, 필터 파라미터는 `Smoothing`(`smoothing`)이다. 발 고정은 `LockFeet`(`lockFeet`, 기본 켜짐)로 끄고 켜며 판정 값은 `FootLockSettings`(`footLock`)다. Play 중에 바꿔도 바로 적용된다(발 고정은 섞어 넘어간다). `MotionSource`를 `Build` 전에 넣으면 그 입력을 쓰고 닫지 않는다. 넣지 않으면 기본 입력인 `BvhUdpMotionSource`(UDP 39600)를 직접 열고 파괴될 때 닫는다. 다른 입력은 무대 밖에서 `MotionSource`로 넣는다. 데모 실행기(`Tools/run_demo.py`)는 기본 입력을 그대로 쓰고 송신기만 띄운다.
+- `StageBootstrap`: `Start`에서 `Build()`를 돈다. 다시 부르면 이전 무대를 지우고 같은 값으로 다시 만든다. 아바타 파일이 없으면 받는 명령(`python3 Tools/fetch_avatars.py`)을 경고로 찍고 `MissingAvatars`로 멈춘다. 불러오기에 실패해도 예외를 던지지 않고 `Failed`가 된다. 아바타를 세운 뒤 같은 GameObject의 `HumanoidRetargeter`에 두 아바타를 목표로 넣는다(아래 "리타기팅"). 클린업은 `CleanMotion`(인스펙터의 `cleanMotion`, 기본 켜짐)으로, 그 안의 떨림 필터는 `SmoothMotion`(`smoothMotion`, 기본 켜짐)으로 끄고 켜며, 필터 파라미터는 `Smoothing`(`smoothing`)이다. 발 고정은 `LockFeet`(`lockFeet`, 기본 켜짐)로 끄고 켜며 판정 값은 `FootLockSettings`(`footLock`)다. Play 중에 바꿔도 바로 적용된다(발 고정은 섞어 넘어간다). `MotionSource`를 `Build` 전에 넣으면 그 입력을 쓰고 닫지 않는다. 넣지 않으면 기본 입력인 `BvhUdpMotionSource`(UDP 39600, `MotionPort`)를 직접 열고 파괴될 때 닫는다. 그 포트를 열지 못해 기본 입력이 `Stopped`로 남으면 `ReopenMotion()`이 닫고 다시 연다(아바타는 그동안 마지막 자세). 다시 열 수 있는 것은 무대가 직접 연 기본 입력뿐이고(`CanReopenMotion`), 밖에서 넣은 입력은 넣은 쪽이 연다. 다른 입력은 무대 밖에서 `MotionSource`로 넣는다. 데모 실행기(`Tools/run_demo.py`)는 기본 입력을 그대로 쓰고 송신기만 띄운다.
 - `StageBuilder`: 바닥, 원형 단, 배경 벽, 빛 막대(기본 도형), 3점 조명과 림 라이트(스포트, 키 라이트만 그림자), 전역 Volume(톤매핑, 블룸, 색 보정, 화이트 밸런스, 비네트), 출력 카메라와 구도별 `CinemachineCamera`를 만든다. 아바타의 MToon 재질 중 외곽선이 없는 것에만 기준선 외곽선을 건다. 런타임에 불러온 재질만 바꾸고 파일은 건드리지 않는다.
-- `StageCameraDirector`: 구도(`Wide`, `TwoShot`, `LowAngle`) 사이의 컷 전환 API(`Cut`, `CutToNext`, `ShotChanged`). 브레인의 기본 블렌드가 Cut이다.
+- `StageCameraDirector`: 구도(`Wide`, `TwoShot`, `LowAngle`) 사이의 컷 전환 API(`Cut`, `CutToNext`, `ShotChanged`). 브레인의 기본 블렌드가 Cut이다. 운영자 콘솔이 버튼과 키로 `Cut`을 부른다.
 - `StageLateUpdate`(`[DefaultExecutionOrder(11500)]`): 무대 루트에 붙는 `LateUpdate` 단계다. UniVRM이 실제 뼈를 쓴 뒤 아바타마다 보정(`IAvatarCorrection.Correct(StageAvatar)`)을 부르고 t3을 찍은 다음(`LastCorrectionTime`), 같은 메서드에서 `CinemachineBrain.ManualUpdate()`로 카메라를 갱신한다. 브레인은 `ManualUpdate` 방식이라 스스로 돌지 않는다. 스스로 돌면 브레인의 실행 순서(100)가 UniVRM(11000)보다 앞이라, 아바타를 따라가는 카메라가 보정 전의 뼈를 본다. 보정은 `StageBootstrap.AvatarCorrection`으로 넣고 무대를 다시 만들어도 남는다. 기본은 발 고정(`FootLockCorrection`, 아래 "리타기팅")이다. null을 넣으면 보정이 없고, 그래도 단계와 카메라 갱신은 매 프레임 돈다. 보정이 예외를 던지면 로그만 찍고 카메라는 그대로 갱신한다(불변식 5).
-- `VirtualLive.Editor`의 `StageEditorSetup`: URP 렌더러에 MToon 외곽선 패스를 넣고 `Stage.unity`를 만든다. 장면의 `StageOutput`에 패키지의 `SyphonResources`를 넣는다. 여러 번 실행해도 결과가 같다.
+- `VirtualLive.Editor`의 `StageEditorSetup`: URP 렌더러에 MToon 외곽선 패스를 넣고 `Stage.unity`를 만든다. 장면의 `StageOutput`에 패키지의 `SyphonResources`를 넣고 `OperatorConsole`을 붙인다. 여러 번 실행해도 결과가 같다.
 
 무대 코드는 아바타를 `Vrm10Instance`로만 들고 있다. 리타기팅이 이 아바타들의 컨트롤 리그를 움직인다.
 
@@ -97,11 +97,21 @@ flowchart LR
 
 - **보내는 카메라:** `SourceCamera`를 비우면(기본) 무대가 `Ready`가 된 뒤 `StageCameraDirector.OutputCamera`를 쓴다. 무대를 다시 만들어 카메라가 바뀌면 Syphon 서버를 새로 연다. 무대가 준비되지 않았으면 보내지 않는다.
 - **Syphon:** 자식 GameObject의 KlakSyphon `SyphonServer`가 카메라 캡처(`CaptureMethod.Camera`)로 보낸다. 서버 이름은 기본 `VirtualLive Stage`이고 OBS의 Syphon 소스 목록에는 `[앱 이름] VirtualLive Stage`로 보인다(에디터에서는 앱 이름이 `Unity`). 해상도는 Syphon 서버를 열 때 카메라의 픽셀 크기(게임 창이나 플레이어 창)로 고정된다. 그 뒤 창 크기를 바꿔도 서버를 다시 열기 전까지는 그대로다. macOS가 아니면 경고 한 번을 찍고 보내지 않는다. 블릿 셰이더는 장면에 넣은 `SyphonResources`에서 오고, 없으면 셰이더 이름으로 찾는다(에디터만 확실하다).
-- **보내는 그림:** 카메라 그림만 보낸다(깨끗한 프로그램 화면). 지연 표시는 카메라 위에 그리는 화면 UI라서 Unity 창에는 보이고 Syphon 화면에는 없다.
+- **보내는 그림:** 카메라 그림만 보낸다(깨끗한 프로그램 화면). 지연 표시와 운영자 콘솔은 카메라 위에 그리는 화면 UI라서 Unity 창에는 보이고 Syphon 화면에는 없다. 시청자에게 나가는 화면에 운영 정보와 버튼을 섞지 않으려는 것이다.
 - **t4:** `RenderPipelineManager.endCameraRendering`에서 보내는 카메라의 그 프레임 첫 렌더가 끝날 때 `MotionClock`으로 찍는다. 이 Unity 프레임에 리타기터가 새 프레임을 입혔고(`LastAppliedUnityFrame`) 그 프레임이 클린업이 메운 것이 아니면(`LastFrame.IsFilled`) t4 − t1(`LastFrame.ReceiveTime`)이 표본 하나다. 정의와 한계는 [measurement.md](Guides/measurement.md) "지연 표시"에 있다.
 - **지연 표시:** `LatencyWindow`가 최근 2초 표본의 평균과 최대를 낸다(고정 크기 링 버퍼, 할당 없음). `LatencyOverlay`(UI Toolkit `UIDocument`)가 0.25초마다 "평균", "최대"를 ms로 보인다. 최근 2초에 표본이 없으면(입력이 끊김) 값 대신 "—"를 흐린 색으로 보인다. 다른 기능은 없다([ADR-0002](Decisions/0002-visual-quality-budget.md)).
-- **UI 테마:** `Assets/VirtualLive/UI/Resources/VirtualLiveUI/`의 `Theme.tss`가 `Tokens.uss`(색, 간격, 글자 크기 변수와 Noto Sans KR)와 `Components.uss`(부품과 지연 표시)를 불러온다. 색과 간격은 `Tokens.uss`의 `--vl-*` 변수에만 둔다. M2 운영자 콘솔도 같은 테마를 쓴다. 크기는 1080p 기준 px이고 `PanelSettings`가 화면 높이에 맞춰 늘리고 줄인다.
+- **UI 테마:** `Assets/VirtualLive/UI/Resources/VirtualLiveUI/`의 `Theme.tss`가 `Tokens.uss`(색, 간격, 글자 크기 변수와 Noto Sans KR)와 `Components.uss`(부품과 지연 표시)를 불러온다. 색과 간격은 `Tokens.uss`의 `--vl-*` 변수에만 둔다. 운영자 콘솔도 같은 테마를 쓴다(아래 "운영자 콘솔"). 크기는 1080p 기준 px이고 `PanelSettings`가 화면 높이에 맞춰 늘리고 줄인다.
 - **입력이 끊기면:** 메운 프레임은 표본이 아니라서 표본이 쌓이지 않을 뿐 예외는 없다. Syphon은 마지막 자세를 그린 무대를 계속 보낸다(불변식 5).
+
+## 운영자 콘솔
+
+`VirtualLive.Console` 어셈블리의 `OperatorConsole`이 Play 중 Unity 창 왼쪽 위에 콘솔을 띄운다. 무대 GameObject에 붙고 같은 GameObject의 `StageBootstrap`을 읽고 움직인다. UI Toolkit `UIDocument`(자식 GameObject)와 자기 `PanelSettings`(지연 표시 위, 1080p 기준)를 쓰고 테마는 지연 표시와 같다(위 "송출"의 "UI 테마"). 콘솔의 부품 스타일(`.vl-console`, `.vl-section`, `.vl-button`, 소스 상태 색)도 `Components.uss`에 있고 값은 `Tokens.uss` 변수만 쓴다.
+
+- **입력 칸(`SourceSection`):** 소스 ID, 포트(무대가 직접 연 기본 입력일 때), 상태(`Waiting` 기다리는 중, `Receiving` 받는 중, `Stalled` 멈춤, `Stopped` 닫힘)를 색으로 보인다. 기본 입력이 `Stopped`이면 "다시 열기"가 켜지고 `StageBootstrap.ReopenMotion()`을 부른다. 밖에서 넣은 입력은 상태만 보이고 다시 열 수 없다고 적는다. `IMotionSource`와 `StageBootstrap`만 읽어 새 입력 어댑터가 붙어도 고칠 것이 없다(불변식 1).
+- **카메라 칸(`CameraSection`):** 구도마다 버튼 하나와 키 1, 2, 3(위 숫자, 숫자 패드)으로 `StageCameraDirector.Cut`을 부른다. 지금 나가는 구도의 버튼을 강조하고, 콘솔 밖에서 구도가 바뀌어도 따라간다. 무대가 `Ready`가 아니면 버튼이 꺼지고 눌러도 아무 일이 없다. 키는 Input System(`Keyboard.current`)으로 읽는다. 콘솔의 `Update`(기본 실행 순서)에서 자른 구도는 같은 프레임의 `StageLateUpdate`에서 카메라에 반영된다.
+- **칸 더하기:** 칸은 `ConsoleSection`을 상속한 클래스 하나다. `Title`, `Build(body)`(한 번, 할당해도 된다), `Refresh()`와 `HandleKeys(keyboard)`(매 프레임, 할당과 예외 없음: 값이 바뀔 때만 미리 만든 문자열로 라벨을 바꾼다)를 채우고, 행·버튼·설명은 `AddRow`, `AddButtonRow`, `AddButton`, `AddCaption`으로 만든다. 콘솔 어셈블리 안의 칸은 `OperatorConsole.CreateSections()`에 한 줄을 더하고, 다른 어셈블리의 칸은 `OperatorConsole.AddSection`으로 넣는다. 칸은 위에서 아래로 쌓인다. 클린업·발 고정 켜기·끄기와 지연(#93)은 `StageBootstrap`의 `CleanMotion`, `SmoothMotion`, `LockFeet`과 `StageOutput.Latency`를 읽는 칸이고(그때 `VirtualLive.Output` 참조를 더한다), 송신기 결함 켜기·끄기(#94)도 칸 하나다.
+- **예외와 할당:** 콘솔은 매 프레임 칸마다 `HandleKeys`, `Refresh`를 부른다. 칸이 예외를 던지면 로그를 찍고 그 칸만 빼서 콘솔과 무대는 계속 돈다(불변식 5). `OperatorConsoleTests`가 받는 중인 무대에서 한 프레임(`Tick`)이 할당하지 않는지 본다.
+- **송출:** 콘솔은 Syphon 화면에 없다(위 "송출"의 "보내는 그림").
 
 ## 데이터 흐름
 

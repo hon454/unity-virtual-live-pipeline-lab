@@ -210,7 +210,7 @@ namespace VirtualLive.Tests
             Assert.That(bootstrap.Status, Is.EqualTo(StageStatus.Ready));
 
             // 녹화 클립을 30 fps로 루프백 UDP로 흘린다(송신기와 같은 패킷).
-            using var sender = new RecordingSender(PlayModeTestSupport.RetargetRecordingPath, source.Port);
+            using var sender = new PlayModeTestSupport.RecordingSender(PlayModeTestSupport.RetargetRecordingPath, source.Port);
 
             yield return WaitUntil(() => output.Server != null, 2f, "Syphon server not created");
             var camera = bootstrap.Director.OutputCamera;
@@ -285,7 +285,7 @@ namespace VirtualLive.Tests
             output.ServerName = "VirtualLive Evidence";
             yield return bootstrap.Build();
             Assert.That(bootstrap.Status, Is.EqualTo(StageStatus.Ready));
-            using var sender = new RecordingSender(PlayModeTestSupport.RetargetRecordingPath, source.Port);
+            using var sender = new PlayModeTestSupport.RecordingSender(PlayModeTestSupport.RetargetRecordingPath, source.Port);
 
             // 무대 카메라와 지연 표시를 같은 1280x720 RenderTexture에 그린다(무대 먼저, 패널은 지우지 않고 위에).
             var rt = new RenderTexture(1280, 720, 24, RenderTextureFormat.ARGB32);
@@ -303,7 +303,7 @@ namespace VirtualLive.Tests
             {
                 yield return null;
                 camera.Render();
-                if (Application.isBatchMode) panelsRendered &= RenderOffscreenPanels();
+                if (Application.isBatchMode) panelsRendered &= PlayModeTestSupport.RenderOffscreenPanels();
             }
             if (!panelsRendered) Assert.Ignore("UI Toolkit internals changed; cannot draw the panel in batch mode");
 
@@ -344,20 +344,6 @@ namespace VirtualLive.Tests
             plugin.instance?.PublishTexture();
         }
 
-        // batch 모드는 UI Toolkit 패널을 그리지 않는다. 기록 이미지를 위해 내부 함수로 RenderTexture 패널을 그린다.
-        static bool RenderOffscreenPanels()
-        {
-            var type = typeof(PanelSettings).Assembly.GetType("UnityEngine.UIElements.UIElementsRuntimeUtility");
-            const BindingFlags flags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
-            var repaint = type?.GetMethod("RepaintPanels", flags, null, new[] { typeof(bool) }, null);
-            var render = type?.GetMethod("RenderOffscreenPanels", flags, null, Type.EmptyTypes, null);
-            if (repaint == null || render == null) return false;
-            repaint.Invoke(null, new object[] { false });
-            render.Invoke(null, null);
-            return true;
-        }
-
-
         // 가운데 띠 p99 밝기가 구석 평균보다 이만큼 높아야 무대로 본다. 빛 막대와 흰 옷은 0.4 이상이다.
         const float BrightMargin = 0.15f;
 
@@ -375,43 +361,6 @@ namespace VirtualLive.Tests
             var bright = band[(int)(band.Length * 0.99f)];
             Object.Destroy(tex);
             return (center, corner, bright);
-        }
-
-        // 고정값 녹화(뼈대 패킷 하나 + 프레임 패킷들)를 백그라운드 스레드에서 30 fps로 반복해 보낸다.
-        sealed class RecordingSender : IDisposable
-        {
-            readonly Thread _thread;
-            volatile bool _running = true;
-            int _sent;
-
-            public int Sent => Volatile.Read(ref _sent);
-
-            public RecordingSender(string path, int port)
-            {
-                var packets = PlayModeTestSupport.ReadRecordingPackets(path);
-                var skeleton = packets[0];
-                var frames = packets.Skip(1).ToArray();
-                var endpoint = new IPEndPoint(IPAddress.Loopback, port);
-                _thread = new Thread(() =>
-                {
-                    using var udp = new UdpClient(AddressFamily.InterNetwork);
-                    for (var i = 0; _running; i++)
-                    {
-                        if (i % 30 == 0) udp.Send(skeleton, skeleton.Length, endpoint);
-                        var frame = frames[i % frames.Length];
-                        udp.Send(frame, frame.Length, endpoint);
-                        Interlocked.Increment(ref _sent);
-                        Thread.Sleep(33);
-                    }
-                }) { IsBackground = true, Name = "RecordingSender" };
-                _thread.Start();
-            }
-
-            public void Dispose()
-            {
-                _running = false;
-                _thread.Join(1000);
-            }
         }
     }
 }
