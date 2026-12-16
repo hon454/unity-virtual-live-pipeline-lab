@@ -50,3 +50,4 @@
 - docs: restructure pr template and require body file (#49)
 - docs: apply m1 review fixes and rewrite readme for reviewers (#53)
 - docs: write m1 dev log (#54)
+- docs: record m1 end in roadmap and changelog (#55)
