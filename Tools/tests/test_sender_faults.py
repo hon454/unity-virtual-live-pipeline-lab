@@ -1,4 +1,5 @@
 import json
+import math
 import os
 import tempfile
 import unittest
@@ -18,14 +19,15 @@ def short_clip():
     return bvh_reader.load(CLIP)
 
 
-def run_with_faults(clip, frames, seed, dropout=None, occlusions=()):
+def run_with_faults(clip, frames, seed, dropout=None, occlusions=(), jitters=()):
     """결함을 넣고 frames개를 만든다. (받은 프레임, 로그 줄)을 돌려준다."""
     lines = []
     stream = sender_mod.ClipStream(clip, "test")
     skeletons = {stream.skeleton.skeleton_id: [j.name for j in stream.skeleton.joints]}
     tick = iter(range(10 ** 9))
     log = sender_faults.FaultLog(lines.append, lambda: next(tick))
-    stages = sender_faults.build_stages(dropout, list(occlusions), seed, INTERVAL, skeletons, log=log)
+    stages = sender_faults.build_stages(dropout, list(occlusions), seed, INTERVAL, skeletons, log=log,
+                                        jitters=list(jitters))
     log.config(seed, stages)
     s, packets, clock = collect([clip], stages=stages)
     s.run(max_frames=frames)
@@ -141,6 +143,114 @@ class OcclusionTests(unittest.TestCase):
             sender_faults.Occlusion(("Tail",), 0.1, 1.0, INTERVAL, skeletons)
 
 
+def angle_between(a, b):
+    """두 쿼터니언 사이의 회전각(도)."""
+    dot = abs(sum(x * y for x, y in zip(a, b)))
+    return math.degrees(2 * math.acos(min(1.0, dot)))
+
+
+ALL_JITTER = sender_faults.parse_jitter("all:2")
+
+
+class JitterTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.clip = short_clip()
+        cls.names = [j.name for j in cls.clip.joints]
+        cls.clean, _ = run_with_faults(cls.clip, 300, seed=0)
+
+    def test_same_seed_same_noise(self):
+        a, log_a = run_with_faults(self.clip, 300, seed=7, jitters=[ALL_JITTER])
+        b, log_b = run_with_faults(self.clip, 300, seed=7, jitters=[ALL_JITTER])
+        self.assertEqual([f.rotations for f in a], [f.rotations for f in b])
+        self.assertEqual(log_a, log_b)
+        c, _ = run_with_faults(self.clip, 300, seed=8, jitters=[ALL_JITTER])
+        self.assertNotEqual([f.rotations for f in a], [f.rotations for f in c])
+
+    def test_zero_degrees_keeps_original(self):
+        zero = sender_faults.parse_jitter("all:0")
+        frames, log = run_with_faults(self.clip, 300, seed=7, jitters=[zero])
+        self.assertEqual([f.rotations for f in frames], [f.rotations for f in self.clean])
+        self.assertEqual(log[0]["faults"], [])  # 세기 0은 단계를 만들지 않는다
+        # 단계를 직접 만들어도 세기 0이면 회전이 그대로다
+        stream = sender_mod.ClipStream(self.clip, "test")
+        skeletons = {stream.skeleton.skeleton_id: self.names}
+        stage = sender_faults.Jitter(("all",), 0.0, INTERVAL, skeletons, seed=7)
+        s, packets, _ = collect([self.clip], stages=[stage])
+        s.run(max_frames=300)
+        self.assertEqual([f.rotations for f in frames_of(packets)],
+                         [f.rotations for f in self.clean])
+
+    def test_rms_angle_matches_degrees_and_confidence_untouched(self):
+        frames, _ = run_with_faults(self.clip, 300, seed=3, jitters=[sender_faults.parse_jitter("all:4")])
+        angles = [angle_between(q, r) for f, g in zip(frames, self.clean)
+                  for q, r in zip(f.rotations, g.rotations)]
+        rms = math.sqrt(sum(a * a for a in angles) / len(angles))
+        self.assertAlmostEqual(rms, 4.0, delta=0.2)
+        self.assertTrue(all(c == 1.0 for f in frames for c in f.confidences))
+        for f, g in zip(frames, self.clean):  # 단위 회전을 곱하므로 길이가 그대로다(패킷은 float32)
+            for q, r in zip(f.rotations, g.rotations):
+                self.assertAlmostEqual(sum(x * x for x in q), sum(x * x for x in r), places=6)
+
+    def test_group_only_touches_its_joints(self):
+        jitter = sender_faults.parse_jitter("left-arm:5")
+        frames, _ = run_with_faults(self.clip, 60, seed=1, jitters=[jitter])
+        arm = set(sender_faults.JOINT_GROUPS["left-arm"])
+        for f, g in zip(frames, self.clean):
+            for name, q, r in zip(self.names, f.rotations, g.rotations):
+                if name in arm:
+                    self.assertNotEqual(q, r)
+                else:
+                    self.assertEqual(q, r)
+
+    def test_noise_is_right_multiplied_in_joint_frame(self):
+        stream = sender_mod.ClipStream(self.clip, "test")
+        skeletons = {stream.skeleton.skeleton_id: self.names}
+        stage = sender_faults.Jitter(("Hips",), 3.0, INTERVAL, skeletons, seed=5)
+        noise_rng = sender_faults._rng(5, "jitter-noise", 0)
+        sigma = math.radians(3.0) / math.sqrt(3.0)
+        clean = self.clean[0]
+        out = stage(joint_stream.Frame(clean.source_id, clean.skeleton_id, 0, 0, clean.root_position,
+                                       list(clean.rotations), list(clean.confidences)))[0]
+        noise = sender_faults._rotation_vector_quat(*(noise_rng.gauss(0.0, sigma) for _ in range(3)))
+        i = self.names.index("Hips")
+        expected = sender_faults._quat_mul(clean.rotations[i], noise)
+        for x, y in zip(out.rotations[i], expected):
+            self.assertAlmostEqual(x, y, places=12)
+
+    def test_jitter_log_and_other_faults_unchanged(self):
+        base, base_log = run_with_faults(self.clip, 600, seed=7, dropout=DROPOUT, occlusions=[LEFT_ARM])
+        both, log = run_with_faults(self.clip, 600, seed=7, dropout=DROPOUT, occlusions=[LEFT_ARM],
+                                    jitters=[ALL_JITTER, sender_faults.parse_jitter("head:6:0.2:0.5")])
+        sig = lambda fs: [(f.sequence, tuple(occluded(f, self.names))) for f in fs]
+        self.assertEqual(sig(both), sig(base))  # 떨림을 더해도 끊김·가림 위치는 같다
+        self.assertEqual(log[0]["faults"][0], {"kind": "jitter", "group": "all", "joints": ["all"],
+                                               "degrees": 2.0,
+                                               "distribution": "gaussian-rotation-vector-rms"})
+        self.assertEqual(log[0]["faults"][1]["frames"], 15)
+        jitter = [r for r in log[1:] if r["kind"] == "jitter"]
+        always = [r for r in jitter if r["joints"] == ["all"]]
+        self.assertEqual(len(always), 1)  # 내내 떨리면 열린 구간 하나
+        self.assertTrue(always[0]["open"])
+        self.assertEqual(always[0]["degrees"], 2.0)
+        self.assertEqual(always[0]["frames"], 600)  # 끊긴 프레임도 떨림 단계는 지난다
+        head = [r for r in jitter if r["joints"] == ["Neck", "Head"]]
+        self.assertGreater(len(head), 1)
+        self.assertTrue(all(r["degrees"] == 6.0 for r in head))
+        # 머리만 구간으로 떨게 하면, 로그 구간 안의 프레임에서만 목 회전이 원래 값과 다르다
+        head_only, head_log = run_with_faults(self.clip, 600, seed=7, dropout=DROPOUT,
+                                              occlusions=[LEFT_ARM],
+                                              jitters=[sender_faults.parse_jitter("head:6:0.2:0.5")])
+        inside = {s for r in head_log[1:] if r["kind"] == "jitter"
+                  for s in range(r["first_sequence"], r["last_sequence"] + 1)}
+        self.assertTrue(inside)
+        neck = self.names.index("Neck")
+        base_by_seq = {f.sequence: f for f in base}
+        for f in head_only:
+            changed = f.rotations[neck] != base_by_seq[f.sequence].rotations[neck]
+            self.assertEqual(changed, f.sequence in inside, f.sequence)
+
+
 class LogTests(unittest.TestCase):
     def test_config_line_and_open_segment(self):
         lines = []
@@ -165,6 +275,11 @@ class ParseTests(unittest.TestCase):
         for text in ("left-arm:0.1", ":0.1:1", "left-arm:1:1"):
             with self.assertRaises(ValueError, msg=text):
                 sender_faults.parse_occlusion(text)
+        for text in ("all", "all:2:0.1", ":2", "all:-1", "all:181", "all:nan", "all:2:1:1", "all:2:0.1:0"):
+            with self.assertRaises(ValueError, msg=text):
+                sender_faults.parse_jitter(text)
+        self.assertEqual(sender_faults.parse_jitter("Neck+Head:3:0.1:1"),
+                         ("Neck+Head", ("Neck", "Head"), 3.0, 0.1, 1.0))
 
 
 class CliTests(unittest.TestCase):
@@ -183,13 +298,14 @@ class CliTests(unittest.TestCase):
 
             with mock.patch.object(sender_mod.Sender, "__init__", spy):
                 sender_mod.main(["--clip", str(CLIP), "--seed", "7", "--fault-dropout", "0.05:0.5",
-                                 "--fault-occlusion", "left-arm:0.1:1.0", "--fault-log", path])
+                                 "--fault-occlusion", "left-arm:0.1:1.0", "--fault-jitter", "all:2",
+                                 "--fault-log", path])
             with open(path, encoding="utf-8") as f:
                 config = json.loads(f.readline())
         stages = created[0]
-        self.assertEqual([type(s).__name__ for s in stages], ["Occlusion", "Dropout"])
+        self.assertEqual([type(s).__name__ for s in stages], ["Jitter", "Occlusion", "Dropout"])
         self.assertEqual(config["seed"], 7)
-        self.assertEqual([f["kind"] for f in config["faults"]], ["occlusion", "dropout"])
+        self.assertEqual([f["kind"] for f in config["faults"]], ["jitter", "occlusion", "dropout"])
         run.assert_called_once()
 
     def test_no_fault_options_keep_pass_through(self):
@@ -213,6 +329,10 @@ class CliTests(unittest.TestCase):
                 sender_mod.main(["--fault-dropout", "2:1"])
             with self.assertRaises(SystemExit):
                 sender_mod.main(["--clip", str(CLIP), "--fault-occlusion", "Tail:0.1:1"])
+            with self.assertRaises(SystemExit):
+                sender_mod.main(["--clip", str(CLIP), "--fault-jitter", "Tail:2"])
+            with self.assertRaises(SystemExit):
+                sender_mod.main(["--fault-jitter", "all:-2"])
 
 
 if __name__ == "__main__":

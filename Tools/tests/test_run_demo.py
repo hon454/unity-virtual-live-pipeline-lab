@@ -283,7 +283,8 @@ class LifecycleTests(unittest.TestCase):
     def test_start_sender_passes_fault_options(self):
         demo = make_demo(FakeCli())
         demo.fault_args = run_demo.fault_args(run_demo.argparse.Namespace(
-            seed=7, fault_dropout="0.05:0.5", fault_occlusion=["left-arm:0.1:1.0", "head:0.1:1"]))
+            seed=7, fault_dropout="0.05:0.5", fault_occlusion=["left-arm:0.1:1.0", "head:0.1:1"],
+            fault_jitter=["all:2", "left-arm:5:0.2:1"]))
         popen = mock.Mock(return_value=FakeProcess())
         demo.popen = popen
         with tempfile.TemporaryDirectory() as tmp:
@@ -293,6 +294,7 @@ class LifecycleTests(unittest.TestCase):
         tail = cmd[cmd.index("--port") + 2:]
         self.assertEqual(tail, ["--seed", "7", "--fault-dropout", "0.05:0.5",
                                 "--fault-occlusion", "left-arm:0.1:1.0", "--fault-occlusion", "head:0.1:1",
+                                "--fault-jitter", "all:2", "--fault-jitter", "left-arm:5:0.2:1",
                                 "--fault-log", str(run_demo.FAULT_LOG)])
 
     def test_no_fault_options_by_default(self):
