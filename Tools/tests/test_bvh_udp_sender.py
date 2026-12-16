@@ -650,7 +650,7 @@ class CliTests(unittest.TestCase):
             sender_mod.main(["--host", "10.0.0.2", "--port", "40000", "--clip", str(clip),
                              "--clip", str(clip), "--speed", "0.5", "--duration", "2"])
         transport.assert_called_once_with("10.0.0.2", 40000)
-        run.assert_called_once_with(duration=2.0)
+        run.assert_called_once_with(duration=2.0, max_frames=None)
 
     def test_rejects_non_positive_speed(self):
         with self.assertRaises(SystemExit):

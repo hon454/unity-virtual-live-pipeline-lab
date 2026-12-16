@@ -23,6 +23,11 @@ BVH 원본 뼈대를 파일의 좌표계와 단위 그대로 보낸다. 오일�
 
     python3 Tools/bvh_udp_sender.py --seed 7 --fault-dropout 0.05:0.5 \\
         --fault-occlusion left-arm:0.1:1.0 --fault-jitter all:2 --fault-log Logs/faults.jsonl
+
+--start N은 시퀀스 0..N-1을 보내지 않고 바로 만들어 버린 뒤(결함 단계도 그대로 돈다) N부터 실시간으로
+보낸다. 그래서 같은 시드와 결함 옵션이면 시퀀스마다 프레임과 결함 위치가 처음부터 보낸 것과 같다
+(make_fault_recordings.py의 녹화 구간과 같은 구간을 실시간으로 보낼 때 쓴다). 건너뛴 구간의 결함도
+결함 로그에 남는다. --frames N은 프레임 N개를 보내고 끝낸다(끊김으로 빠진 시퀀스도 하나로 센다).
 """
 
 import argparse
@@ -452,6 +457,21 @@ class Sender:
         self.playlist.advance()
         return interval
 
+    def skip(self, count):
+        """프레임 count개를 보내지 않고 만든다(결함 단계도 돈다). 다음 step은 시퀀스 count부터 보내고
+        뼈대 패킷부터 다시 보낸다."""
+        transport = self.transport
+        self.transport = lambda data: None
+        try:
+            for i in range(count):
+                self.step(i * self.playlist.current.frame_time)
+        finally:
+            self.transport = transport
+        self.frames_sent = 0
+        self.skeletons_sent = 0
+        self._last_skeleton_id = None
+        self._last_skeleton_time = None
+
     def run(self, duration=None, max_frames=None):
         """duration초 동안, 또는 max_frames개를 보낼 때까지 보낸다. 둘 다 없으면 계속."""
         start = self.clock()
@@ -517,6 +537,9 @@ def main(argv=None):
     parser.add_argument("--speed", type=float, default=1.0, help="재생 속도 배율 (기본 1.0)")
     parser.add_argument("--source-id", default=DEFAULT_SOURCE_ID, help="소스 ID")
     parser.add_argument("--duration", type=float, help="이 초만큼 보내고 끝낸다 (기본: 계속)")
+    parser.add_argument("--start", type=int, default=0, metavar="N",
+                        help="시퀀스 0..N-1을 보내지 않고 건너뛴 뒤 N부터 보낸다(결함 위치는 처음부터 보낸 것과 같다)")
+    parser.add_argument("--frames", type=int, metavar="N", help="프레임 N개를 보내고 끝낸다 (기본: 계속)")
     parser.add_argument("--seed", type=int, default=0, help="결함 난수의 시드 (기본 0)")
     parser.add_argument("--fault-dropout", metavar="RATE:SECONDS",
                         help="끊김: 프레임의 RATE 비율이 SECONDS초 구간으로 빠진다 (예: 0.05:0.5)")
@@ -532,6 +555,10 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.speed <= 0:
         parser.error("--speed must be positive")
+    if args.start < 0:
+        parser.error("--start must be >= 0")
+    if args.frames is not None and args.frames <= 0:
+        parser.error("--frames must be positive")
     try:
         dropout = sender_faults.parse_dropout(args.fault_dropout) if args.fault_dropout else None
         occlusions = [sender_faults.parse_occlusion(t) for t in args.fault_occlusion]
@@ -576,9 +603,12 @@ def main(argv=None):
         fault_log.config(args.seed, stages)
     transport = UdpTransport(args.host, args.port)
     sender = Sender(playlist, transport, speed=args.speed, stages=stages)
+    if args.start:
+        sender.skip(args.start)
+        print(f"skipped sequences 0..{args.start - 1}")
     print(f"sending to {args.host}:{args.port} at {args.speed}x (Ctrl+C to stop)")
     try:
-        sender.run(duration=args.duration)
+        sender.run(duration=args.duration, max_frames=args.frames)
     except KeyboardInterrupt:
         pass
     finally:
