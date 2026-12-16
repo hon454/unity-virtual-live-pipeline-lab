@@ -10,8 +10,8 @@
 - 끝나는 때: Ctrl+C, --duration이 지남, 에디터에서 Play를 끔, 에디터나 송신기가 꺼짐.
   끝나면 송신기를 멈추고, 아직 Play 중이면 Play를 끈다. --batchmode로 이 명령이 연 에디터는 닫는다.
   에디터가 열리는 중에 Ctrl+C를 눌러도 그 batchmode 에디터를 멈춘다. 창이 있는 에디터는 열어 둔다.
-- 결함 옵션(--seed, --fault-dropout, --fault-occlusion)은 송신기에 그대로 넘긴다. 결함을 넣으면
-  송신기가 결함 구간 로그를 Logs/demo-faults.jsonl에 쓴다(형식은 Tools/sender_faults.py).
+- 결함 옵션(--seed, --fault-dropout, --fault-occlusion, --fault-jitter)은 송신기에 그대로 넘긴다.
+  결함을 넣으면 송신기가 결함 구간 로그를 Logs/demo-faults.jsonl에 쓴다(형식은 Tools/sender_faults.py).
 - 아바타 파일이나 BVH 클립이 없으면 준비 명령을 알려 주고 아무것도 띄우지 않는다.
   Photon SDK는 데모에 필요 없다(Fusion 테스트만 SDK가 있을 때 컴파일된다).
 
