@@ -2,9 +2,15 @@
 
 녹화된 댄스 모션캡처를 실시간 스트림처럼 받아, 체형이 다른 VRM 아바타 두 명에게 같은 프레임으로 입히고, Syphon으로 OBS에 송출하는 Unity 6.7 제작 툴이다. 모션캡처 장비 없이 녹화 데이터와 맥북 한 대로 만들었다.
 
-[![M1 시연 영상: 두 아바타가 같은 안무를 추고 OBS로 송출된다](Docs/Evidence/2026-12-16-m1-demo/thumb.png)](https://youtu.be/Tr0TjjZMtlA)
+OBS 화면. 무대 카메라가 Syphon으로 들어와 송출된다.
 
-*M1 시연 30초(유튜브). 왼쪽 VRM1_Constraint_Twist_Sample, 오른쪽 Seed-san(0.85배). 지금 무대는 VRoid AvatarSample_C와 A다.*
+https://github.com/user-attachments/assets/19fe1d1d-6586-45d4-82a0-fdcb2ed2dc7d
+
+Unity 에디터 화면. 왼쪽 위가 운영자 콘솔이고 오른쪽 위가 지연 표시다. 둘 다 Unity 화면에만 있고 송출에는 나가지 않는다.
+
+https://github.com/user-attachments/assets/4f4cff6d-46f0-48f7-b049-d33435d0b208
+
+*M2 시연(각 20초). 송신기가 끊김, 왼팔 가림, 떨림을 넣는 동안 클린업(메우기, 떨림 필터)과 발 고정이 켜져 있다. 왼쪽은 VRoid AvatarSample_C, 오른쪽은 AvatarSample_A다. 클린업을 끄고 켠 전후 영상과 M1 시연은 [Evidence 연대표](Docs/Evidence/README.md)에 있다.*
 
 ## 되는 것
 
