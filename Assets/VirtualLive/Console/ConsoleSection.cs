@@ -48,6 +48,15 @@ namespace VirtualLive.Console
         /// <summary>Reacts to this frame's key presses. Every frame; no allocation. Keyboard may be null.</summary>
         public virtual void HandleKeys(Keyboard keyboard) { }
 
+        /// <summary>
+        /// Releases what the section opened (a socket, say). The console calls it once when it is destroyed
+        /// or drops the section after an exception; it must not throw.
+        /// </summary>
+        internal void Close() => OnClose();
+
+        /// <summary>Override to release resources; see <see cref="Close"/>.</summary>
+        protected virtual void OnClose() { }
+
         /// <summary>A key and value row; returns the value label.</summary>
         protected static Label AddRow(VisualElement parent, string key, string value = "")
         {

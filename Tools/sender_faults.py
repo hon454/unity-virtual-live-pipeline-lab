@@ -18,6 +18,11 @@
 
 결함 로그(FaultLog)는 구간마다 JSON 한 줄을 쓴다. 나중의 비교 표(measurement.md "결함 비교")가
 이 줄을 읽는다. 형식은 FaultLog 참고.
+
+켜고 끄기(#94): 단계마다 enabled가 있다(기본 켜짐). 꺼진 단계도 프레임마다 난수를 켜졌을 때와 똑같이
+뽑고 결과만 프레임에 싣지 않는다. 그래서 결함 위치는 켜고 끈 이력과 상관없이 프레임 순번으로 정해지고,
+같은 시드와 같은 시점(시퀀스)에 켜고 끄면 결과가 같다. 끈 동안의 프레임은 그 결함이 없는 출력과 같고,
+켠 동안의 프레임은 처음부터 켜 둔 출력과 같다. 실행 중에 켜고 끄는 제어 입력은 sender_control.py다.
 """
 
 import json
@@ -85,13 +90,14 @@ class Dropout:
                                   _segment_frames(seconds, frame_interval))
         self.log = log
         self.key = f"{self.kind}:{index}"
+        self.enabled = True
 
     def describe(self):
         return {"kind": self.kind, "rate": self.rate, "seconds": self.seconds,
                 "frames": self.segments.frames}
 
     def __call__(self, frame):
-        if self.segments.next():
+        if self.segments.next() and self.enabled:
             if self.log:
                 self.log.mark(self.key, self.kind, frame.sequence, [])
             return []
@@ -117,6 +123,7 @@ class Occlusion:
                                   _segment_frames(seconds, frame_interval))
         self.log = log
         self.key = f"{self.kind}:{index}"
+        self.enabled = True
         self._indices = {}
         for skeleton_id, names in skeletons.items():
             found = [i for i, n in enumerate(names) if n in self.joints]
@@ -130,7 +137,7 @@ class Occlusion:
                 "rate": self.rate, "seconds": self.seconds, "frames": self.segments.frames}
 
     def __call__(self, frame):
-        if not self.segments.next():
+        if not self.segments.next() or not self.enabled:
             if self.log:
                 self.log.clear(self.key)
             return [frame]
@@ -192,6 +199,7 @@ class Jitter:
         self.sigma = math.radians(degrees) / math.sqrt(3.0)  # 성분마다의 표준 편차
         self.log = log
         self.key = f"{self.kind}:{index}"
+        self.enabled = True
         self._indices = {}
         for skeleton_id, names in skeletons.items():
             if self.joints == (ALL_JOINTS,):
@@ -219,10 +227,15 @@ class Jitter:
             return [frame]
         rotations = list(frame.rotations)
         for i in self._indices.get(frame.skeleton_id, []):
+            # 꺼져 있어도 잡음은 똑같이 뽑는다. 그래야 다시 켰을 때 처음부터 켜 둔 것과 같은 잡음이다
             noise = _rotation_vector_quat(self.noise.gauss(0.0, self.sigma),
                                           self.noise.gauss(0.0, self.sigma),
                                           self.noise.gauss(0.0, self.sigma))
             rotations[i] = _quat_mul(rotations[i], noise)
+        if not self.enabled:
+            if self.log:
+                self.log.clear(self.key)
+            return [frame]
         frame.rotations = rotations
         if self.log:
             self.log.mark(self.key, self.kind, frame.sequence, list(self.joints),
@@ -254,6 +267,12 @@ class FaultLog:
     sequence는 프레임 패킷의 시퀀스(양 끝 포함)다. 끊김 구간의 시퀀스는 받는 쪽에 오지 않는다.
     *_micros는 그 구간의 첫·마지막 프레임을 처리한 때의 송신 기기 벽시계로, 패킷의 t0와 같은 시계다.
     close()에서 아직 끝나지 않은 구간은 "open": true를 붙여 쓴다.
+
+    제어 입력(sender_control.py)이 켜져 있으면 설정 줄에 "control": {"port": 39601,
+    "enabled": {"dropout": true, ...}}(시작할 때 켜진 종류)이 붙고, 실행 중에 켜고 끌 때마다 한 줄을 쓴다:
+        {"type": "control", "kind": "dropout", "enabled": false, "sequence": 840, "micros": ...}
+    sequence는 그 상태로 만든 첫 프레임의 시퀀스다. 같은 시드에서 이 줄들의 (sequence, kind, enabled)를
+    같게 주면 같은 출력이 나온다.
     """
 
     def __init__(self, write, clock):
@@ -262,9 +281,16 @@ class FaultLog:
         self._open = {}  # key -> 구간 기록
         self.segments = 0
 
-    def config(self, seed, stages):
-        self._emit({"type": "config", "format": LOG_FORMAT, "seed": seed,
-                    "faults": [s.describe() for s in stages]})
+    def config(self, seed, stages, control=None):
+        record = {"type": "config", "format": LOG_FORMAT, "seed": seed,
+                  "faults": [s.describe() for s in stages]}
+        if control is not None:
+            record["control"] = control
+        self._emit(record)
+
+    def control(self, kind, enabled, sequence):
+        self._emit({"type": "control", "kind": kind, "enabled": enabled, "sequence": sequence,
+                    "micros": self.clock()})
 
     def mark(self, key, kind, sequence, joints, **extra):
         """extra는 구간을 열 때 joints 다음에 붙는 필드다(떨림의 degrees)."""

@@ -67,6 +67,7 @@ namespace VirtualLive.Console
             yield return new SourceSection();
             yield return new CameraSection();
             yield return new CleanupSection();
+            yield return new FaultSection();
         }
 
         void Awake()
@@ -119,6 +120,7 @@ namespace VirtualLive.Console
                     Debug.LogException(e);
                     section.Root.RemoveFromHierarchy();
                     _sections.RemoveAt(i--);
+                    CloseSection(section);
                 }
             }
         }
@@ -153,8 +155,15 @@ namespace VirtualLive.Console
             root.Add(_box);
         }
 
+        static void CloseSection(ConsoleSection section)
+        {
+            try { section.Close(); }
+            catch (System.Exception e) { Debug.LogException(e); }
+        }
+
         void OnDestroy()
         {
+            foreach (var section in _sections) CloseSection(section);
             if (_document != null) Destroy(_document.gameObject);
             if (_panelSettings != null) Destroy(_panelSettings);
         }

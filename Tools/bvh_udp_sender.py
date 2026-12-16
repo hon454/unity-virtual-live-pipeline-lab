@@ -28,6 +28,11 @@ BVH 원본 뼈대를 파일의 좌표계와 단위 그대로 보낸다. 오일�
 보낸다. 그래서 같은 시드와 결함 옵션이면 시퀀스마다 프레임과 결함 위치가 처음부터 보낸 것과 같다
 (make_fault_recordings.py의 녹화 구간과 같은 구간을 실시간으로 보낼 때 쓴다). 건너뛴 구간의 결함도
 결함 로그에 남는다. --frames N은 프레임 N개를 보내고 끝낸다(끊김으로 빠진 시퀀스도 하나로 센다).
+
+--control-port P를 주면 실행 중에 127.0.0.1:P(UDP)로 결함 종류별 켜기·끄기를 받는다(sender_control.py,
+운영자 콘솔이 쓴다). 그때는 명령줄에서 주지 않은 종류도 기본 세기로 만들어 꺼 둔 채 시작한다.
+
+    python3 Tools/bvh_udp_sender.py --seed 24 --control-port 39601 --fault-log Logs/faults.jsonl
 """
 
 import argparse
@@ -39,6 +44,7 @@ from pathlib import Path
 
 import bvh_reader
 import joint_stream
+import sender_control
 import sender_faults
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -391,6 +397,7 @@ class Sender:
         t0_clock=wall_clock_micros,
         skeleton_interval=SKELETON_INTERVAL,
         spin=SPIN,
+        control=None,
     ):
         if speed <= 0:
             raise ValueError("speed must be positive")
@@ -404,6 +411,9 @@ class Sender:
         self.skeleton_interval = skeleton_interval
         self.spin = spin
         self.margin = spin
+        # poll(다음 시퀀스)를 가진 제어 입력(sender_control.ControlServer). run이 프레임을 만들기 직전에만
+        # 부르므로 켜고 끄기는 프레임 경계에서 일어나고, skip은 제어 입력을 읽지 않는다.
+        self.control = control
         self.sequence = 0
         self.frames_sent = 0
         self.skeletons_sent = 0
@@ -495,6 +505,8 @@ class Sender:
                 continue
             if now - due > MAX_LAG:
                 due = now
+            if self.control is not None:
+                self.control.poll(self.sequence)
             due += self.step(due)
             produced += 1
             if max_frames is not None and produced >= max_frames:
@@ -552,6 +564,9 @@ def main(argv=None):
                              "곱한다. GROUP은 all, 가림과 같은 묶음, 또는 관절 이름을 +로 이은 것. "
                              "RATE:SECONDS를 주면 그 구간 동안만 떨린다. 여러 번 줄 수 있다 (예: all:2)")
     parser.add_argument("--fault-log", metavar="PATH", help="결함 구간 로그(JSON Lines)를 이 파일에도 쓴다")
+    parser.add_argument("--control-port", type=int, metavar="PORT",
+                        help="실행 중에 결함 종류별 켜기·끄기를 127.0.0.1:PORT(UDP)로 받는다 "
+                             f"(운영자 콘솔의 기본은 {sender_control.DEFAULT_PORT}). 주지 않은 종류는 기본 세기로 꺼 둔 채 시작한다")
     args = parser.parse_args(argv)
     if args.speed <= 0:
         parser.error("--speed must be positive")
@@ -559,12 +574,17 @@ def main(argv=None):
         parser.error("--start must be >= 0")
     if args.frames is not None and args.frames <= 0:
         parser.error("--frames must be positive")
+    if args.control_port is not None and not 0 < args.control_port < 65536:
+        parser.error("--control-port must be in 1..65535")
     try:
         dropout = sender_faults.parse_dropout(args.fault_dropout) if args.fault_dropout else None
         occlusions = [sender_faults.parse_occlusion(t) for t in args.fault_occlusion]
         jitters = [sender_faults.parse_jitter(t) for t in args.fault_jitter]
     except ValueError as e:
         parser.error(str(e))
+    initially_on = None
+    if args.control_port is not None:
+        dropout, occlusions, jitters, initially_on = sender_control.with_defaults(dropout, occlusions, jitters)
 
     paths = [Path(p) for p in args.clips] if args.clips else DEFAULT_CLIPS
     playlist = build_playlist(paths, args.source_id)
@@ -578,6 +598,7 @@ def main(argv=None):
     log_file = None
     fault_log = None
     stages = None
+    switch = None
     if dropout or occlusions or jitters:
         if args.fault_log:
             Path(args.fault_log).parent.mkdir(parents=True, exist_ok=True)
@@ -600,9 +621,28 @@ def main(argv=None):
             if log_file:
                 log_file.close()
             parser.error(str(e))
-        fault_log.config(args.seed, stages)
+        control_info = None
+        if initially_on is not None:
+            switch = sender_control.FaultSwitch(stages, log=fault_log)
+            for kind in sender_control.KINDS:
+                if switch.available(kind) and kind not in initially_on:
+                    for stage in switch.stages[kind]:
+                        stage.enabled = False  # 시작 상태라 로그에 control 줄을 쓰지 않는다
+            control_info = {"port": args.control_port, "enabled": switch.state()}
+        fault_log.config(args.seed, stages, control=control_info)
+    control = None
+    if switch is not None:
+        try:
+            control = sender_control.ControlServer(switch, args.control_port)
+        except OSError as e:
+            fault_log.close()
+            if log_file:
+                log_file.close()
+            parser.error(f"--control-port {args.control_port}: {e}")
+        on = ", ".join(k for k, v in switch.state().items() if v) or "none"
+        print(f"fault control on 127.0.0.1:{args.control_port} (on: {on})")
     transport = UdpTransport(args.host, args.port)
-    sender = Sender(playlist, transport, speed=args.speed, stages=stages)
+    sender = Sender(playlist, transport, speed=args.speed, stages=stages, control=control)
     if args.start:
         sender.skip(args.start)
         print(f"skipped sequences 0..{args.start - 1}")
@@ -613,6 +653,8 @@ def main(argv=None):
         pass
     finally:
         transport.close()
+        if control:
+            control.close()
         if fault_log:
             fault_log.close()
         if log_file:

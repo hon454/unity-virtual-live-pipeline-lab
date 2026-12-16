@@ -12,6 +12,9 @@
   에디터가 열리는 중에 Ctrl+C를 눌러도 그 batchmode 에디터를 멈춘다. 창이 있는 에디터는 열어 둔다.
 - 결함 옵션(--seed, --fault-dropout, --fault-occlusion, --fault-jitter)은 송신기에 그대로 넘긴다.
   결함을 넣으면 송신기가 결함 구간 로그를 Logs/demo-faults.jsonl에 쓴다(형식은 Tools/sender_faults.py).
+- 송신기는 결함 제어 포트(--control-port, 기본 39601)를 열고 띄운다. 운영자 콘솔의 "결함" 칸이 이 포트로
+  끊김·가림·떨림을 Play 중에 켜고 끈다(Tools/sender_control.py). 명령줄에서 주지 않은 결함은 꺼진 채
+  시작하고, 켜고 끈 기록도 Logs/demo-faults.jsonl에 남는다. 0을 주면 제어 포트를 열지 않는다.
 - 아바타 파일이나 BVH 클립이 없으면 준비 명령을 알려 주고 아무것도 띄우지 않는다.
   Photon SDK는 데모에 필요 없다(Fusion 테스트만 SDK가 있을 때 컴파일된다).
 
@@ -34,6 +37,7 @@ SCENE = "Scenes/Stage"  # Assets/ 기준, unity command scene open의 --path 형
 DEFAULT_CLIP = ROOT / "MotionData" / "BandaiNamco" / "dataset-1_dance-short_normal_001.bvh"
 SENDER = ROOT / "Tools" / "bvh_udp_sender.py"
 FAULT_LOG = ROOT / "Logs" / "demo-faults.jsonl"
+DEFAULT_CONTROL_PORT = 39601  # sender_control.DEFAULT_PORT, FaultSection.DefaultControlPort와 같다
 
 # StageLayout.Avatars의 파일 이름. 바뀌면 여기도 고친다(테스트가 두 곳을 맞춰 본다).
 AVATAR_DIR = Path("Assets") / "Avatars" / "Downloaded"
@@ -230,7 +234,7 @@ class UnityCli:
 
 class Demo:
     def __init__(self, cli, root, clip, port, batchmode, out=print, clock=time.monotonic,
-                 sleep=time.sleep, popen=subprocess.Popen, fault_args=()):
+                 sleep=time.sleep, popen=subprocess.Popen, fault_args=(), control_port=0):
         self.cli = cli
         self.root = Path(root)
         self.clip = Path(clip)
@@ -241,6 +245,7 @@ class Demo:
         self.sleep = sleep
         self.popen = popen
         self.fault_args = list(fault_args)  # 송신기에 그대로 넘기는 결함 옵션
+        self.control_port = control_port  # 0이면 송신기의 결함 제어 포트를 열지 않는다
         self.sender = None
         self.sender_log = None
         self.opened_editor = False
@@ -265,12 +270,16 @@ class Demo:
         log_path.parent.mkdir(parents=True, exist_ok=True)
         self.sender_log = open(log_path, "w", encoding="utf-8")
         cmd = [sys.executable, "-u", str(SENDER), "--clip", str(self.clip), "--port", str(self.port)]
-        if self.fault_args:
+        if self.control_port:
+            cmd += ["--control-port", str(self.control_port)]
+        if self.fault_args or self.control_port:
             cmd += self.fault_args + ["--fault-log", str(FAULT_LOG)]
         # 새 프로세스 그룹: 터미널의 Ctrl+C는 이 명령이 받고, 송신기는 정리할 때 따로 멈춘다.
         self.sender = self.popen(cmd, cwd=str(self.root), stdout=self.sender_log,
                                  stderr=subprocess.STDOUT, start_new_session=True)
         self.out(f"송신기 시작: pid {self.sender.pid}, {self.clip.name} → 127.0.0.1:{self.port} (로그 {log_path})")
+        if self.control_port:
+            self.out(f"결함 제어: 127.0.0.1:{self.control_port} (운영자 콘솔의 결함 칸)")
 
     def enter_play(self):
         status = self.cli.editor_status()
@@ -413,6 +422,8 @@ def main(argv=None):
                         help="송신기 가림 결함, 여러 번 줄 수 있다 (예: left-arm:0.1:1.0)")
     parser.add_argument("--fault-jitter", action="append", default=[], metavar="GROUP:DEGREES[:RATE:SECONDS]",
                         help="송신기 떨림 결함, 여러 번 줄 수 있다 (예: all:2)")
+    parser.add_argument("--control-port", type=int, default=DEFAULT_CONTROL_PORT,
+                        help=f"송신기의 결함 제어 포트 (기본 {DEFAULT_CONTROL_PORT}, 운영자 콘솔의 기본). 0이면 열지 않는다")
     args = parser.parse_args(argv)
 
     missing = missing_prerequisites(ROOT, args.clip)
@@ -427,7 +438,7 @@ def main(argv=None):
         return 2
 
     demo = Demo(UnityCli(exe, ROOT), ROOT, args.clip, args.port, args.batchmode,
-                fault_args=fault_args(args))
+                fault_args=fault_args(args), control_port=args.control_port)
     # SIGTERM도 Ctrl+C처럼 정리하고 끝낸다.
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
     code = 0

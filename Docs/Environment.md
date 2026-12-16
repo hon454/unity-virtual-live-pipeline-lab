@@ -55,8 +55,9 @@
 | 에디터 열기 | `unity open .` |
 | 받는 아바타 샘플 받기 | `python3 Tools/fetch_avatars.py` |
 | Python 테스트 | `python3 -m unittest discover -s Tools` |
-| 데모 띄우기(송신기 + 에디터에서 Stage 장면 Play, Ctrl+C로 끝냄) | `python3 Tools/run_demo.py [--batchmode] [--duration S] [--capture DIR] [--seed N] [--fault-dropout R:S] [--fault-occlusion G:R:S ...] [--fault-jitter G:D[:R:S] ...]` |
-| BVH를 UDP로 보내기(기본 두 클립 반복, 127.0.0.1:39600) | `python3 Tools/bvh_udp_sender.py [--host H] [--port P] [--clip BVH ...] [--speed X] [--duration S] [--start N] [--frames N] [--seed N] [--fault-dropout R:S] [--fault-occlusion G:R:S ...] [--fault-jitter G:D[:R:S] ...] [--fault-log PATH]` |
+| 데모 띄우기(송신기 + 에디터에서 Stage 장면 Play, Ctrl+C로 끝냄) | `python3 Tools/run_demo.py [--batchmode] [--duration S] [--capture DIR] [--seed N] [--fault-dropout R:S] [--fault-occlusion G:R:S ...] [--fault-jitter G:D[:R:S] ...] [--control-port P]`(송신기 결함 제어 포트, 기본 39601, 0이면 열지 않음) |
+| BVH를 UDP로 보내기(기본 두 클립 반복, 127.0.0.1:39600) | `python3 Tools/bvh_udp_sender.py [--host H] [--port P] [--clip BVH ...] [--speed X] [--duration S] [--start N] [--frames N] [--seed N] [--fault-dropout R:S] [--fault-occlusion G:R:S ...] [--fault-jitter G:D[:R:S] ...] [--fault-log PATH] [--control-port P]` |
+| 실행 중인 송신기의 결함을 켜고 끄기(운영자 콘솔 결함 칸 대신 손으로) | 송신기를 `--control-port 39601`로 띄운 뒤 `printf 'vlfc1 set jitter 1' \| nc -u -w1 127.0.0.1 39601` (상태는 `vlfc1 status`) |
 | 받은 프레임 수와 간격 통계 | `python3 Tools/joint_stream_receive.py --duration 10` |
 | C# 테스트용 패킷 고정값 다시 만들기 | `python3 Tools/make_joint_stream_fixture.py` |
 | 리타기팅 테스트용 녹화 고정값 다시 만들기 | `python3 Tools/make_retarget_recording.py` |
