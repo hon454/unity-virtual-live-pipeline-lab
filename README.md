@@ -12,6 +12,14 @@
 
 Unity 6.7 URP 프로젝트와 송출·아바타 패키지의 호환 확인까지 했다. 계획은 [Docs/ROADMAP.md](Docs/ROADMAP.md), 구조는 [Docs/ARCHITECTURE.md](Docs/ARCHITECTURE.md), 작업 방식은 [AGENTS.md](AGENTS.md)에 있다. 개발 과정은 [Docs/Evidence/](Docs/Evidence/README.md)에 남긴다.
 
+## 개발 로그
+
+마일스톤마다 무엇을 만들었고, 왜 그렇게 했고, 어디서 막혔는지를 한 편씩 쓴다. 목록과 쓰는 법은 [Docs/DevLog/](Docs/DevLog/README.md)에 있다.
+
+| 마일스톤 | 한 줄 | 글 |
+| --- | --- | --- |
+| M1 | 두 아바타가 녹화 안무를 추고 송출된다 | 마무리 때 쓴다 |
+
 ## 구조
 
 ```mermaid

@@ -27,6 +27,7 @@
 | 확정된 결정과 이유 | [Docs/Decisions/](Docs/Decisions/README.md) |
 | 측정 규약 | [Docs/Guides/measurement.md](Docs/Guides/measurement.md) |
 | 포트폴리오용 기록 이미지와 영상 | [Docs/Evidence/](Docs/Evidence/README.md) |
+| 마일스톤별 개발 로그와 쓰는 법 | [Docs/DevLog/](Docs/DevLog/README.md) |
 | 문서, 커밋, 이슈를 쓰는 법 | [Docs/Guides/writing.md](Docs/Guides/writing.md) |
 
 ## 어기면 되돌릴 수 없는 규칙
