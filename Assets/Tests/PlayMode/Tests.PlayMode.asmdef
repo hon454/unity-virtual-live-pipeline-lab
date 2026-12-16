@@ -12,6 +12,7 @@
     "UniGLTF.Utils",
     "VrmLib",
     "VirtualLive.Stage",
+    "VirtualLive.Input",
     "VRM10.MToon10",
     "Unity.Cinemachine",
     "Unity.RenderPipelines.Core.Runtime",

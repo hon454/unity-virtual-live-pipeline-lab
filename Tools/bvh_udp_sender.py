@@ -32,11 +32,11 @@ DEFAULT_SOURCE_ID = "bvh-recorded"
 SKELETON_INTERVAL = 1.0  # 초
 SKELETON_SLACK = 0.001  # 30 fps에서 30 x 0.0333333 = 0.999999초도 1초로 친다
 EPSILON = 1e-6  # 시각을 float로 더해 생기는 오차를 덮는다
-MAX_LAG = 0.25
+MAX_LAG = 0.25  # 이만큼 넘게 밀리면 몰아 보내지 않고 일정을 다시 잡는다
 # macOS의 sleep은 타이머 합치기 때문에 수 ms 늦게 깬다. 예정 시각 직전 margin만큼은 sleep 대신
 # 시계를 돌며 기다린다. margin은 최근에 잰 sleep 지연을 따라가고 SPIN~MAX_SPIN 안에 있다.
 SPIN = 0.001
-MAX_SPIN = 0.012  # 이만큼 넘게 밀리면 몰아 보내지 않고 일정을 다시 잡는다
+MAX_SPIN = 0.012  # 시계를 돌며 기다리는 margin의 상한
 
 
 class ClipStream:
