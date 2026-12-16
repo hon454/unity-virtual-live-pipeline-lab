@@ -4,6 +4,8 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
+using Klak.Syphon;
+using VirtualLive.Output;
 using VirtualLive.Stage;
 using VRM10.MToon10;
 
@@ -14,6 +16,7 @@ namespace VirtualLive.Editor
     public static class StageEditorSetup
     {
         public const string ScenePath = "Assets/Scenes/Stage.unity";
+        public const string SyphonResourcesPath = "Packages/jp.keijiro.klak.syphon/Internal/SyphonResources.asset";
 
         [MenuItem("VirtualLive/Stage/Setup All")]
         public static void SetupAll()
@@ -55,13 +58,17 @@ namespace VirtualLive.Editor
             AssetDatabase.SaveAssets();
         }
 
-        // StageBootstrap 하나만 있는 장면. 무대 내용은 Play할 때 코드가 만든다.
+        // StageBootstrap과 송출(StageOutput)이 붙은 GameObject 하나만 있는 장면. 무대 내용은 Play할 때 코드가 만든다.
+        // StageOutput에는 패키지의 SyphonResources를 넣는다. 빌드에 Syphon 블릿 셰이더가 들어가게 하려는 것이다.
         [MenuItem("VirtualLive/Stage/Create Stage Scene")]
         public static void CreateStageScene()
         {
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             var go = new GameObject("StageBootstrap");
             go.AddComponent<StageBootstrap>();
+            var output = go.AddComponent<StageOutput>();
+            output.SyphonResources = AssetDatabase.LoadAssetAtPath<SyphonResources>(SyphonResourcesPath);
+            if (output.SyphonResources == null) Debug.LogError($"[StageSetup] {SyphonResourcesPath} not found");
             EditorSceneManager.SaveScene(scene, ScenePath);
             Debug.Log($"[StageSetup] wrote {ScenePath}");
         }

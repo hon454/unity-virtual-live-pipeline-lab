@@ -82,4 +82,4 @@ Opus로 돈다. 코드를 고치지 않고 판정과 근거만 남긴다.
 
 ## 파일과 LFS
 
-`.vrm`, `.vroid`, `.fbx`, `.png`, `.gif`, `.mp4`, `.mov`는 Git LFS로 들어간다([.gitattributes](../../.gitattributes)). LFS 전체 용량이 수백 MB를 넘지 않게 한다. 넘을 것 같으면 멈추는 조건의 "돈이 드는 일"이다.
+`.vrm`, `.vroid`, `.fbx`, `.png`, `.gif`, `.mp4`, `.mov`, `.otf`는 Git LFS로 들어간다([.gitattributes](../../.gitattributes)). LFS 전체 용량이 수백 MB를 넘지 않게 한다. 넘을 것 같으면 멈추는 조건의 "돈이 드는 일"이다.

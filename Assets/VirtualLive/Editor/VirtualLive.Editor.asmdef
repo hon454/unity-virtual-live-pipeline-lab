@@ -5,7 +5,9 @@
     "VirtualLive.Stage",
     "VRM10.MToon10",
     "Unity.RenderPipelines.Core.Runtime",
-    "Unity.RenderPipelines.Universal.Runtime"
+    "Unity.RenderPipelines.Universal.Runtime",
+    "VirtualLive.Output",
+    "Klak.Syphon.Runtime"
   ],
   "includePlatforms": [
     "Editor"

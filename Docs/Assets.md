@@ -57,7 +57,7 @@ VRM1_Constraint_Twist_Sample은 크레딧이 필요 없지만(메타 `creditNota
 - **셰이더:** UniVRM에 들어 있는 MToon.
 - **카메라:** Cinemachine 3.1.8(`com.unity.cinemachine`)로 구도마다 카메라 한 대를 두고 컷으로 전환한다.
 - **무대:** Unity 기본 도형(바닥, 원형 단, 배경 벽, 빛 막대)과 조명, URP 포스트 프로세싱을 코드로 만든다([ADR-0002](Decisions/0002-visual-quality-budget.md)). 에셋 스토어에서 사는 것은 없다.
-- **콘솔 UI 폰트:** 한글을 쓰면 Noto Sans KR(SIL OFL).
+- **운영자 화면 폰트:** Noto Sans KR Regular, Bold(`NotoSansKR-Regular.otf`, `NotoSansKR-Bold.otf`). [notofonts/noto-cjk](https://github.com/notofonts/noto-cjk) 저장소 커밋 `f8d1575`의 `Sans/SubsetOTF/KR/`에서 받았다(2026-12-16). 라이선스는 SIL Open Font License 1.1이고, 글꼴만 따로 팔지 않으면 재배포와 상업 이용을 허락한다. 저장소에 넣었다(Git LFS): `Assets/VirtualLive/UI/Resources/VirtualLiveUI/Fonts/`, 라이선스 원문은 같은 폴더의 `OFL.txt`. SHA-256은 Regular `69975a0ac8472717870aefeab0a4d52739308d90856b9955313b2ad5e0148d68`, Bold `5a6ceb287ed2fc6cfc6213144ebea68cbd94b20fc9eb873d8486493bf02d9bda`. 지연 표시(#10)와 M2 운영자 콘솔이 쓴다.
 - **Python:** BVH 읽기(직접 구현하거나 작은 라이브러리), MediaPipe, VMC를 쓰면 python-osc.
 
 ## 확인할 것
