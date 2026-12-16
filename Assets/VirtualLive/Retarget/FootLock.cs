@@ -187,7 +187,8 @@ namespace VirtualLive.Retarget
         readonly Transform _hips;
         FootLockSettings _settings = FootLockSettings.Default;
         bool _entering;
-        float _active = 1f; // 처음부터 켜진 채로 시작한다(꺼져 있으면 첫 프레임부터 빠져나간다)
+        float _active;
+        bool _started; // 첫 Apply에서 _active를 Enabled에 맞춘다. 섞기는 그 뒤 켜고 끌 때만 돈다
 
         public FootLock(Transform root, Transform hips, Leg left, Leg right)
         {
@@ -234,6 +235,7 @@ namespace VirtualLive.Retarget
             Right.ResetState();
             HipsDrop = 0f;
             _active = Enabled ? 1f : 0f;
+            _started = true;
         }
 
         /// <summary>Correct this frame's pose. <paramref name="deltaTime"/> is the frame time in seconds.</summary>
@@ -248,6 +250,13 @@ namespace VirtualLive.Retarget
             // 켜고 끄기(#93)는 보정 전체를 SwitchSeconds에 걸쳐 한 번만 섞는다. 디딤·뗌의 섞기(BlendSeconds)와 겹치면
             // 무릎이 IK로 한 번에 굽거나 펴지며 프레임에 3 cm 가까이 움직였다. 그래서 끄는 동안은 새로 디디지 않고
             // 디딘 발은 평소 뗌 판정대로 두며, 켜는 동안 디딘 발은 바로 다 고정한다(Sense).
+            if (!_started)
+            {
+                // 처음 상태는 Enabled 그대로다. 꺼진 채로 만든 무대가 첫 0.3초 동안 빠져나가며 다리 IK를 돌지 않고,
+                // 켜진 채로 만든 무대가 첫 0.3초 동안 들어오지 않는다(#93 검증).
+                _active = Enabled ? 1f : 0f;
+                _started = true;
+            }
             _entering = Enabled && _active <= 0f;
             _active = Mathf.MoveTowards(_active, Enabled ? 1f : 0f, dt / SwitchSeconds);
 
