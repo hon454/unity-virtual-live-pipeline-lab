@@ -2,6 +2,53 @@
 
 마일스톤마다 그 사이의 커밋을 type별로 모은다. 커밋 제목은 [Conventional Commits](https://www.conventionalcommits.org/) 형식 그대로 옮긴다.
 
+## M2: 입력이 나빠져도 무대를 지킨다 (2026-12-17)
+
+### 기능
+
+- feat(tools): inject seeded dropout and occlusion faults into the sender (#69)
+- feat(tools): inject seeded pose jitter into the sender (#72)
+- feat(stage): switch stage avatars to vroid samples a and c (#73)
+- feat(cleanup): fill occlusion and dropout gaps from the last pose (#81)
+- feat(cleanup): smooth jitter with a per-bone one euro filter (#84)
+- feat(stage): fix the late update order for ik and cameras (#88)
+- feat(tools): compare cleanup settings under seeded faults (#87)
+- feat(retarget): add foot locking with before and after (#90)
+- feat(console): add operator console with source status and camera cuts (#96)
+- feat(tools): record cleanup latency per fault and setting (#98)
+- feat(console): toggle cleanup and foot lock and show latency (#100)
+- feat(console): toggle sender faults from the console (#101)
+- feat(stage): polish visuals for m2 demo (#106)
+
+### 수정
+
+- fix(tools): keep root position continuous when the sender loops (#67)
+- fix(tools): keep facing continuous when the sender loops (#74)
+- fix(tools): blend pose across loop boundaries in the sender (#80)
+- fix(cleanup): blend back when cleanup is turned on during a fault (#121)
+
+### 테스트
+
+- test: move fusion tests into their own assembly (#71)
+- test(stage): stabilize stage order test input (#95)
+
+### 잡일
+
+- chore: tidy m1 leftovers (#66)
+
+### 문서
+
+- docs: add next milestone check and tabbed progress board (#62)
+- docs: split the capture rule by what is captured (#83)
+- docs(roadmap): add vmc adapters to m3 scope and done criteria (#99)
+- docs: list readme measurements instead of a table (#103)
+- docs: record cleanup latency per fault and setting (#104)
+- docs: keep videos in the repository instead of youtube (#107)
+- docs: add m2 demo videos (#108)
+- docs: insert m3 for toon character quality and move roles to m4 (#116)
+- docs: align architecture and tooltips with m2 behavior (#120)
+- docs: chart cleanup comparison and star m2 evidence (#122)
+
 ## M1: 두 아바타가 녹화 안무를 추고 송출된다 (2026-12-16)
 
 ### 기능
