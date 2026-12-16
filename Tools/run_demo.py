@@ -3,12 +3,15 @@
 
     python3 Tools/run_demo.py                  # Ctrl+C로 끝낸다
     python3 Tools/run_demo.py --duration 30 --capture Logs/demo
+    python3 Tools/run_demo.py --seed 7 --fault-dropout 0.05:0.5 --fault-occlusion left-arm:0.1:1.0
 
 - 이 프로젝트 경로를 연 에디터가 있으면 그 에디터를 쓰고, 없으면 `unity open`으로 연다.
   다른 체크아웃(main이나 다른 워크트리)의 에디터는 건드리지 않는다. 모든 명령에 --project-path를 준다.
 - 끝나는 때: Ctrl+C, --duration이 지남, 에디터에서 Play를 끔, 에디터나 송신기가 꺼짐.
   끝나면 송신기를 멈추고, 아직 Play 중이면 Play를 끈다. --batchmode로 이 명령이 연 에디터는 닫는다.
   에디터가 열리는 중에 Ctrl+C를 눌러도 그 batchmode 에디터를 멈춘다. 창이 있는 에디터는 열어 둔다.
+- 결함 옵션(--seed, --fault-dropout, --fault-occlusion)은 송신기에 그대로 넘긴다. 결함을 넣으면
+  송신기가 결함 구간 로그를 Logs/demo-faults.jsonl에 쓴다(형식은 Tools/sender_faults.py).
 - Photon SDK나 아바타 파일이 없으면 준비 명령을 알려 주고 아무것도 띄우지 않는다.
 
 무대는 MotionSource가 비어 있으면 UDP 39600에서 BVH 소스를 직접 연다(StageBootstrap).
@@ -29,6 +32,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SCENE = "Scenes/Stage"  # Assets/ 기준, unity command scene open의 --path 형식
 DEFAULT_CLIP = ROOT / "MotionData" / "BandaiNamco" / "dataset-1_dance-short_normal_001.bvh"
 SENDER = ROOT / "Tools" / "bvh_udp_sender.py"
+FAULT_LOG = ROOT / "Logs" / "demo-faults.jsonl"
 
 # StageLayout.Avatars의 파일 이름. 바뀌면 여기도 고친다(테스트가 두 곳을 맞춰 본다).
 AVATAR_DIR = Path("Assets") / "Avatars" / "Downloaded"
@@ -229,7 +233,7 @@ class UnityCli:
 
 class Demo:
     def __init__(self, cli, root, clip, port, batchmode, out=print, clock=time.monotonic,
-                 sleep=time.sleep, popen=subprocess.Popen):
+                 sleep=time.sleep, popen=subprocess.Popen, fault_args=()):
         self.cli = cli
         self.root = Path(root)
         self.clip = Path(clip)
@@ -239,6 +243,7 @@ class Demo:
         self.clock = clock
         self.sleep = sleep
         self.popen = popen
+        self.fault_args = list(fault_args)  # 송신기에 그대로 넘기는 결함 옵션
         self.sender = None
         self.sender_log = None
         self.opened_editor = False
@@ -263,6 +268,8 @@ class Demo:
         log_path.parent.mkdir(parents=True, exist_ok=True)
         self.sender_log = open(log_path, "w", encoding="utf-8")
         cmd = [sys.executable, "-u", str(SENDER), "--clip", str(self.clip), "--port", str(self.port)]
+        if self.fault_args:
+            cmd += self.fault_args + ["--fault-log", str(FAULT_LOG)]
         # 새 프로세스 그룹: 터미널의 Ctrl+C는 이 명령이 받고, 송신기는 정리할 때 따로 멈춘다.
         self.sender = self.popen(cmd, cwd=str(self.root), stdout=self.sender_log,
                                  stderr=subprocess.STDOUT, start_new_session=True)
@@ -379,6 +386,18 @@ class Demo:
             self.opened_editor = False
 
 
+def fault_args(args):
+    """run_demo의 결함 옵션을 송신기 인자로 바꾼다. 결함이 없으면 빈 목록이다(시드만으로는 넘기지 않는다)."""
+    out = []
+    if args.fault_dropout:
+        out += ["--fault-dropout", args.fault_dropout]
+    for occlusion in args.fault_occlusion:
+        out += ["--fault-occlusion", occlusion]
+    if out and args.seed is not None:
+        out = ["--seed", str(args.seed)] + out
+    return out
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--clip", default=str(DEFAULT_CLIP),
@@ -389,6 +408,10 @@ def main(argv=None):
                         help="에디터가 없을 때 창 없이 연다. 끝날 때 그 에디터를 닫는다")
     parser.add_argument("--capture", metavar="DIR", help="무대가 준비되면 출력 카메라 화면 세 장을 2초 간격으로 저장한다")
     parser.add_argument("--open-timeout", type=float, default=600, help="에디터를 열 때 기다리는 초 (기본 600)")
+    parser.add_argument("--seed", type=int, help="송신기 결함 난수의 시드 (기본 0)")
+    parser.add_argument("--fault-dropout", metavar="RATE:SECONDS", help="송신기 끊김 결함 (예: 0.05:0.5)")
+    parser.add_argument("--fault-occlusion", action="append", default=[], metavar="GROUP:RATE:SECONDS",
+                        help="송신기 가림 결함, 여러 번 줄 수 있다 (예: left-arm:0.1:1.0)")
     args = parser.parse_args(argv)
 
     missing = missing_prerequisites(ROOT, args.clip)
@@ -402,7 +425,8 @@ def main(argv=None):
         print("Unity CLI(`unity`)를 찾지 못했다. Docs/Environment.md의 도구 표를 본다.", file=sys.stderr)
         return 2
 
-    demo = Demo(UnityCli(exe, ROOT), ROOT, args.clip, args.port, args.batchmode)
+    demo = Demo(UnityCli(exe, ROOT), ROOT, args.clip, args.port, args.batchmode,
+                fault_args=fault_args(args))
     # SIGTERM도 Ctrl+C처럼 정리하고 끝낸다.
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
     code = 0
