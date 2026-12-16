@@ -3,6 +3,9 @@ using System.IO;
 using System.Threading.Tasks;
 using UniVRM10;
 using UnityEngine;
+using VirtualLive.Input;
+using VirtualLive.Input.Bvh;
+using VirtualLive.Retarget;
 
 namespace VirtualLive.Stage
 {
@@ -18,18 +21,59 @@ namespace VirtualLive.Stage
     // 무대를 코드로 만든다. 장면에는 이 컴포넌트 하나만 둔다.
     // 다시 Build하면 이전 무대를 지우고 StageLayout 값으로 같은 무대를 다시 만든다.
     // 아바타 파일이 없으면 받는 명령을 경고로 알리고 예외 없이 멈춘다(MissingAvatars).
+    // 모션: 같은 GameObject의 HumanoidRetargeter가 MotionSource의 프레임을 두 아바타에 입힌다.
+    // MotionSource를 Build 전에 넣지 않으면 기본 입력(BVH 송신기, UDP 39600)을 직접 열고 닫는다.
     [DefaultExecutionOrder(-1000)]
     public sealed class StageBootstrap : MonoBehaviour
     {
         [Tooltip("비우면 Assets/Avatars/Downloaded")]
         [SerializeField] string avatarDirectory = "";
         [SerializeField] bool buildOnStart = true;
+        [Tooltip("MotionSource를 따로 넣지 않았을 때 기본 입력(BVH 송신기)을 받을지")]
+        [SerializeField] bool receiveMotion = true;
+        [SerializeField] int motionPort = BvhUdpMotionSource.DefaultPort;
 
         int _generation;
+        IMotionSource _ownedSource;
+        HumanoidRetargeter _retargeter;
 
         public StageStatus Status { get; private set; } = StageStatus.NotBuilt;
         public StageRig Rig { get; private set; }
         public StageCameraDirector Director => Rig?.Director;
+
+        public bool ReceiveMotion
+        {
+            get => receiveMotion;
+            set => receiveMotion = value;
+        }
+
+        /// <summary>
+        /// The input the avatars dance to. Set before Build to use another source; the caller then
+        /// owns (disposes) it. Left null, Build opens the default BVH source and owns it.
+        /// </summary>
+        public IMotionSource MotionSource
+        {
+            get => _retargeter != null ? _retargeter.Source : null;
+            set
+            {
+                if (_ownedSource != null && _ownedSource != value)
+                {
+                    _ownedSource.Dispose();
+                    _ownedSource = null;
+                }
+                Retargeter.Source = value;
+            }
+        }
+
+        public HumanoidRetargeter Retargeter
+        {
+            get
+            {
+                if (_retargeter == null && !TryGetComponent(out _retargeter))
+                    _retargeter = gameObject.AddComponent<HumanoidRetargeter>();
+                return _retargeter;
+            }
+        }
 
         public string AvatarDirectory
         {
@@ -102,14 +146,36 @@ namespace VirtualLive.Stage
                 Rig.Avatars.Add(avatar);
             }
 
+            ConnectMotion();
             Status = StageStatus.Ready;
             Debug.Log($"[Stage] ready: {Rig.Avatars.Count} avatars, {Rig.Lights.Count} lights, " +
                       $"{Rig.Director.Shots.Count} shots, live {Rig.Director.CurrentShot}");
         }
 
+        void ConnectMotion()
+        {
+            var retargeter = Retargeter;
+            retargeter.ClearTargets();
+            foreach (var avatar in Rig.Avatars)
+            {
+                // 런타임(컨트롤 리그)을 먼저 만든다. 컨트롤 리그가 있으면 Animator의 아바타가 정규화된
+                // 컨트롤 리그로 바뀌고, UniVRM이 LateUpdate에서 그 자세를 실제 뼈로 옮긴다.
+                _ = avatar.Instance.Runtime;
+                var animator = avatar.Instance.GetComponent<Animator>();
+                if (!retargeter.AddTarget(animator, avatar.Instance.transform))
+                    Debug.LogWarning($"[Stage] {avatar.Spec.Name} has no humanoid animator; it will not dance.");
+            }
+            if (retargeter.Source == null && receiveMotion)
+            {
+                _ownedSource = new BvhUdpMotionSource(motionPort);
+                retargeter.Source = _ownedSource;
+            }
+        }
+
         public void Clear()
         {
             _generation++;
+            _retargeter?.ClearTargets();
             if (Rig?.Root != null) Destroy(Rig.Root);
             Rig = null;
             Status = StageStatus.NotBuilt;
@@ -126,6 +192,15 @@ namespace VirtualLive.Stage
             return missing;
         }
 
-        void OnDestroy() => Clear();
+        void OnDestroy()
+        {
+            Clear();
+            if (_ownedSource != null)
+            {
+                if (_retargeter != null && _retargeter.Source == _ownedSource) _retargeter.Source = null;
+                _ownedSource.Dispose();
+                _ownedSource = null;
+            }
+        }
     }
 }

@@ -54,6 +54,8 @@
 | BVH를 UDP로 보내기(기본 두 클립 반복, 127.0.0.1:39600) | `python3 Tools/bvh_udp_sender.py [--host H] [--port P] [--clip BVH ...] [--speed X] [--duration S]` |
 | 받은 프레임 수와 간격 통계 | `python3 Tools/joint_stream_receive.py --duration 10` |
 | C# 테스트용 패킷 고정값 다시 만들기 | `python3 Tools/make_joint_stream_fixture.py` |
+| 리타기팅 테스트용 녹화 고정값 다시 만들기 | `python3 Tools/make_retarget_recording.py` |
+| 리타기팅 Evidence 프레임 찍기(녹화를 `Logs/`에 만든 뒤) | `python3 Tools/make_retarget_recording.py --start 360 --count 90 --step 2 --out Logs/retarget-evidence/recording.bytes`, 그다음 `unity test --mode PlayMode --filter Evidence_FirstDance_RendersWideShotFrames -o Logs/evidence-results.xml .` |
 | Photon Fusion SDK 넣기(에디터가 닫혀 있을 때) | `Tools/import_photon_fusion.sh <받은 .unitypackage>` |
 
 `unity test`는 컴파일이 실패하면 결과 파일을 새로 쓰지 않는다. 지난 결과를 읽지 않도록 실행하기 전에 결과 파일을 지운다. batch 모드 로그에서 오류는 `grep -E 'error CS|Exiting' Logs/batch.log`로 찾는다. `[Licensing::Module] Error: Access token is unavailable`는 Personal 라이선스에서 매번 찍히며 실행에는 영향이 없다.

@@ -34,10 +34,11 @@ namespace VirtualLive.Input.Bvh
         public static readonly TimeSpan DefaultStallTimeout = TimeSpan.FromSeconds(0.25);
 
         /// <summary>
-        /// t1 clock: seconds of <see cref="Stopwatch"/> (monotonic, thread-safe) on the stage machine.
-        /// Later stage timestamps (t2..t4) must use the same clock to be subtracted from t1.
+        /// t1 clock: <see cref="MotionClock.Seconds"/>. The receive thread stamps raw
+        /// <see cref="Stopwatch"/> ticks of the same clock. Later stage timestamps (t2..t4) use
+        /// <see cref="MotionClock"/> too, so they can be subtracted from t1.
         /// </summary>
-        public static double ClockSeconds => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
+        public static double ClockSeconds => MotionClock.Seconds;
 
         public string SourceId { get; }
         public TimeSpan StallTimeout { get; }

@@ -31,29 +31,41 @@ flowchart LR
 
 | 위치 | 하는 일 | 상태 |
 | --- | --- | --- |
-| `Assets/VirtualLive/` | 이 프로젝트의 코드. 영역마다 어셈블리(asmdef) 하나 | `Input/`, `Stage/`, `Editor/` 있음 |
+| `Assets/VirtualLive/` | 이 프로젝트의 코드. 영역마다 어셈블리(asmdef) 하나 | `Input/`, `Retarget/`, `Stage/`, `Editor/` 있음 |
 | `Assets/Scenes/Stage.unity` | `StageBootstrap` 하나만 있는 장면. 에디터 스크립트가 만든다 | 있음 |
 | `Assets/Tests/EditMode/` | 순수 로직 테스트 | 있음 |
 | `Assets/Tests/PlayMode/` | 패키지 스모크 테스트, 런타임 테스트 | 있음 |
 | `Assets/Avatars/` | 아바타. `Downloaded/`는 받는 샘플(커밋 안 함) | 있음 |
 | `Assets/Photon/` | Photon Fusion SDK(커밋 안 함, 설정 파일만 커밋) | 있음 |
 | `MotionData/` | 커밋하는 모캡 클립과 출처 | 있음 |
-| `Tools/` | Python 송신기와 추적기, 받는 스크립트, SDK 가져오기. 테스트는 `Tools/tests/` | BVH 송신기, 수신 확인 스크립트, 받는 스크립트 있음. 추적기 (계획) |
+| `Tools/` | Python 송신기와 추적기, 받는 스크립트, SDK 가져오기. 테스트는 `Tools/tests/` | BVH 송신기, 수신 확인 스크립트, 받는 스크립트, 테스트용 녹화 묶음 스크립트 있음. 추적기 (계획) |
 | `Docs/` | 문서. 지도는 [AGENTS.md](../AGENTS.md) | 있음 |
 
-어셈블리는 `VirtualLive.<영역>`으로 이름 짓고 영역은 [writing.md](Guides/writing.md) "scope"를 따른다. 표준 데이터 형식을 담는 `VirtualLive.Input` 어셈블리는 다른 영역 어셈블리를 참조하지 않는다.
+어셈블리는 `VirtualLive.<영역>`으로 이름 짓고 영역은 [writing.md](Guides/writing.md) "scope"를 따른다. 표준 데이터 형식을 담는 `VirtualLive.Input` 어셈블리는 다른 영역 어셈블리를 참조하지 않는다. `VirtualLive.Retarget`은 `VirtualLive.Input`만 참조하고 UniVRM을 모른다. `VirtualLive.Stage`가 둘을 참조해 무대에서 잇는다.
 
 ## 무대
 
 `VirtualLive.Stage` 어셈블리가 무대를 런타임에 코드로 만든다. 장면 파일에는 `StageBootstrap` 컴포넌트 하나만 있다.
 
 - `StageLayout`: 아바타 파일과 배치, 조명, 카메라 구도의 고정 값. 무대를 바꾸려면 여기만 고친다.
-- `StageBootstrap`: `Start`에서 `Build()`를 돈다. 다시 부르면 이전 무대를 지우고 같은 값으로 다시 만든다. 아바타 파일이 없으면 받는 명령(`python3 Tools/fetch_avatars.py`)을 경고로 찍고 `MissingAvatars`로 멈춘다. 불러오기에 실패해도 예외를 던지지 않고 `Failed`가 된다.
+- `StageBootstrap`: `Start`에서 `Build()`를 돈다. 다시 부르면 이전 무대를 지우고 같은 값으로 다시 만든다. 아바타 파일이 없으면 받는 명령(`python3 Tools/fetch_avatars.py`)을 경고로 찍고 `MissingAvatars`로 멈춘다. 불러오기에 실패해도 예외를 던지지 않고 `Failed`가 된다. 아바타를 세운 뒤 같은 GameObject의 `HumanoidRetargeter`에 두 아바타를 목표로 넣는다(아래 "리타기팅"). `MotionSource`를 `Build` 전에 넣으면 그 입력을 쓰고 닫지 않는다. 넣지 않으면 기본 입력인 `BvhUdpMotionSource`(UDP 39600)를 직접 열고 파괴될 때 닫는다. 다른 입력은 실행기(#25)처럼 무대 밖에서 `MotionSource`로 넣는다.
 - `StageBuilder`: 바닥, 원형 단, 배경 벽, 빛 막대(기본 도형), 3점 조명과 림 라이트(스포트, 키 라이트만 그림자), 전역 Volume(톤매핑, 블룸, 색 보정, 화이트 밸런스, 비네트), 출력 카메라와 구도별 `CinemachineCamera`를 만든다. 아바타의 MToon 재질 중 외곽선이 없는 것에만 기준선 외곽선을 건다. 런타임에 불러온 재질만 바꾸고 파일은 건드리지 않는다.
 - `StageCameraDirector`: 구도(`Wide`, `TwoShot`, `LowAngle`) 사이의 컷 전환 API(`Cut`, `CutToNext`, `ShotChanged`). 브레인의 기본 블렌드가 Cut이다.
 - `VirtualLive.Editor`의 `StageEditorSetup`: URP 렌더러에 MToon 외곽선 패스를 넣고 `Stage.unity`를 만든다. 여러 번 실행해도 결과가 같다.
 
-무대 코드는 아바타를 `Vrm10Instance`로만 들고 있다. 리타기팅(#9)이 이 아바타들의 뼈를 움직인다.
+무대 코드는 아바타를 `Vrm10Instance`로만 들고 있다. 리타기팅이 이 아바타들의 컨트롤 리그를 움직인다.
+
+## 리타기팅
+
+`VirtualLive.Retarget` 어셈블리가 표준 모션 프레임을 체형이 다른 아바타들에 같은 프레임 안에서 입힌다. Unity Humanoid의 근육 공간(`HumanPose`)을 거친다.
+
+- `NormalizedHumanoidRig`: 숨은 휴머노이드 뼈대. 기준 자세가 표준 프레임의 T자세(모든 뼈 identity, +Z 정면, 미터)라서, 표준 프레임의 정규화 로컬 회전을 그대로 `localRotation`에 넣으면 그 자세가 된다. 런타임에 `AvatarBuilder.BuildHumanAvatar`로 Humanoid `Avatar`를 만들고 `HumanPoseHandler`로 `HumanPose`를 읽는다. 비율은 키 약 1.7 m의 성인(엉덩이 0.92 m)이다. 손가락, 눈, 턱은 없다.
+- `HumanoidRetargeter`(`[DefaultExecutionOrder(100)]`): `Update`에서 `IMotionSource.TryReadLatest`로 새 프레임을 읽어 리그에 쓰고, 리그의 `HumanPose`를 목표마다 `HumanPoseHandler.SetHumanPose`로 넣는다. 모든 목표에 넣은 뒤 t2를 찍는다(`LastRetargetTime`). 목표는 `AddTarget(Animator)` 또는 `AddTarget(Avatar, 루트)`로 넣는다.
+- **체형:** 근육 값은 뼈 축과 기준 자세에 상관없고, 엉덩이 이동은 각 아바타의 human scale에 맞춰 줄고 늘어난다. Seed-san의 루트 스케일 0.85도 그대로 따른다. 표준 프레임에는 연기자의 키가 없으므로 엉덩이 높이는 리그의 비율(0.92 m)을 기준으로 옮긴다. 이 클립들의 연기자는 서 있을 때 엉덩이가 0.93 m라 발이 바닥 근처에 남는다. 발 고정은 아바타별 보정(M2)의 일이다.
+- **위치:** 엉덩이의 수평 위치는 그대로 옮긴다. 연기자 공간의 원점이 각 아바타 루트(무대의 자리)다. 짧은 클립은 뒤쪽(z = -1.9 m)에 서 있다가 약 12초에 무대 가운데로 걸어 나온다.
+- **UniVRM:** `Vrm10.LoadPathAsync`의 기본값은 컨트롤 리그를 만든다. 컨트롤 리그가 생기면 `Animator.avatar`가 정규화된 컨트롤 리그 뼈로 바뀌고, `Vrm10Instance`가 `LateUpdate`(실행 순서 11000)에서 컨트롤 리그의 자세를 실제 뼈로 옮긴다. 런타임은 처음 읽을 때 만들어지므로 `StageBootstrap`은 `Vrm10Instance.Runtime`을 먼저 읽은 뒤 `Animator`를 목표로 넣는다. 그래서 리타기팅은 컨트롤 리그를 움직이고, 실제 뼈는 같은 프레임의 `LateUpdate`에서 확정된다(불변식 3).
+- **입력이 끊기면:** 새 프레임이 없으면 목표를 건드리지 않아 마지막 자세가 남는다(불변식 5). 소스가 `Stalled`나 `Stopped`여도 같다. 신뢰도가 0이거나 회전이 유한하지 않은 뼈는 리그의 이전 회전을, 유한하지 않은 엉덩이 위치는 이전 위치를 유지한다. 다른 곳에서 파괴된 목표는 빠진다. 대기 자세로 넘어가는 것은 클린업(M2)이 정한다.
+- **오차:** 짧은 클립 64프레임(1초마다)에서 주요 뼈 9개(엉덩이→목, 위·아래팔, 허벅지, 정강이)의 방향을 BVH 원본 관절 위치로 계산한 방향과 비교하면 두 아바타 모두 평균 2.3°, 최대 14.2°다(`RetargetTests`). 최대값은 Seed-san의 아래팔이고, 근육 공간의 관절 한계와 아바타마다 다른 기준 자세가 만든다. 테스트의 허용 오차는 최대 20°, 평균 5°다.
 
 ## 데이터 흐름
 
@@ -141,7 +153,7 @@ BVH 송신기(`Tools/bvh_udp_sender.py`)가 채우는 값:
 `VirtualLive.Input.Bvh`의 파일 하나(`Bvh/BvhUdpMotionSource.cs`)가 BVH 송신기의 패킷을 표준 모션 프레임으로 바꾼다. BVH 뼈대에 관한 지식은 이 파일 밖으로 나가지 않는다(불변식 2).
 
 - `BvhUdpMotionSource`(`IMotionSource`): 백그라운드 스레드가 UDP(기본 루프백 39600)를 받는다. 패킷이 도착하면 t1을 찍고 최신 프레임 하나만 남긴다. 변환은 메인 스레드의 `TryReadLatest`에서 한다. 사이에 여러 프레임이 오면 가장 새 것만 읽힌다. 소스 ID가 다른 패킷, 아직 받지 못한 뼈대 ID의 프레임, 깨진 패킷은 버린다.
-- t1 시계는 `Stopwatch`(단조, 스레드 안전)의 초다(`BvhUdpMotionSource.ClockSeconds`). t2\~t4도 같은 시계로 찍어야 t1에서 뺄 수 있다.
+- t1 시계는 `Stopwatch`(단조, 스레드 안전)의 초다(`VirtualLive.Input.MotionClock.Seconds`, 어댑터의 `ClockSeconds`도 같은 값). t2\~t4도 같은 시계로 찍어야 t1에서 뺄 수 있다.
 - 상태: 쓸 수 있는 프레임(뼈대를 아는 프레임)이 아직 없으면 `Waiting`, 마지막 프레임 뒤 0.25초가 지나면 `Stalled`, 포트를 열지 못했거나 `Dispose`했으면 `Stopped`다. 0.25초는 30 fps에서 약 7프레임이다. 건강한 로컬 송신기의 흔들림보다 길고(송신기도 0.25초 밀리면 일정을 다시 잡는다), 운영자가 끊김을 바로 볼 만큼 짧다. 한두 프레임 빠지는 것은 끊김이 아니고, 부르는 쪽이 자세를 유지한다.
 - `BvhJointStreamConverter`: 매핑표(`BoneMap`), 좌표계 변환, 정규화를 한다. EditMode에서 따로 테스트한다.
 
