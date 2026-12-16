@@ -1,7 +1,8 @@
 # ADR-0001: 입력 프로세스는 자기 뼈대를 직접 만든 바이너리로 보내고, Unity 어댑터가 표준 프레임으로 바꾼다
 
-- 상태: 제안됨
+- 상태: 승인됨
 - 날짜: 2026-12-16
+- 승인: 2026-12-16, 사용자([PR #34 댓글](https://github.com/hon454/unity-virtual-live-pipeline-lab/pull/34#issuecomment-7758517897))
 - 관련 이슈: #2
 
 ## 맥락
@@ -15,9 +16,9 @@
 
 ### 업계 관행
 
-장비 업체의 실시간 스트림은 대개 자기 뼈대를 보내고 받는 쪽이 매핑한다. Sony mocopi는 자기 관절 27개를 보낸다([SendData](https://www.sony.co.jp/en/Products/mocopi-dev/en/documents/ReceiverPlugin/SendData.html)). Rokoko는 Unity 플러그인에서 Humanoid와 `HumanBoneMapping`으로 잇는다([rokoko-studio-live-unity](https://github.com/Rokoko/rokoko-studio-live-unity)). OptiTrack NatNet은 뼈대 설명을 먼저 보내고 그 뒤에 쿼터니언 프레임을 보낸다([NatNet data types](https://docs.optitrack.com/developer-tools/natnet-sdk/natnet-data-types)). Unreal Live Link는 받는 쪽의 Remap 에셋이나 IK Retargeter로 맞춘다([ULiveLinkRemapAsset](https://dev.epicgames.com/documentation/unreal-engine/API/Runtime/LiveLinkAnimationCore/ULiveLinkRemapAsset)). 패킷은 업체마다 자기 형식이다(Xsens와 NatNet은 바이너리, Rokoko는 JSON v3). VMC는 버튜버 도구 사이의 사실상 표준이고, 보내는 쪽이 `HumanBodyBones`로 매핑한다([VMC Protocol](https://protocol.vmc.info/english)). 이 ADR의 추천안은 장비 업체 쪽 관행을 따른다.
+장비 업체의 실시간 스트림은 대개 자기 뼈대를 보내고 받는 쪽이 매핑한다. Sony mocopi는 자기가 정의한 관절 27개를 보낸다([mocopi 기술 사양](https://xyn.sony.net/en/developer/technical/mocopi/techspec) "Skeleton Definition"). Rokoko는 Unity 플러그인에서 Humanoid와 `HumanBoneMapping`으로 잇는다([rokoko-studio-live-unity](https://github.com/Rokoko/rokoko-studio-live-unity)). OptiTrack NatNet은 뼈대 설명을 먼저 보내고 그 뒤에 쿼터니언 프레임을 보낸다([NatNet data types](https://docs.optitrack.com/developer-tools/natnet-sdk/natnet-data-types)). Unreal Live Link는 받는 쪽의 Remap 에셋이 뼈 이름을 다시 잇는다([ULiveLinkRemapAsset](https://dev.epicgames.com/documentation/unreal-engine/API/Runtime/LiveLinkAnimationCore/ULiveLinkRemapAsset)). 패킷은 업체마다 자기 형식이다(NatNet은 바이너리, Rokoko는 JSON v3). Xsens MVN 형식은 공개 명세 PDF 링크가 확인 시점(2026-12-16)에 404여서 여기서 단정하지 않고 M3 #20에서 명세를 확인한다. VMC는 버튜버 도구 사이의 사실상 표준이고, 보내는 쪽이 `HumanBodyBones`로 매핑한다([VMC Protocol](https://protocol.vmc.info/english)). 이 ADR의 결정은 장비 업체 쪽 관행을 따른다.
 
-## 결정(추천안)
+## 결정
 
 ### 1. 매핑은 Unity 어댑터에서 한다
 
@@ -35,7 +36,7 @@
 
 이유는 다음과 같다.
 
-- 주제가 "입력이 나빠져도 무대를 지킨다"라서 관절별 신뢰도와 송신 기기 시계의 t0이 프레임마다 꼭 필요하다. VMC에는 관절별 신뢰도가 없다. 추적 상태는 V2.7의 `/VMC/Ext/OK`에 전체 단위 값 하나(OK=1, Bad=0)만 있고, 이것도 VMC 문서에 미구현으로 적혀 있다. 시각은 `/VMC/Ext/T (float){time}`가 있지만 송신 측의 상대 시각이고 단위가 정해져 있지 않으며 주로 통신 확인용이다. 그래서 프레임마다 t0로 지연을 재기에는 정의와 정밀도가 모자란다. 둘을 채우려면 확장 주소를 따로 만들어야 하고, 그러면 VMC 호환이라는 장점이 사라진다.
+- 주제가 "입력이 나빠져도 무대를 지킨다"라서 관절별 신뢰도와 송신 기기 시계의 t0이 프레임마다 꼭 필요하다. VMC에는 관절별 신뢰도가 없다. 추적 상태는 V2.7의 `/VMC/Ext/OK`에 전체 단위 값 하나(OK=1, Bad=0)만 있고, V2.7은 대표 송신 앱(Virtual Motion Capture)에 아직 구현되지 않았다고 사양에 적혀 있다. 시각은 `/VMC/Ext/T (float){time}`가 있지만 송신 측의 상대 시각이고 단위가 정해져 있지 않으며 주로 통신 확인용이다. 그래서 프레임마다 t0로 지연을 재기에는 정의와 정밀도가 모자란다. 둘을 채우려면 확장 주소를 따로 만들어야 하고, 그러면 VMC 호환이라는 장점이 사라진다.
 - 시퀀스 번호가 있어야 끊김, 순서 뒤바뀜, 손실을 셀 수 있다. M2의 결함 주입과 비교 표가 이 값에 기댄다. VMC에는 프레임 번호가 없고 송신 주기도 정해져 있지 않다.
 - 30관절 프레임이 약 560바이트(소스 ID 12바이트 기준)로 MTU 하나에 들어간다. VMC는 뼈마다 OSC 메시지(주소 문자열 포함, 하나에 약 80바이트)를 보내서, 같은 내용이 여러 패킷(사양상 번들 하나는 1500바이트 이내)에 걸쳐 수 KB가 된다. 30뼈면 약 2.4KB, `HumanBodyBones` 전체면 약 4.4KB다.
 - 받는 쪽이 할당 없이 파싱하고 깨진 패킷을 예외 없이 버린다(불변식 5). EditMode 테스트로 왕복과 깨진 입력을 확인했다.
@@ -60,7 +61,8 @@
 - #4 송신기는 ARCHITECTURE.md "UDP 패킷"의 레이아웃대로 뼈대 패킷을 1초마다, 프레임 패킷을 매 프레임 보낸다.
 - #5 어댑터는 코덱으로 패킷을 읽고 BVH 관절 이름 매핑, 좌표계 변환, 기준 자세 정규화를 한 파일 안에서 한다.
 - 레이아웃을 바꾸면 버전 바이트를 올린다. 받는 쪽은 버전이 다른 패킷을 버린다.
-- 이 ADR이 반려되어 1-B나 2-B로 바뀌어도 `MotionFrame`과 `IMotionSource`는 그대로 쓴다. 둘은 `Wire`를 참조하지 않는다. 바뀌는 것은 다음과 같다.
+- VMC 입출력 어댑터는 승인 때 사용자가 더한 일로 #37에서 한다. joint stream을 대신하지 않고 따로 붙는다.
+- 나중에 대체 ADR로 1-B나 2-B로 바꾸더라도 `MotionFrame`과 `IMotionSource`는 그대로 쓴다. 둘은 `Wire`를 참조하지 않는다. 바뀌는 것은 다음과 같다.
   - 코드: `Assets/VirtualLive/Input/Wire/JointStreamCodec.cs`, `Wire/JointStreamPackets.cs`, `Assets/Tests/EditMode/JointStreamCodecTests.cs`
   - 문서: ARCHITECTURE.md의 "UDP 패킷" 절과 "경계" 표의 입력 행, 이 ADR의 "결과"
   - 1-B를 고르면 #5의 완료 기준("매핑표와 좌표계 변환이 어댑터 안에 있다")이 맞지 않게 된다. 이슈 완료 기준의 변경이라 따로 `decision`이 필요하다. #4 송신기의 일도 매핑과 좌표계 변환만큼 커진다.

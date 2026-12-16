@@ -36,7 +36,7 @@ flowchart LR
 | `Assets/Tests/PlayMode/` | 패키지 스모크 테스트, 런타임 테스트 | 있음 |
 | `Assets/Avatars/` | 아바타. `Downloaded/`는 받는 샘플(커밋 안 함) | 있음 |
 | `Assets/Photon/` | Photon Fusion SDK(커밋 안 함, 설정 파일만 커밋) | 있음 |
-| `MotionData/` | 커밋하는 모캡 클립과 출처 | (계획) |
+| `MotionData/` | 커밋하는 모캡 클립과 출처 | 있음 |
 | `Tools/` | Python 송신기와 추적기, 받는 스크립트, SDK 가져오기 | 받는 스크립트만 있음 |
 | `Docs/` | 문서. 지도는 [AGENTS.md](../AGENTS.md) | 있음 |
 
@@ -60,7 +60,7 @@ flowchart LR
 
 ## 표준 모션 프레임
 
-입력 어댑터가 내보내는 유일한 형식이다. `VirtualLive.Input`의 `MotionFrame`이고, 어댑터는 `IMotionSource`를 구현한다. 형식과 경계는 [ADR-0001](Decisions/0001-motion-input-wire-format.md)(제안됨)을 따른다.
+입력 어댑터가 내보내는 유일한 형식이다. `VirtualLive.Input`의 `MotionFrame`이고, 어댑터는 `IMotionSource`를 구현한다. 형식과 경계는 [ADR-0001](Decisions/0001-motion-input-wire-format.md)을 따른다.
 
 | 필드 | 형식 | 뜻 |
 | --- | --- | --- |
@@ -130,6 +130,6 @@ PR 검증과 마일스톤 검토의 기준이다. 어기는 PR은 반려한다.
 
 | 경계 | 형식 | 상태 |
 | --- | --- | --- |
-| 입력 프로세스 → Unity | UDP joint stream(위 "UDP 패킷"), [ADR-0001](Decisions/0001-motion-input-wire-format.md) 제안됨 | 코덱 있음, 송신기·어댑터 (계획) |
+| 입력 프로세스 → Unity | UDP joint stream(위 "UDP 패킷"), [ADR-0001](Decisions/0001-motion-input-wire-format.md) | 코덱 있음, 송신기·어댑터 (계획) |
 | Unity → OBS | Syphon(KlakSyphon) | 패키지 확인만 함 |
-| 무대 기기 ↔ 원격 기기 | Photon Fusion 2, 포즈 패킷 직접 설계 | (계획) |
+| 무대 클라이언트 ↔ 원격 클라이언트(같은 맥, Photon 클라우드 경유) | Photon Fusion 2, 포즈 패킷 직접 설계 | (계획) |
