@@ -117,8 +117,8 @@ namespace VirtualLive.Stage
         public static readonly Color FloorColor = new Color(0.07f, 0.07f, 0.08f);
         public static readonly Color PlatformColor = new Color(0.22f, 0.22f, 0.24f);
         public static readonly Color BackdropColor = new Color(0.05f, 0.05f, 0.08f);
-        public static readonly Color LightBarColor = new Color(0.20f, 0.42f, 1.0f);
-        public const float LightBarIntensity = 2.5f; // HDR 배수. 블룸이 걸리는 밝기다.
+        public static readonly Color LightBarColor = new Color(0.10f, 0.30f, 1.0f);
+        public const float LightBarIntensity = 1.8f; // HDR 배수. 블룸이 걸리는 밝기다.
 
         // 원래 외곽선이 없는 MToon 재질에만 거는 기준선 외곽선(월드 단위, 미터).
         public const float OutlineWidth = 0.0015f;
