@@ -55,11 +55,17 @@
 | 에디터 열기 | `unity open .` |
 | 받는 아바타 샘플 받기 | `python3 Tools/fetch_avatars.py` |
 | Python 테스트 | `python3 -m unittest discover -s Tools` |
+| 데모 띄우기(송신기 + 에디터에서 Stage 장면 Play, Ctrl+C로 끝냄) | `python3 Tools/run_demo.py [--batchmode] [--duration S] [--capture DIR]` |
 | BVH를 UDP로 보내기(기본 두 클립 반복, 127.0.0.1:39600) | `python3 Tools/bvh_udp_sender.py [--host H] [--port P] [--clip BVH ...] [--speed X] [--duration S]` |
 | 받은 프레임 수와 간격 통계 | `python3 Tools/joint_stream_receive.py --duration 10` |
 | C# 테스트용 패킷 고정값 다시 만들기 | `python3 Tools/make_joint_stream_fixture.py` |
 | 리타기팅 테스트용 녹화 고정값 다시 만들기 | `python3 Tools/make_retarget_recording.py` |
 | 리타기팅 Evidence 프레임 찍기(녹화를 `Logs/`에 만든 뒤) | `python3 Tools/make_retarget_recording.py --start 360 --count 90 --step 2 --out Logs/retarget-evidence/recording.bytes`, 그다음 `unity test --mode PlayMode --filter Evidence_FirstDance_RendersWideShotFrames -o Logs/evidence-results.xml .` |
 | Photon Fusion SDK 넣기(에디터가 닫혀 있을 때) | `Tools/import_photon_fusion.sh <받은 .unitypackage>` |
+
+- `unity open`으로 창이 있는 에디터를 처음 열면 Unity Editor Software Terms 창에서 멈춘다. 사람이 에디터 창에서 한 번 동의하면 그 뒤로는 묻지 않는다. `--batchmode`로 연 에디터는 이 창 없이 열린다.
+- batchmode 에디터에서도 `unity command scene open`, `editor.playmode start`, `capture game_view --source camera`가 된다. 데모 실행기의 `--batchmode`가 이 길을 쓴다.
+- `unity command`는 `--project-path`를 주면 그 경로를 연 에디터에만 붙는다. 데모 실행기는 모든 명령에 이 프로젝트 경로를 주므로 다른 체크아웃의 에디터를 건드리지 않는다.
+- `unity status`는 열린 에디터가 하나도 없으면 실패 코드와 `STATUS_NO_INSTANCES`를 낸다.
 
 `unity test`는 컴파일이 실패하면 결과 파일을 새로 쓰지 않는다. 지난 결과를 읽지 않도록 실행하기 전에 결과 파일을 지운다. batch 모드 로그에서 오류는 `grep -E 'error CS|Exiting' Logs/batch.log`로 찾는다. `[Licensing::Module] Error: Access token is unavailable`는 Personal 라이선스에서 매번 찍히며 실행에는 영향이 없다.
