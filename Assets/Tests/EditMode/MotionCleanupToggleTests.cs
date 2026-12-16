@@ -53,24 +53,35 @@ namespace VirtualLive.Tests
         }
 
         // 프레임을 돌리며 frame마다 toggle(i, cleanup)을 먼저 부른다. 한 프레임 회전이 바로 앞 프레임의 회전과
-        // 가장 크게 다른 값(도)과 한 프레임 회전의 최대(도).
-        static (float pop, float maxStep) Run(Action<int, MotionCleanup> toggle, Func<int, bool> present = null,
-            float speed = Speed, int frames = 120)
+        // 가장 크게 다른 값(도), 한 프레임 회전의 최대(도), 엉덩이 한 프레임 이동의 최대(m). occluded(i)면 그 프레임의
+        // 팔 신뢰도가 0이다. 리타기터처럼 신뢰도가 0인 팔은 이전 회전을 그대로 둔다.
+        static (float pop, float maxStep, float maxHipsStep) Run(Action<int, MotionCleanup> toggle,
+            Func<int, bool> present = null, float speed = Speed, int frames = 120, Func<int, bool> occluded = null)
         {
             var cleanup = new MotionCleanup();
             var source = new ScriptedSource();
             var output = new MotionFrame();
-            float pop = 0f, maxStep = 0f;
+            float pop = 0f, maxStep = 0f, maxHipsStep = 0f;
             Quaternion? previous = null;
             float? previousStep = null;
+            Vector3? previousHips = null;
             for (var i = 0; i < frames; i++)
             {
                 toggle(i, cleanup);
                 var has = present == null || present(i);
-                source.Next = has ? Frame(i, speed) : null;
+                MotionFrame next = null;
+                if (has)
+                {
+                    next = Frame(i, speed);
+                    if (occluded != null && occluded(i)) next.SetBone(Arm, Quaternion.identity, 0f);
+                }
+                source.Next = next;
                 if (!cleanup.TryRead(source, i * Dt, output)) continue;
+                Assert.That(float.IsNaN(output.GetRotation(Arm).x) || float.IsNaN(output.HipsPosition.x), Is.False, $"frame {i}");
+                if (previousHips.HasValue) maxHipsStep = Mathf.Max(maxHipsStep, (output.HipsPosition - previousHips.Value).magnitude);
+                previousHips = output.HipsPosition;
+                if (!(output.BoneConfidence[(int)Arm] > 0f)) continue; // 리타기터는 이전 회전을 둔다
                 var arm = output.GetRotation(Arm);
-                Assert.That(float.IsNaN(arm.x) || float.IsNaN(output.HipsPosition.x), Is.False, $"frame {i}");
                 if (previous.HasValue)
                 {
                     var step = SignedStep(previous.Value, arm);
@@ -80,7 +91,7 @@ namespace VirtualLive.Tests
                 }
                 previous = arm;
             }
-            return (pop, maxStep);
+            return (pop, maxStep, maxHipsStep);
         }
 
         // 바꾸지 않을 때와 필터를 끄고 다 섞인 뒤 다시 켤 때(필터 고유의 변화)의 튐. 아래 테스트의 기준선이다.
@@ -178,6 +189,60 @@ namespace VirtualLive.Tests
             }, i => i < 40 || i >= 60, slow).maxStep;
             TestContext.Out.WriteLine($"max step {maxStep:F2}° per frame after a 60° gap");
             Assert.That(maxStep, Is.LessThan(20f)); // MotionCleanupTests와 같은 복귀 상한
+        }
+
+        // M2 검토 1번(#117): 끊긴 동안 클린업을 켜면 붙잡을 자세까지 잊어 돌아온 프레임에 60° 앞선 입력으로 바로
+        // 갔다. 이제 끈 동안 보인 자세를 이어받아, 처음부터 켜 둔 것처럼 돌아올 때 섞는다(처음부터 켜 두면 약 10°).
+        // 50: 끊김 한가운데, 59: 돌아오기 바로 앞, 60: 돌아오는 프레임 바로 앞(메운 프레임 없이 켠다).
+        [TestCase(50)]
+        [TestCase(59)]
+        [TestCase(60)]
+        public void CleanupOnDuringDropout_ReturnIsBlended(int onFrame)
+        {
+            const float slow = 3f; // 20프레임 끊김 뒤 입력이 60° 앞서 있다
+            Func<int, bool> present = i => i < 40 || i >= 60;
+            var on = Run((i, c) => { }, present, slow);
+            var toggled = Run((i, c) =>
+            {
+                if (i == 0) c.Enabled = false;
+                if (i == onFrame) c.Enabled = true;
+            }, present, slow);
+            TestContext.Out.WriteLine($"on at frame {onFrame}: max step {toggled.maxStep:F2}°, hips {toggled.maxHipsStep * 1000f:F1} mm " +
+                $"(on all along {on.maxStep:F2}°, {on.maxHipsStep * 1000f:F1} mm)");
+            Assert.That(toggled.maxStep, Is.LessThan(on.maxStep + 0.5f));
+            Assert.That(toggled.maxHipsStep, Is.LessThan(on.maxHipsStep + 0.001f));
+        }
+
+        // 가림도 같다: 팔이 가려진 동안 켜면 끈 동안 무대에 남은 팔(가려지기 전 자세)을 붙잡고, 돌아올 때 섞는다.
+        [TestCase(50)]
+        [TestCase(59)]
+        [TestCase(60)]
+        public void CleanupOnDuringOcclusion_ReturnIsBlended(int onFrame)
+        {
+            const float slow = 3f; // 20프레임 가림 뒤 팔이 60° 앞서 있다
+            Func<int, bool> occluded = i => i >= 40 && i < 60;
+            var on = Run((i, c) => { }, speed: slow, occluded: occluded);
+            var toggled = Run((i, c) =>
+            {
+                if (i == 0) c.Enabled = false;
+                if (i == onFrame) c.Enabled = true;
+            }, speed: slow, occluded: occluded);
+            TestContext.Out.WriteLine($"on at frame {onFrame}: max step {toggled.maxStep:F2}° (on all along {on.maxStep:F2}°)");
+            Assert.That(on.maxStep, Is.LessThan(20f)); // MotionCleanupTests와 같은 복귀 상한
+            Assert.That(toggled.maxStep, Is.LessThan(on.maxStep + 0.5f));
+        }
+
+        // 끈 채로 끊김이나 가림을 지나면 돌아오는 프레임이 그대로 간다(끈 동작은 그대로다). 위 테스트가 잡는 차이가
+        // 정말 있는지 보는 대조군이다.
+        [Test]
+        public void CleanupOffThroughFaults_ReturnPassesThrough()
+        {
+            const float slow = 3f;
+            var dropout = Run((i, c) => { if (i == 0) c.Enabled = false; }, i => i < 40 || i >= 60, slow).maxStep;
+            var occlusion = Run((i, c) => { if (i == 0) c.Enabled = false; }, speed: slow, occluded: i => i >= 40 && i < 60).maxStep;
+            TestContext.Out.WriteLine($"off: dropout max step {dropout:F2}°, occlusion {occlusion:F2}°");
+            Assert.That(dropout, Is.GreaterThan(55f));
+            Assert.That(occlusion, Is.GreaterThan(55f));
         }
 
         // 섞어 나가는 동안 입력의 뼈가 가려지면(신뢰도 0) 클린업이 붙잡은 값을 낸다. 나쁜 값을 섞지 않는다.
