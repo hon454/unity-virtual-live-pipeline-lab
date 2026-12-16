@@ -6,6 +6,7 @@
     "UnityEditor.TestRunner",
     "VirtualLive.Input",
     "VirtualLive.Cleanup",
+    "VirtualLive.Retarget",
     "VirtualLive.Output",
     "VirtualLive.Editor"
   ],

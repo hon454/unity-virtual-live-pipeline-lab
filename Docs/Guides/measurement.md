@@ -54,6 +54,15 @@
 
 같은 구간을 보정을 끄고 한 번, 켜고 한 번 재생하고 같은 카메라로 찍는다.
 
+- **명령(발 고정):** `python3 Tools/make_fault_recordings.py --seed 12 --start 3700 --count 800 --kinds none mixed --out-dir Logs/foot-lock --label <실행 라벨>`, 그다음 `unity test --mode PlayMode --filter FootLockComparison_SameRecording_WritesTable -o Logs/foot-lock/results.xml .`. 표는 `Logs/foot-lock/results.md`와 `results.csv`, 틱마다의 발목 위치는 `ticks-<결함>-<off|on>.csv`에 남는다. 그림은 `--filter Evidence_FootLock_RendersOffAndOnFrames`로 `frames-off/`, `frames-on/`에 찍는다.
+- **구간:** 시퀀스 3700~4499(26.7초)는 짧은 클립의 바퀴 경계(3802)와 무대 가운데로 걸어 나오는 동작을 담고, 시드 12의 섞음에서 끊김 2개, 가림 2개, 떨림 구간이 든다.
+- **재생:** "결함 비교"와 같다(틱마다 클린업 기본 설정으로 입히고 한 프레임 기다려 읽음). `Time.captureFramerate`를 30으로 둬서 보정의 deltaTime도 1/30초다. 두 번 돌리면 같은 CSV가 나온다.
+- **땅에 닿은 틱:** 같은 입력을 보정 끔으로 재생했을 때 발목이 기준(T자세) 높이 + 4.5 cm 아래이고 수평 속도(이웃 틱의 중앙 차분)가 0.3 m/s 아래인 틱이 3틱 이상 이어진 구간. 메운 틱과 끊김·가림에서 돌아온 뒤 15틱은 뺀다(입력이 따라잡는 움직임이라 미끄러짐이 아니다). 끔과 켬을 같은 틱에서 잰다.
+- **미끄러짐:** 땅에 닿은 구간마다 발목의 수평 이동을 더해 닿은 시간으로 나눈 값(cm/s)과, 구간 첫 틱에서 가장 멀어진 수평 거리의 최대(cm).
+- **바닥 관통·뜸:** 땅에 닿은 틱의 발목 높이 − 기준 높이의 중앙값, 최저(음수면 관통), 최고.
+- **튐:** 이웃 틱 사이 발목 이동의 최대(cm/프레임). 전체와, 메운 틱·끊김과 가림에서 돌아온 뒤 15틱·바퀴 경계 뒤 60틱만 따로 적는다.
+- 첫 결과: [발 고정 전후](../Evidence/2026-12-16-foot-lock/results.md).
+
 ## 네트워크
 
 포즈 패킷 크기, 초당 송신량, 원격 화면 지연을 잰다. 패킷 손실과 지연을 일부러 넣은 조건은 따로 적는다.

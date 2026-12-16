@@ -203,6 +203,7 @@ namespace VirtualLive.Tests
             var source = NewSource();
             StageBootstrap bootstrap = null;
             yield return BuildStageOrIgnore(source, b => bootstrap = b);
+            bootstrap.LockFeet = false; // 리타기팅만 잰다. 발 고정의 전후는 FootLockComparisonTests
             var retargeter = bootstrap.Retargeter;
             Assert.That(retargeter.TargetCount, Is.EqualTo(StageLayout.Avatars.Length));
 

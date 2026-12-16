@@ -26,6 +26,7 @@ namespace VirtualLive.Stage
     // 클린업은 CleanMotion으로, 그 안의 떨림 필터(One Euro)는 SmoothMotion으로 끄고 켠다(둘 다 기본 켜짐).
     // MotionSource를 Build 전에 넣지 않으면 기본 입력(BVH 송신기, UDP 39600)을 직접 열고 닫는다.
     // LateUpdate: UniVRM이 실제 뼈를 쓴 뒤 무대의 StageLateUpdate가 AvatarCorrection을 아바타마다 돌리고 카메라를 갱신한다.
+    // 기본 보정은 발 고정(FootLockCorrection)이고 LockFeet로 끄고 켠다(기본 켜짐).
     [DefaultExecutionOrder(-1000)]
     public sealed class StageBootstrap : MonoBehaviour
     {
@@ -40,11 +41,16 @@ namespace VirtualLive.Stage
         [Tooltip("끄면 떨림을 거르지 않는다(전후 비교용). 클린업이 켜져 있을 때만 돈다. Play 중에도 바꿀 수 있다")]
         [SerializeField] bool smoothMotion = true;
         [SerializeField] OneEuroSettings smoothing = OneEuroSettings.Default;
+        [Tooltip("끄면 발을 고정하지 않는다(전후 비교용). Play 중에도 바꿀 수 있고 0.15초 동안 섞어 넘어간다")]
+        [SerializeField] bool lockFeet = true;
+        [SerializeField] FootLockSettings footLock = FootLockSettings.Default;
 
         int _generation;
         IMotionSource _ownedSource;
         HumanoidRetargeter _retargeter;
+        FootLockCorrection _footLock;
         IAvatarCorrection _avatarCorrection;
+        bool _avatarCorrectionSet;
 
         public StageStatus Status { get; private set; } = StageStatus.NotBuilt;
         public StageRig Rig { get; private set; }
@@ -90,16 +96,45 @@ namespace VirtualLive.Stage
         }
 
         /// <summary>
+        /// Foot locking on both avatars, the default <see cref="AvatarCorrection"/>. On by default;
+        /// off blends the feet back to the retargeted pose, for before/after comparison.
+        /// </summary>
+        public bool LockFeet
+        {
+            get => lockFeet;
+            set
+            {
+                lockFeet = value;
+                FootLock.Enabled = value;
+            }
+        }
+
+        /// <summary>Contact thresholds and blend times of the foot lock.</summary>
+        public FootLockSettings FootLockSettings
+        {
+            get => footLock;
+            set
+            {
+                footLock = value.Sanitized();
+                FootLock.Settings = footLock;
+            }
+        }
+
+        /// <summary>The stage's foot lock (the default correction), to read its state.</summary>
+        public FootLockCorrection FootLock => _footLock ??= new FootLockCorrection { Enabled = lockFeet, Settings = footLock };
+
+        /// <summary>
         /// The per-avatar correction run after UniVRM writes the real bones and before the cameras
-        /// (<see cref="StageLateUpdate"/>). Null (default) runs the step with no correction. Kept
-        /// across rebuilds; it runs once the stage is ready.
+        /// (<see cref="StageLateUpdate"/>). The default is <see cref="FootLock"/>; null runs the step
+        /// with no correction. Kept across rebuilds; it runs once the stage is ready.
         /// </summary>
         public IAvatarCorrection AvatarCorrection
         {
-            get => _avatarCorrection;
+            get => _avatarCorrectionSet ? _avatarCorrection : FootLock;
             set
             {
                 _avatarCorrection = value;
+                _avatarCorrectionSet = true;
                 if (Status == StageStatus.Ready && Rig?.LateStep != null) Rig.LateStep.Correction = value;
             }
         }
@@ -210,7 +245,7 @@ namespace VirtualLive.Stage
             }
 
             ConnectMotion();
-            Rig.LateStep.Correction = _avatarCorrection;
+            Rig.LateStep.Correction = AvatarCorrection;
             Status = StageStatus.Ready;
             Debug.Log($"[Stage] ready: {Rig.Avatars.Count} avatars, {Rig.Lights.Count} lights, " +
                       $"{Rig.Director.Shots.Count} shots, live {Rig.Director.CurrentShot}");
@@ -249,7 +284,13 @@ namespace VirtualLive.Stage
         void OnValidate()
         {
             // 인스펙터에서 Play 중에 바꾼 값을 바로 적용한다.
-            if (Application.isPlaying && _retargeter != null) ApplyCleanup(_retargeter.Cleanup);
+            if (!Application.isPlaying) return;
+            if (_retargeter != null) ApplyCleanup(_retargeter.Cleanup);
+            if (_footLock != null)
+            {
+                _footLock.Enabled = lockFeet;
+                _footLock.Settings = footLock;
+            }
         }
 
         void ApplyCleanup(MotionCleanup cleanup)
