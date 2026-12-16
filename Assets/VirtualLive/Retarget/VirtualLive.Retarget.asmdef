@@ -2,7 +2,8 @@
   "name": "VirtualLive.Retarget",
   "rootNamespace": "VirtualLive.Retarget",
   "references": [
-    "VirtualLive.Input"
+    "VirtualLive.Input",
+    "VirtualLive.Cleanup"
   ],
   "includePlatforms": [],
   "excludePlatforms": [],

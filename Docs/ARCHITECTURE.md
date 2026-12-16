@@ -13,7 +13,7 @@ flowchart LR
     end
     subgraph Unity["Unity 제작 툴"]
         Ad["입력 어댑터<br/>IMotionSource"] --> Std["표준 모션 프레임"]
-        Std --> Clean["클린업<br/>Update (계획)"]
+        Std --> Clean["클린업<br/>Update"]
         Clean --> Ret["리타기팅 · 아바타별 보정<br/>Update"]
         Ret --> IK["IK 보정<br/>LateUpdate (계획)"]
         IK --> Stage["무대<br/>아바타 2명 · 카메라"]
@@ -31,7 +31,7 @@ flowchart LR
 
 | 위치 | 하는 일 | 상태 |
 | --- | --- | --- |
-| `Assets/VirtualLive/` | 이 프로젝트의 코드. 영역마다 어셈블리(asmdef) 하나 | `Input/`, `Retarget/`, `Stage/`, `Output/`, `Editor/` 있음 |
+| `Assets/VirtualLive/` | 이 프로젝트의 코드. 영역마다 어셈블리(asmdef) 하나 | `Input/`, `Cleanup/`, `Retarget/`, `Stage/`, `Output/`, `Editor/` 있음 |
 | `Assets/VirtualLive/UI/` | 운영자 화면(지연 표시, M2 운영자 콘솔)이 같이 쓰는 UI Toolkit 테마, USS, 폰트. 코드는 없다 | 있음 |
 | `Assets/Scenes/Stage.unity` | `StageBootstrap`과 `StageOutput`이 붙은 GameObject 하나만 있는 장면. 에디터 스크립트가 만든다 | 있음 |
 | `Assets/Tests/EditMode/` | 순수 로직 테스트 | 있음 |
@@ -43,30 +43,42 @@ flowchart LR
 | `Tools/` | Python 송신기와 추적기, 받는 스크립트, SDK 가져오기. 테스트는 `Tools/tests/` | BVH 송신기와 결함 단계(`sender_faults.py`), 데모 실행기(`run_demo.py`), 수신 확인 스크립트, 받는 스크립트, 테스트용 녹화 묶음 스크립트 있음. 추적기 (계획) |
 | `Docs/` | 문서. 지도는 [AGENTS.md](../AGENTS.md) | 있음 |
 
-어셈블리는 `VirtualLive.<영역>`으로 이름 짓고 영역은 [writing.md](Guides/writing.md) "scope"를 따른다. 표준 데이터 형식을 담는 `VirtualLive.Input` 어셈블리는 다른 영역 어셈블리를 참조하지 않는다. `VirtualLive.Retarget`은 `VirtualLive.Input`만 참조하고 UniVRM을 모른다. `VirtualLive.Stage`가 둘을 참조해 무대에서 잇는다. `VirtualLive.Output`은 셋과 KlakSyphon을 참조하고, 무대 코드는 송출을 모른다.
+어셈블리는 `VirtualLive.<영역>`으로 이름 짓고 영역은 [writing.md](Guides/writing.md) "scope"를 따른다. 표준 데이터 형식을 담는 `VirtualLive.Input` 어셈블리는 다른 영역 어셈블리를 참조하지 않는다. `VirtualLive.Cleanup`은 `VirtualLive.Input`만 참조한다. `VirtualLive.Retarget`은 `VirtualLive.Input`과 `VirtualLive.Cleanup`만 참조하고 UniVRM을 모른다. `VirtualLive.Stage`가 셋을 참조해 무대에서 잇는다. `VirtualLive.Output`은 `Input`, `Retarget`, `Stage`와 KlakSyphon을 참조하고, 무대 코드는 송출을 모른다.
 
 ## 무대
 
 `VirtualLive.Stage` 어셈블리가 무대를 런타임에 코드로 만든다. 장면 파일에는 GameObject 하나에 `StageBootstrap`과 송출 컴포넌트 `StageOutput`(아래 "송출")만 있다.
 
 - `StageLayout`: 아바타 파일과 배치, 조명, 카메라 구도의 고정 값. 무대를 바꾸려면 여기만 고친다. 아바타는 VRoid AvatarSample_C(1.767 m, 화면 왼쪽 x = 0.85)와 AvatarSample_A(1.558 m, 오른쪽 x = −0.85)이고 스케일을 걸지 않는다(#7). 두 파일은 VRM 0.x라 불러올 때 1.0으로 바뀐다.
-- `StageBootstrap`: `Start`에서 `Build()`를 돈다. 다시 부르면 이전 무대를 지우고 같은 값으로 다시 만든다. 아바타 파일이 없으면 받는 명령(`python3 Tools/fetch_avatars.py`)을 경고로 찍고 `MissingAvatars`로 멈춘다. 불러오기에 실패해도 예외를 던지지 않고 `Failed`가 된다. 아바타를 세운 뒤 같은 GameObject의 `HumanoidRetargeter`에 두 아바타를 목표로 넣는다(아래 "리타기팅"). `MotionSource`를 `Build` 전에 넣으면 그 입력을 쓰고 닫지 않는다. 넣지 않으면 기본 입력인 `BvhUdpMotionSource`(UDP 39600)를 직접 열고 파괴될 때 닫는다. 다른 입력은 무대 밖에서 `MotionSource`로 넣는다. 데모 실행기(`Tools/run_demo.py`)는 기본 입력을 그대로 쓰고 송신기만 띄운다.
+- `StageBootstrap`: `Start`에서 `Build()`를 돈다. 다시 부르면 이전 무대를 지우고 같은 값으로 다시 만든다. 아바타 파일이 없으면 받는 명령(`python3 Tools/fetch_avatars.py`)을 경고로 찍고 `MissingAvatars`로 멈춘다. 불러오기에 실패해도 예외를 던지지 않고 `Failed`가 된다. 아바타를 세운 뒤 같은 GameObject의 `HumanoidRetargeter`에 두 아바타를 목표로 넣는다(아래 "리타기팅"). 클린업은 `CleanMotion`(인스펙터의 `cleanMotion`, 기본 켜짐)으로 끄고 켠다. Play 중에 바꿔도 바로 적용된다. `MotionSource`를 `Build` 전에 넣으면 그 입력을 쓰고 닫지 않는다. 넣지 않으면 기본 입력인 `BvhUdpMotionSource`(UDP 39600)를 직접 열고 파괴될 때 닫는다. 다른 입력은 무대 밖에서 `MotionSource`로 넣는다. 데모 실행기(`Tools/run_demo.py`)는 기본 입력을 그대로 쓰고 송신기만 띄운다.
 - `StageBuilder`: 바닥, 원형 단, 배경 벽, 빛 막대(기본 도형), 3점 조명과 림 라이트(스포트, 키 라이트만 그림자), 전역 Volume(톤매핑, 블룸, 색 보정, 화이트 밸런스, 비네트), 출력 카메라와 구도별 `CinemachineCamera`를 만든다. 아바타의 MToon 재질 중 외곽선이 없는 것에만 기준선 외곽선을 건다. 런타임에 불러온 재질만 바꾸고 파일은 건드리지 않는다.
 - `StageCameraDirector`: 구도(`Wide`, `TwoShot`, `LowAngle`) 사이의 컷 전환 API(`Cut`, `CutToNext`, `ShotChanged`). 브레인의 기본 블렌드가 Cut이다.
 - `VirtualLive.Editor`의 `StageEditorSetup`: URP 렌더러에 MToon 외곽선 패스를 넣고 `Stage.unity`를 만든다. 장면의 `StageOutput`에 패키지의 `SyphonResources`를 넣는다. 여러 번 실행해도 결과가 같다.
 
 무대 코드는 아바타를 `Vrm10Instance`로만 들고 있다. 리타기팅이 이 아바타들의 컨트롤 리그를 움직인다.
 
+## 클린업
+
+`VirtualLive.Cleanup`의 `MotionCleanup` 하나가 입력과 리타기팅 사이에서 가림과 끊김을 메운다. 표준 모션 프레임만 읽으므로 입력 어댑터는 클린업을 모르고, 새 어댑터를 붙일 때 고칠 것이 없다(불변식 1·2). `HumanoidRetargeter`가 하나를 들고(`Cleanup`) 자기 `Update`(실행 순서 100)에서 `IMotionSource.TryReadLatest` 대신 `Cleanup.TryRead(소스, MotionClock.Seconds, 프레임)`을 부른다. 그래서 클린업은 같은 `Update` 안에서 리타기팅 바로 앞에 돈다. 무대 밖에서 넣은 소스도 똑같이 거친다. `HumanoidRetargeter.Apply(frame)`로 직접 넣는 프레임은 거치지 않는다.
+
+- **가림:** 신뢰도가 0이거나 회전이 유한하지 않은(또는 크기가 거의 0인) 뼈는 클린업이 마지막으로 내보낸 회전과 신뢰도를 그대로 낸다. 한 번도 믿을 값이 없던 뼈(클립에 없는 손가락 등)는 identity와 신뢰도 0으로 둔다. 신뢰도가 돌아오면 붙잡고 있던 회전에서 새 회전으로 0.3초(`BlendSeconds`) 동안 smoothstep 가중치로 slerp해 넘어간다. 엉덩이 위치가 유한하지 않으면 이전 위치를 낸다.
+- **끊김:** 새 프레임 없이 0.1초(`GapSeconds`, 30 fps에서 3프레임)가 지나면 읽을 때마다 메운 프레임(`MotionFrame.IsFilled`)을 낸다. 마지막으로 내보낸 자세, 시퀀스, t0·t1을 그대로 되풀이한다. 한두 프레임 늦는 것은 흔들림이라 메우지 않는다. 메운 프레임 뒤 첫 실제 프레임이 오면 모든 뼈와 엉덩이 위치를 붙잡은 자세에서 0.3초 동안 섞어 새 자세로 넘어간다.
+- **외삽하지 않는다:** 춤은 방향이 자주 바뀌어서, 직전 두 프레임의 속도로 0.5\~2초(결함 끊김의 길이)를 밀면 팔다리가 관절 한계를 넘어 엉뚱한 곳으로 간다. 그러면 돌아올 때 차이가 오히려 커진다. 유지는 틀려도 이미 본 자세라 덜 어색하고, 돌아올 때의 차이는 섞기가 흡수한다.
+- **오래 끊기면:** 소스가 `Stalled`나 `Stopped`여도 마지막 자세를 유지한다. 이 프로젝트에는 아직 정해진 대기 자세가 없고, 아무 자세로 천천히 넘어가면 송출 중 운영자가 고르지 않은 동작이 나간다. 대기 자세로 넘어가는 것은 운영자 콘솔(M2)이 결정할 일로 남긴다.
+- **섞기 길이:** smoothstep의 최대 기울기는 1.5/길이라서, 0.3초면 30 fps에서 90° 차이가 한 프레임에 15° 이하로 나뉜다. 그보다 길면 돌아온 뒤 아바타가 춤을 눈에 띄게 늦게 따라간다.
+- **끄기:** `Enabled = false`면 읽기가 `TryReadLatest` 그대로다(클린업 전 동작). 켜고 끌 때와 소스가 바뀔 때 붙잡은 자세를 잊는다.
+- 시각은 `MotionClock`이다. 프레임마다 할당하지 않고, 어떤 입력에도 예외를 던지지 않는다(불변식 5). EditMode 테스트(`MotionCleanupTests`)가 가림·끊김 구간과 복귀에서 30 fps 한 프레임의 회전 변화가 20°를 넘지 않는지 본다.
+
 ## 리타기팅
 
 `VirtualLive.Retarget` 어셈블리가 표준 모션 프레임을 체형이 다른 아바타들에 같은 프레임 안에서 입힌다. Unity Humanoid의 근육 공간(`HumanPose`)을 거친다.
 
 - `NormalizedHumanoidRig`: 숨은 휴머노이드 뼈대. 기준 자세가 표준 프레임의 T자세(모든 뼈 identity, +Z 정면, 미터)라서, 표준 프레임의 정규화 로컬 회전을 그대로 `localRotation`에 넣으면 그 자세가 된다. 런타임에 `AvatarBuilder.BuildHumanAvatar`로 Humanoid `Avatar`를 만들고 `HumanPoseHandler`로 `HumanPose`를 읽는다. 비율은 키 약 1.7 m의 성인(엉덩이 0.92 m)이다. 손가락, 눈, 턱은 없다.
-- `HumanoidRetargeter`(`[DefaultExecutionOrder(100)]`): `Update`에서 `IMotionSource.TryReadLatest`로 새 프레임을 읽어 리그에 쓰고, 리그의 `HumanPose`를 목표마다 `HumanPoseHandler.SetHumanPose`로 넣는다. 모든 목표에 넣은 뒤 t2를 찍는다(`LastRetargetTime`). 목표는 `AddTarget(Animator)` 또는 `AddTarget(Avatar, 루트)`로 넣는다.
+- `HumanoidRetargeter`(`[DefaultExecutionOrder(100)]`): `Update`에서 클린업을 거쳐(위 "클린업") 새 프레임을 읽어 리그에 쓰고, 리그의 `HumanPose`를 목표마다 `HumanPoseHandler.SetHumanPose`로 넣는다. 모든 목표에 넣은 뒤 t2를 찍는다(`LastRetargetTime`). 목표는 `AddTarget(Animator)` 또는 `AddTarget(Avatar, 루트)`로 넣는다.
 - **체형:** 근육 값은 뼈 축과 기준 자세에 상관없고, 엉덩이 이동은 각 아바타의 human scale에 맞춰 줄고 늘어난다. 루트에 균일 스케일을 걸어도 그대로 따른다(`RetargetTests`의 0.85배 리그). 표준 프레임에는 연기자의 키가 없으므로 엉덩이 높이는 리그의 비율(0.92 m)을 기준으로 옮긴다. 이 클립들의 연기자는 서 있을 때 엉덩이가 0.93 m라 발이 바닥 근처에 남는다. 발 고정은 아바타별 보정(M2)의 일이다.
 - **위치:** 엉덩이의 수평 위치는 그대로 옮긴다. 연기자 공간의 원점이 각 아바타 루트(무대의 자리)다. 짧은 클립은 뒤쪽(z = -1.9 m)에 서 있다가 약 12초에 무대 가운데로 걸어 나온다.
 - **UniVRM:** `Vrm10.LoadPathAsync`의 기본값은 컨트롤 리그를 만든다. 컨트롤 리그가 생기면 `Animator.avatar`가 정규화된 컨트롤 리그 뼈로 바뀌고, `Vrm10Instance`가 `LateUpdate`(실행 순서 11000)에서 컨트롤 리그의 자세를 실제 뼈로 옮긴다. 런타임은 처음 읽을 때 만들어지므로 `StageBootstrap`은 `Vrm10Instance.Runtime`을 먼저 읽은 뒤 `Animator`를 목표로 넣는다. 그래서 리타기팅은 컨트롤 리그를 움직이고, 실제 뼈는 같은 프레임의 `LateUpdate`에서 확정된다(불변식 3).
-- **입력이 끊기면:** 새 프레임이 없으면 목표를 건드리지 않아 마지막 자세가 남는다(불변식 5). 소스가 `Stalled`나 `Stopped`여도 같다. 신뢰도가 0이거나 회전이 유한하지 않은 뼈는 리그의 이전 회전을, 유한하지 않은 엉덩이 위치는 이전 위치를 유지한다. 다른 곳에서 파괴된 목표는 빠진다. 대기 자세로 넘어가는 것은 클린업(M2)이 정한다.
+- **입력이 끊기면:** 클린업이 켜져 있으면 0.1초 뒤부터 매 `Update`에 메운 프레임(마지막 자세)을 입히고, 입력이 돌아오면 0.3초 동안 섞어 넘어간다. 소스가 `Stalled`나 `Stopped`여도 마지막 자세를 유지하고 대기 자세로 넘어가지 않는다(위 "클린업"). 클린업을 끄면 새 프레임이 없을 때 목표를 건드리지 않아 마지막 자세가 남고, 돌아오는 프레임을 그대로 입힌다(불변식 5). 어느 쪽이든 신뢰도가 0이거나 회전이 유한하지 않은 뼈는 리그의 이전 회전을, 유한하지 않은 엉덩이 위치는 이전 위치를 유지한다. 다른 곳에서 파괴된 목표는 빠진다.
 - **오차:** 짧은 클립 64프레임(1초마다)에서 주요 뼈 9개(엉덩이→목, 위·아래팔, 허벅지, 정강이)의 방향을 BVH 원본 관절 위치로 계산한 방향과 비교하면 두 아바타 모두 평균 2.2°, 최대 11.4°다(`RetargetTests`, M1 무대에서는 2.3°, 14.2°). 최대값은 AvatarSample_A의 엉덩이→목이고, 근육 공간의 관절 한계와 아바타마다 다른 기준 자세가 만든다. 테스트의 허용 오차는 최대 20°, 평균 5°다. 같은 테스트가 낮은 쪽 발목 높이를 T자세와 비교한다. 중앙값이 A +4.2 cm, C +4.4 cm(M1 무대 +4.1 cm, +3.7 cm)로 체형과 상관없이 비슷하고, 허용치는 5 cm다.
 
 ## 송출
@@ -76,10 +88,10 @@ flowchart LR
 - **보내는 카메라:** `SourceCamera`를 비우면(기본) 무대가 `Ready`가 된 뒤 `StageCameraDirector.OutputCamera`를 쓴다. 무대를 다시 만들어 카메라가 바뀌면 Syphon 서버를 새로 연다. 무대가 준비되지 않았으면 보내지 않는다.
 - **Syphon:** 자식 GameObject의 KlakSyphon `SyphonServer`가 카메라 캡처(`CaptureMethod.Camera`)로 보낸다. 서버 이름은 기본 `VirtualLive Stage`이고 OBS의 Syphon 소스 목록에는 `[앱 이름] VirtualLive Stage`로 보인다(에디터에서는 앱 이름이 `Unity`). 해상도는 Syphon 서버를 열 때 카메라의 픽셀 크기(게임 창이나 플레이어 창)로 고정된다. 그 뒤 창 크기를 바꿔도 서버를 다시 열기 전까지는 그대로다. macOS가 아니면 경고 한 번을 찍고 보내지 않는다. 블릿 셰이더는 장면에 넣은 `SyphonResources`에서 오고, 없으면 셰이더 이름으로 찾는다(에디터만 확실하다).
 - **보내는 그림:** 카메라 그림만 보낸다(깨끗한 프로그램 화면). 지연 표시는 카메라 위에 그리는 화면 UI라서 Unity 창에는 보이고 Syphon 화면에는 없다.
-- **t4:** `RenderPipelineManager.endCameraRendering`에서 보내는 카메라의 그 프레임 첫 렌더가 끝날 때 `MotionClock`으로 찍는다. 이 Unity 프레임에 리타기터가 새 프레임을 입혔으면(`LastAppliedUnityFrame`) t4 − t1(`LastFrame.ReceiveTime`)이 표본 하나다. 정의와 한계는 [measurement.md](Guides/measurement.md) "지연 표시"에 있다.
+- **t4:** `RenderPipelineManager.endCameraRendering`에서 보내는 카메라의 그 프레임 첫 렌더가 끝날 때 `MotionClock`으로 찍는다. 이 Unity 프레임에 리타기터가 새 프레임을 입혔고(`LastAppliedUnityFrame`) 그 프레임이 클린업이 메운 것이 아니면(`LastFrame.IsFilled`) t4 − t1(`LastFrame.ReceiveTime`)이 표본 하나다. 정의와 한계는 [measurement.md](Guides/measurement.md) "지연 표시"에 있다.
 - **지연 표시:** `LatencyWindow`가 최근 2초 표본의 평균과 최대를 낸다(고정 크기 링 버퍼, 할당 없음). `LatencyOverlay`(UI Toolkit `UIDocument`)가 0.25초마다 "평균", "최대"를 ms로 보인다. 최근 2초에 표본이 없으면(입력이 끊김) 값 대신 "—"를 흐린 색으로 보인다. 다른 기능은 없다([ADR-0002](Decisions/0002-visual-quality-budget.md)).
 - **UI 테마:** `Assets/VirtualLive/UI/Resources/VirtualLiveUI/`의 `Theme.tss`가 `Tokens.uss`(색, 간격, 글자 크기 변수와 Noto Sans KR)와 `Components.uss`(부품과 지연 표시)를 불러온다. 색과 간격은 `Tokens.uss`의 `--vl-*` 변수에만 둔다. M2 운영자 콘솔도 같은 테마를 쓴다. 크기는 1080p 기준 px이고 `PanelSettings`가 화면 높이에 맞춰 늘리고 줄인다.
-- **입력이 끊기면:** 표본이 쌓이지 않을 뿐 예외는 없다. Syphon은 마지막 자세를 그린 무대를 계속 보낸다(불변식 5).
+- **입력이 끊기면:** 메운 프레임은 표본이 아니라서 표본이 쌓이지 않을 뿐 예외는 없다. Syphon은 마지막 자세를 그린 무대를 계속 보낸다(불변식 5).
 
 ## 데이터 흐름
 
@@ -89,8 +101,8 @@ flowchart LR
 
 | 단계 | 시점 | 시각 |
 | --- | --- | --- |
-| 클린업 (계획) | `Update` | |
-| 리타기팅, 아바타별 보정 | `Update`, 클린업 다음 | t2 |
+| 클린업 | `Update`, 리타기터(100) 안에서 리타기팅 바로 앞 | |
+| 리타기팅, 아바타별 보정 | `Update`(100), 클린업 다음 | t2 |
 | IK 보정 (계획) | `LateUpdate` | t3 |
 | 소품, 카메라 | `LateUpdate`, IK 다음 | |
 | 렌더, 송출 | 송출 카메라의 렌더 끝(`endCameraRendering`) | t4 |
@@ -110,6 +122,7 @@ flowchart LR
 | `HipsPosition` | `Vector3`, 미터 | 엉덩이 위치 |
 | `BoneRotations` | `Quaternion[55]` | `HumanBodyBones` 순서의 정규화 로컬 회전 |
 | `BoneConfidence` | `float[55]`, 0\~1 | 관절별 신뢰도. 0이면 그 뼈는 이 프레임에 값이 없다(추적 안 함, 가림) |
+| `IsFilled` | bool | 클린업이 끊긴 동안 메운 프레임이면 true. 마지막 자세와 시각을 되풀이한다. 어댑터는 쓰지 않는다 |
 | `Face` | `FaceFrame` | 얼굴. 자리만 있다(`HasData`, 블렌드셰이프 52개, 머리 회전, 시선). 웹캠 어댑터(M3)가 채운다 |
 
 - **정규화 로컬 회전:** Unity 좌표계(왼손, Y 위, +Z 정면, 미터)에서 기준 T자세일 때 모든 뼈가 identity이고, 각 회전은 휴머노이드 부모 뼈의 정규화 좌표계 기준이다. 아바타마다 다른 뼈 축과 기준 자세는 리타기팅이 흡수한다.

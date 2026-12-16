@@ -1,0 +1,16 @@
+{
+  "name": "VirtualLive.Cleanup",
+  "rootNamespace": "VirtualLive.Cleanup",
+  "references": [
+    "VirtualLive.Input"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

@@ -12,6 +12,7 @@
     "VirtualLive.Stage",
     "VirtualLive.Input",
     "VirtualLive.Retarget",
+    "VirtualLive.Cleanup",
     "UniHumanoid",
     "VRM10.MToon10",
     "Unity.Cinemachine",

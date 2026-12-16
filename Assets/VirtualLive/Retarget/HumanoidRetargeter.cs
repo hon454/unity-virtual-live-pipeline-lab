@@ -1,20 +1,23 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using VirtualLive.Cleanup;
 using VirtualLive.Input;
 
 namespace VirtualLive.Retarget
 {
     /// <summary>
     /// Applies the standard motion frame to every target humanoid in <c>Update</c>
-    /// (ARCHITECTURE.md "리타기팅"). The frame's normalized rotations pose a
+    /// (ARCHITECTURE.md "리타기팅"). Frames come from <see cref="Source"/> through
+    /// <see cref="Cleanup"/>, which holds occluded bones, fills dropouts and blends the returns
+    /// (ARCHITECTURE.md "클린업"). The frame's normalized rotations pose a
     /// <see cref="NormalizedHumanoidRig"/>; its <see cref="HumanPose"/> (muscle space) is then set on
     /// each target with its own <see cref="HumanPoseHandler"/>, so avatars of different proportions
     /// and bone axes dance the same frame within the same Unity frame. t2 is stamped after the last
     /// target is posed.
     /// <para>
-    /// Bad input never throws (invariant 5). Without a new frame the targets are left alone and keep
-    /// the last pose. A bone with confidence 0 or a non-finite rotation keeps its previous rotation;
+    /// Bad input never throws (invariant 5). Without a frame from cleanup the targets are left alone
+    /// and keep the last pose. A bone with confidence 0 or a non-finite rotation keeps its previous rotation;
     /// a non-finite hips position keeps the previous one. Targets destroyed elsewhere are dropped.
     /// </para>
     /// </summary>
@@ -22,7 +25,8 @@ namespace VirtualLive.Retarget
     public sealed class HumanoidRetargeter : MonoBehaviour
     {
         /// <summary>
-        /// After input and cleanup, before anything in LateUpdate. Cleanup (M2) runs below this.
+        /// After input, before anything in LateUpdate. Cleanup runs inside this Update, right before
+        /// the frame is retargeted.
         /// The stage bootstrap is -1000; UniVRM copies its control rig to the real bones in
         /// LateUpdate at 11000.
         /// </summary>
@@ -42,16 +46,25 @@ namespace VirtualLive.Retarget
         /// <summary>Where frames come from. The owner of the source disposes it.</summary>
         public IMotionSource Source { get; set; }
 
+        /// <summary>
+        /// The cleanup step between <see cref="Source"/> and the rig. On by default; set
+        /// <see cref="MotionCleanup.Enabled"/> false to apply the source's frames as they are.
+        /// </summary>
+        public MotionCleanup Cleanup { get; } = new MotionCleanup();
+
         /// <summary>True once a frame has been applied; the pose then holds until the next one.</summary>
         public bool HasPose { get; private set; }
 
-        /// <summary>The last applied frame (the retargeter's copy). Do not modify.</summary>
+        /// <summary>
+        /// The last applied frame (the retargeter's copy, after cleanup). Do not modify.
+        /// <see cref="MotionFrame.IsFilled"/> marks a frame cleanup filled in during a dropout.
+        /// </summary>
         public MotionFrame LastFrame => _frame;
 
         /// <summary>t2 of the last applied frame, on <see cref="MotionClock"/>.</summary>
         public double LastRetargetTime { get; private set; }
 
-        /// <summary>Frames applied since this component started.</summary>
+        /// <summary>Frames applied since this component started, filled frames included.</summary>
         public int AppliedFrameCount { get; private set; }
 
         /// <summary>Unity frame (<see cref="Time.frameCount"/>) of the last applied frame.</summary>
@@ -105,13 +118,13 @@ namespace VirtualLive.Retarget
         {
             var source = Source;
             if (source == null) return;
-            if (!source.TryReadLatest(_frame)) return; // nothing new: targets keep the last pose
+            if (!Cleanup.TryRead(source, MotionClock.Seconds, _frame)) return; // nothing new: targets keep the last pose
             ApplyCurrentFrame();
         }
 
         /// <summary>
-        /// Applies a frame now, outside the source path (other drivers and tests). The frame is
-        /// copied; the caller keeps ownership.
+        /// Applies a frame now, outside the source path and cleanup (other drivers and tests). The
+        /// frame is copied; the caller keeps ownership.
         /// </summary>
         public void Apply(MotionFrame frame)
         {
