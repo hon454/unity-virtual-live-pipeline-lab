@@ -61,6 +61,7 @@
 | C# 테스트용 패킷 고정값 다시 만들기 | `python3 Tools/make_joint_stream_fixture.py` |
 | 리타기팅 테스트용 녹화 고정값 다시 만들기 | `python3 Tools/make_retarget_recording.py` |
 | 리타기팅 Evidence 프레임 찍기(녹화를 `Logs/`에 만든 뒤) | `python3 Tools/make_retarget_recording.py --start 360 --count 90 --step 2 --out Logs/retarget-evidence/recording.bytes`, 그다음 `unity test --mode PlayMode --filter Evidence_FirstDance_RendersWideShotFrames -o Logs/evidence-results.xml .` |
+| 클린업 설정 비교 표(결함 녹화를 쓰고 batch 모드로 재생, 에디터가 닫혀 있을 때) | `python3 Tools/compare_cleanup.py --label <실행 라벨>` |
 | Photon Fusion SDK 넣기(에디터가 닫혀 있을 때) | `Tools/import_photon_fusion.sh <받은 .unitypackage>` |
 
 - `unity open`으로 창이 있는 에디터를 처음 열면 Unity Editor Software Terms 창에서 멈춘다. 사람이 에디터 창에서 한 번 동의하면 그 뒤로는 묻지 않는다. `--batchmode`로 연 에디터는 이 창 없이 열린다.

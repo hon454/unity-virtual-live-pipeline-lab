@@ -40,7 +40,7 @@ flowchart LR
 | `Assets/Avatars/` | 아바타. `Downloaded/`는 받는 샘플(커밋 안 함) | 있음 |
 | `Assets/Photon/` | Photon Fusion SDK(커밋 안 함, 설정 파일만 커밋) | 있음 |
 | `MotionData/` | 커밋하는 모캡 클립과 출처 | 있음 |
-| `Tools/` | Python 송신기와 추적기, 받는 스크립트, SDK 가져오기. 테스트는 `Tools/tests/` | BVH 송신기와 결함 단계(`sender_faults.py`), 데모 실행기(`run_demo.py`), 수신 확인 스크립트, 받는 스크립트, 테스트용 녹화 묶음 스크립트 있음. 추적기 (계획) |
+| `Tools/` | Python 송신기와 추적기, 받는 스크립트, SDK 가져오기. 테스트는 `Tools/tests/` | BVH 송신기와 결함 단계(`sender_faults.py`), 데모 실행기(`run_demo.py`), 수신 확인 스크립트, 받는 스크립트, 테스트용 녹화 묶음 스크립트, 결함 비교 녹화와 비교 표 실행기(`make_fault_recordings.py`, `compare_cleanup.py`) 있음. 추적기 (계획) |
 | `Docs/` | 문서. 지도는 [AGENTS.md](../AGENTS.md) | 있음 |
 
 어셈블리는 `VirtualLive.<영역>`으로 이름 짓고 영역은 [writing.md](Guides/writing.md) "scope"를 따른다. 표준 데이터 형식을 담는 `VirtualLive.Input` 어셈블리는 다른 영역 어셈블리를 참조하지 않는다. `VirtualLive.Cleanup`은 `VirtualLive.Input`만 참조한다. `VirtualLive.Retarget`은 `VirtualLive.Input`과 `VirtualLive.Cleanup`만 참조하고 UniVRM을 모른다. `VirtualLive.Stage`가 셋을 참조해 무대에서 잇는다. `VirtualLive.Output`은 `Input`, `Retarget`, `Stage`와 KlakSyphon을 참조하고, 무대 코드는 송출을 모른다.
