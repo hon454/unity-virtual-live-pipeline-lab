@@ -25,6 +25,7 @@ namespace VirtualLive.Stage
     // 모션: 같은 GameObject의 HumanoidRetargeter가 MotionSource의 프레임을 클린업을 거쳐 두 아바타에 입힌다.
     // 클린업은 CleanMotion으로, 그 안의 떨림 필터(One Euro)는 SmoothMotion으로 끄고 켠다(둘 다 기본 켜짐).
     // MotionSource를 Build 전에 넣지 않으면 기본 입력(BVH 송신기, UDP 39600)을 직접 열고 닫는다.
+    // LateUpdate: UniVRM이 실제 뼈를 쓴 뒤 무대의 StageLateUpdate가 AvatarCorrection을 아바타마다 돌리고 카메라를 갱신한다.
     [DefaultExecutionOrder(-1000)]
     public sealed class StageBootstrap : MonoBehaviour
     {
@@ -43,6 +44,7 @@ namespace VirtualLive.Stage
         int _generation;
         IMotionSource _ownedSource;
         HumanoidRetargeter _retargeter;
+        IAvatarCorrection _avatarCorrection;
 
         public StageStatus Status { get; private set; } = StageStatus.NotBuilt;
         public StageRig Rig { get; private set; }
@@ -84,6 +86,21 @@ namespace VirtualLive.Stage
             {
                 smoothing = value.Sanitized();
                 Retargeter.Cleanup.SmoothingSettings = smoothing;
+            }
+        }
+
+        /// <summary>
+        /// The per-avatar correction run after UniVRM writes the real bones and before the cameras
+        /// (<see cref="StageLateUpdate"/>). Null (default) runs the step with no correction. Kept
+        /// across rebuilds; it runs once the stage is ready.
+        /// </summary>
+        public IAvatarCorrection AvatarCorrection
+        {
+            get => _avatarCorrection;
+            set
+            {
+                _avatarCorrection = value;
+                if (Status == StageStatus.Ready && Rig?.LateStep != null) Rig.LateStep.Correction = value;
             }
         }
 
@@ -193,6 +210,7 @@ namespace VirtualLive.Stage
             }
 
             ConnectMotion();
+            Rig.LateStep.Correction = _avatarCorrection;
             Status = StageStatus.Ready;
             Debug.Log($"[Stage] ready: {Rig.Avatars.Count} avatars, {Rig.Lights.Count} lights, " +
                       $"{Rig.Director.Shots.Count} shots, live {Rig.Director.CurrentShot}");

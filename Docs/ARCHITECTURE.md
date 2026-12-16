@@ -13,11 +13,12 @@ flowchart LR
     end
     subgraph Unity["Unity 제작 툴"]
         Ad["입력 어댑터<br/>IMotionSource"] --> Std["표준 모션 프레임"]
-        Std --> Clean["클린업<br/>Update"]
-        Clean --> Ret["리타기팅 · 아바타별 보정<br/>Update"]
-        Ret --> IK["IK 보정<br/>LateUpdate (계획)"]
-        IK --> Stage["무대<br/>아바타 2명 · 카메라"]
-        Stage --> Out["송출 · 지연 표시"]
+        Std --> Clean["클린업<br/>Update 100"]
+        Clean --> Ret["리타기팅<br/>Update 100"]
+        Ret --> Vrm["UniVRM 실제 뼈<br/>LateUpdate 11000"]
+        Vrm --> IK["아바타별 보정(IK)<br/>LateUpdate 11500"]
+        IK --> Stage["무대 카메라<br/>LateUpdate 11500, 보정 다음"]
+        Stage --> Out["송출 · 지연 표시<br/>LateUpdate 12000 · 렌더 끝"]
         Console["운영자 콘솔 (계획)"] --- Stage
         Net["역할 세션<br/>Photon Fusion (계획)"] --- Stage
     end
@@ -53,6 +54,7 @@ flowchart LR
 - `StageBootstrap`: `Start`에서 `Build()`를 돈다. 다시 부르면 이전 무대를 지우고 같은 값으로 다시 만든다. 아바타 파일이 없으면 받는 명령(`python3 Tools/fetch_avatars.py`)을 경고로 찍고 `MissingAvatars`로 멈춘다. 불러오기에 실패해도 예외를 던지지 않고 `Failed`가 된다. 아바타를 세운 뒤 같은 GameObject의 `HumanoidRetargeter`에 두 아바타를 목표로 넣는다(아래 "리타기팅"). 클린업은 `CleanMotion`(인스펙터의 `cleanMotion`, 기본 켜짐)으로, 그 안의 떨림 필터는 `SmoothMotion`(`smoothMotion`, 기본 켜짐)으로 끄고 켜며, 필터 파라미터는 `Smoothing`(`smoothing`)이다. Play 중에 바꿔도 바로 적용된다. `MotionSource`를 `Build` 전에 넣으면 그 입력을 쓰고 닫지 않는다. 넣지 않으면 기본 입력인 `BvhUdpMotionSource`(UDP 39600)를 직접 열고 파괴될 때 닫는다. 다른 입력은 무대 밖에서 `MotionSource`로 넣는다. 데모 실행기(`Tools/run_demo.py`)는 기본 입력을 그대로 쓰고 송신기만 띄운다.
 - `StageBuilder`: 바닥, 원형 단, 배경 벽, 빛 막대(기본 도형), 3점 조명과 림 라이트(스포트, 키 라이트만 그림자), 전역 Volume(톤매핑, 블룸, 색 보정, 화이트 밸런스, 비네트), 출력 카메라와 구도별 `CinemachineCamera`를 만든다. 아바타의 MToon 재질 중 외곽선이 없는 것에만 기준선 외곽선을 건다. 런타임에 불러온 재질만 바꾸고 파일은 건드리지 않는다.
 - `StageCameraDirector`: 구도(`Wide`, `TwoShot`, `LowAngle`) 사이의 컷 전환 API(`Cut`, `CutToNext`, `ShotChanged`). 브레인의 기본 블렌드가 Cut이다.
+- `StageLateUpdate`(`[DefaultExecutionOrder(11500)]`): 무대 루트에 붙는 `LateUpdate` 단계다. UniVRM이 실제 뼈를 쓴 뒤 아바타마다 보정(`IAvatarCorrection.Correct(StageAvatar)`)을 부르고 t3을 찍은 다음(`LastCorrectionTime`), 같은 메서드에서 `CinemachineBrain.ManualUpdate()`로 카메라를 갱신한다. 브레인은 `ManualUpdate` 방식이라 스스로 돌지 않는다. 스스로 돌면 브레인의 실행 순서(100)가 UniVRM(11000)보다 앞이라, 아바타를 따라가는 카메라가 보정 전의 뼈를 본다. 보정은 `StageBootstrap.AvatarCorrection`으로 넣고 무대를 다시 만들어도 남는다. 기본은 없음(null)이고, 그래도 단계와 카메라 갱신은 매 프레임 돈다. 보정이 예외를 던지면 로그만 찍고 카메라는 그대로 갱신한다(불변식 5).
 - `VirtualLive.Editor`의 `StageEditorSetup`: URP 렌더러에 MToon 외곽선 패스를 넣고 `Stage.unity`를 만든다. 장면의 `StageOutput`에 패키지의 `SyphonResources`를 넣는다. 여러 번 실행해도 결과가 같다.
 
 무대 코드는 아바타를 `Vrm10Instance`로만 들고 있다. 리타기팅이 이 아바타들의 컨트롤 리그를 움직인다.
@@ -85,7 +87,7 @@ flowchart LR
 
 ## 송출
 
-`VirtualLive.Output` 어셈블리가 무대 카메라를 Syphon으로 OBS에 보내고, 화면 오른쪽 위 구석에 지연을 표시한다. `StageOutput`(`[DefaultExecutionOrder(12000)]`, UniVRM 다음) 하나가 둘을 맡고, `StageBootstrap`, `HumanoidRetargeter`와 같은 GameObject에 붙는다.
+`VirtualLive.Output` 어셈블리가 무대 카메라를 Syphon으로 OBS에 보내고, 화면 오른쪽 위 구석에 지연을 표시한다. `StageOutput`(`[DefaultExecutionOrder(12000)]`, 보정과 카메라 다음) 하나가 둘을 맡고, `StageBootstrap`, `HumanoidRetargeter`와 같은 GameObject에 붙는다.
 
 - **보내는 카메라:** `SourceCamera`를 비우면(기본) 무대가 `Ready`가 된 뒤 `StageCameraDirector.OutputCamera`를 쓴다. 무대를 다시 만들어 카메라가 바뀌면 Syphon 서버를 새로 연다. 무대가 준비되지 않았으면 보내지 않는다.
 - **Syphon:** 자식 GameObject의 KlakSyphon `SyphonServer`가 카메라 캡처(`CaptureMethod.Camera`)로 보낸다. 서버 이름은 기본 `VirtualLive Stage`이고 OBS의 Syphon 소스 목록에는 `[앱 이름] VirtualLive Stage`로 보인다(에디터에서는 앱 이름이 `Unity`). 해상도는 Syphon 서버를 열 때 카메라의 픽셀 크기(게임 창이나 플레이어 창)로 고정된다. 그 뒤 창 크기를 바꿔도 서버를 다시 열기 전까지는 그대로다. macOS가 아니면 경고 한 번을 찍고 보내지 않는다. 블릿 셰이더는 장면에 넣은 `SyphonResources`에서 오고, 없으면 셰이더 이름으로 찾는다(에디터만 확실하다).
@@ -101,15 +103,17 @@ flowchart LR
 2. 입력 어댑터가 받아 표준 모션 프레임으로 바꾼다. 수신 시각 t1을 찍는다.
 3. 한 프레임 안에서 다음 순서로 처리한다.
 
-| 단계 | 시점 | 시각 |
+| 단계 | 시점(실행 순서) | 시각 |
 | --- | --- | --- |
-| 클린업 | `Update`, 리타기터(100) 안에서 리타기팅 바로 앞 | |
-| 리타기팅, 아바타별 보정 | `Update`(100), 클린업 다음 | t2 |
-| IK 보정 (계획) | `LateUpdate` | t3 |
-| 소품, 카메라 | `LateUpdate`, IK 다음 | |
+| 클린업 | `Update`(100), `HumanoidRetargeter` 안에서 리타기팅 바로 앞 | |
+| 리타기팅 | `Update`(100), 클린업 다음. 컨트롤 리그에 쓴다 | t2 |
+| 실제 뼈 확정 | `LateUpdate`(11000), UniVRM `Vrm10Instance`가 컨트롤 리그를 실제 뼈로 옮긴다 | |
+| 아바타별 보정(IK) | `LateUpdate`(11500), `StageLateUpdate`. 지금은 넣은 보정이 없다 | t3 |
+| 카메라 | `LateUpdate`(11500), 같은 `StageLateUpdate`에서 보정 다음(`CinemachineBrain.ManualUpdate`). 소품이 생기면 이 자리다 | |
+| 송출 준비 | `LateUpdate`(12000), `StageOutput`(보낼 카메라 잇기, 지연 표시 갱신) | |
 | 렌더, 송출 | 송출 카메라의 렌더 끝(`endCameraRendering`) | t4 |
 
-스크립트 실행 순서는 `DefaultExecutionOrder`로 고정한다. 시각의 정의는 [measurement.md](Guides/measurement.md)에 있다.
+스크립트 실행 순서는 `DefaultExecutionOrder`로 고정한다. 카메라만은 브레인의 실행 순서(패키지가 정한 100)를 쓰지 않고 `StageLateUpdate`가 직접 부른다. PlayMode 테스트(`StageOrderTests`)가 한 프레임 안에서 리타기팅 → UniVRM의 실제 뼈 쓰기 → 아바타마다 보정 → 카메라 → 렌더(t4)의 순서와 t2 < t3 < t4를 확인한다. 시각의 정의는 [measurement.md](Guides/measurement.md)에 있다.
 
 ## 표준 모션 프레임
 
