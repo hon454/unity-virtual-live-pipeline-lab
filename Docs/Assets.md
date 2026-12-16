@@ -1,6 +1,6 @@
 # 데이터와 에셋
 
-쓰는 데이터와 에셋, 각각의 라이선스와 저장소에 넣는지 여부다. 시연 영상과 README에는 여기 있는 모든 출처를 적는다.
+쓰는 데이터와 에셋, 각각의 라이선스와 저장소에 넣는지 여부다. 시연 영상과 README에는 시연과 저장소에 쓰는 것의 출처를 적는다.
 
 ## 아바타
 
@@ -32,7 +32,7 @@ VRM1_Constraint_Twist_Sample은 크레딧이 필요 없지만(메타 `creditNota
 - VRM Public License 1.0은 세부 조건을 파일의 "라이선스 설정"(메타 정보)에 맡긴다(제1조 8항, 제2조 1항). 그래서 위 칸은 메타 값을 적었다.
 
 - 받지 않은 샘플은 `Tools/`의 스크립트로 받아 `Assets/Avatars/Downloaded/`에 둔다. 이 폴더는 `.gitignore`에 있다.
-- 무대의 두 명은 키, 팔다리 길이, 머리 비율을 비교해 체형 차이가 큰 조합을 사용자에게 추천하고 사용자가 고른다. 체형 차이가 클수록 발 미끄러짐과 손 관통이 드러나 2주 차 보정 비교에 좋다.
+- 무대의 두 명은 키, 팔다리 길이, 머리 비율을 비교해 체형 차이가 큰 조합을 사용자에게 추천하고 사용자가 고른다. 체형 차이가 클수록 발 미끄러짐과 손 관통이 드러나 M2 보정 비교에 좋다.
 - 샘플끼리 체형 차이가 작으면 사용자가 VRoid Studio로 아바타 하나를 만들어 보탠다.
 - 시연 영상을 공개하기 전에 쓴 모델마다 영상 공개 허용, 크레딧 표기, 상업 이용 조건을 확인하고 이 문서에 적는다.
 - BOOTH 등의 판매 아바타와 VRoid Hub의 다른 사람 모델은 쓰지 않는다.
@@ -46,10 +46,11 @@ VRM1_Constraint_Twist_Sample은 크레딧이 필요 없지만(메타 `creditNota
 | Mixamo 대기 애니메이션 | 입력이 끊겼을 때 넘어갈 대기 자세 | 상업 이용 가능, 원본 재배포 금지 | 넣지 않음. 사용자가 받는다(Adobe 로그인) |
 
 - 리타기팅 테스트 고정값 `Assets/Tests/PlayMode/Fixtures/retarget_short_clip.bytes`와 `retarget_short_clip_directions.txt`는 위 `dance-short` `normal` 클립(CC BY-NC 4.0)의 64프레임(1초마다)을 바꾼 파생물이다. 같은 출처와 라이선스를 따르고, [MotionData/BandaiNamco/](../MotionData/BandaiNamco/README.md)의 출처 표기가 이 파일에도 적용된다. `Tools/make_retarget_recording.py`로 다시 만든다.
+- EditMode 테스트 고정값 `Assets/Tests/EditMode/Fixtures/joint_stream_v1_skeleton.bytes`와 `joint_stream_v1_frame.bytes`도 같은 `dance-short` `normal` 클립(CC BY-NC 4.0)의 뼈대와 한 프레임(120번)을 패킷으로 바꾼 파생물이다. 같은 출처와 라이선스를 따르고, `Tools/make_joint_stream_fixture.py`로 다시 만든다.
 - 반다이남코 데이터는 노이즈 제거와 비율 정리를 거쳤다. 춤 클립은 약 158초와 63초라 30초 시연은 한 클립의 구간을 잘라 쓸 수 있다.
 - CMU 데이터의 [4TU FBX 변환본](https://data.4tu.nl/datasets/0448aab2-3332-449f-a8e2-d208cb58c7df)은 CC BY-NC 4.0이라 cgspeed 변환본과 섞지 않는다.
 - 쓰지 않는 것: Motorica Dance Dataset(연구용, 재배포와 상업 이용 금지), AIST++(SMPL 형식, 원본 영상과 SMPL 라이선스가 따로 있음).
-- 데이터셋마다 BVH 뼈 이름이 다르다. 데이터셋별로 BVH 뼈와 Unity Humanoid 뼈를 잇는 매핑표를 송신기나 어댑터에 둔다.
+- 데이터셋마다 BVH 뼈 이름이 다르다. 데이터셋별로 BVH 뼈와 Unity Humanoid 뼈를 잇는 매핑표를 입력 어댑터에 둔다([ADR-0001](Decisions/0001-motion-input-wire-format.md)).
 - 모션 데이터 폴더 이름을 `Recordings/`로 하지 않는다. Unity.gitignore의 `/[Rr]ecordings/` 규칙 때문에 커밋되지 않는다.
 
 ## 그 밖의 에셋
@@ -59,7 +60,7 @@ VRM1_Constraint_Twist_Sample은 크레딧이 필요 없지만(메타 `creditNota
 - **카메라:** Cinemachine 3.1.8(`com.unity.cinemachine`)로 구도마다 카메라 한 대를 두고 컷으로 전환한다.
 - **무대:** Unity 기본 도형(바닥, 원형 단, 배경 벽, 빛 막대)과 조명, URP 포스트 프로세싱을 코드로 만든다([ADR-0002](Decisions/0002-visual-quality-budget.md)). 에셋 스토어에서 사는 것은 없다.
 - **운영자 화면 폰트:** Noto Sans KR Regular, Bold(`NotoSansKR-Regular.otf`, `NotoSansKR-Bold.otf`). [notofonts/noto-cjk](https://github.com/notofonts/noto-cjk) 저장소 커밋 `f8d1575`의 `Sans/SubsetOTF/KR/`에서 받았다(2026-12-16). 라이선스는 SIL Open Font License 1.1이고, 글꼴만 따로 팔지 않으면 재배포와 상업 이용을 허락한다. 저장소에 넣었다(Git LFS): `Assets/VirtualLive/UI/Resources/VirtualLiveUI/Fonts/`, 라이선스 원문은 같은 폴더의 `OFL.txt`. SHA-256은 Regular `69975a0ac8472717870aefeab0a4d52739308d90856b9955313b2ad5e0148d68`, Bold `5a6ceb287ed2fc6cfc6213144ebea68cbd94b20fc9eb873d8486493bf02d9bda`. 지연 표시(#10)와 M2 운영자 콘솔이 쓴다.
-- **Python:** BVH 읽기(직접 구현하거나 작은 라이브러리), MediaPipe, VMC를 쓰면 python-osc.
+- **Python:** BVH 읽기는 직접 구현했다(`Tools/bvh_reader.py`). 웹캠 추적기는 MediaPipe, VMC를 쓰면 python-osc를 쓴다.
 
 ## 확인할 것
 

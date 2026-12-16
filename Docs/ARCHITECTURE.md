@@ -8,18 +8,18 @@
 flowchart LR
     subgraph Sources["입력 (별도 프로세스)"]
         Rec["녹화 모캡 송신기<br/>BVH · 결함 주입"]
-        Xs["Xsens MVN 형식 송신기"]
-        Cam["웹캠 추적기<br/>얼굴 · 상체"]
+        Xs["Xsens MVN 형식 송신기<br/>(계획)"]
+        Cam["웹캠 추적기<br/>얼굴 · 상체 (계획)"]
     end
     subgraph Unity["Unity 제작 툴"]
         Ad["입력 어댑터<br/>IMotionSource"] --> Std["표준 모션 프레임"]
-        Std --> Clean["클린업<br/>Update"]
+        Std --> Clean["클린업<br/>Update (계획)"]
         Clean --> Ret["리타기팅 · 아바타별 보정<br/>Update"]
-        Ret --> IK["IK 보정<br/>LateUpdate"]
+        Ret --> IK["IK 보정<br/>LateUpdate (계획)"]
         IK --> Stage["무대<br/>아바타 2명 · 카메라"]
         Stage --> Out["송출 · 지연 표시"]
-        Console["운영자 콘솔"] --- Stage
-        Net["역할 세션<br/>Photon Fusion"] --- Stage
+        Console["운영자 콘솔 (계획)"] --- Stage
+        Net["역할 세션<br/>Photon Fusion (계획)"] --- Stage
     end
     Rec -- UDP --> Ad
     Xs -- UDP --> Ad
@@ -73,7 +73,7 @@ flowchart LR
 `VirtualLive.Output` 어셈블리가 무대 카메라를 Syphon으로 OBS에 보내고, 화면 오른쪽 위 구석에 지연을 표시한다. `StageOutput`(`[DefaultExecutionOrder(12000)]`, UniVRM 다음) 하나가 둘을 맡고, `StageBootstrap`, `HumanoidRetargeter`와 같은 GameObject에 붙는다.
 
 - **보내는 카메라:** `SourceCamera`를 비우면(기본) 무대가 `Ready`가 된 뒤 `StageCameraDirector.OutputCamera`를 쓴다. 무대를 다시 만들어 카메라가 바뀌면 Syphon 서버를 새로 연다. 무대가 준비되지 않았으면 보내지 않는다.
-- **Syphon:** 자식 GameObject의 KlakSyphon `SyphonServer`가 카메라 캡처(`CaptureMethod.Camera`)로 보낸다. 서버 이름은 기본 `VirtualLive Stage`이고 OBS의 Syphon 소스 목록에는 `[앱 이름] VirtualLive Stage`로 보인다(에디터에서는 앱 이름이 `Unity`). 해상도는 카메라의 픽셀 크기(게임 창이나 플레이어 창)를 따른다. macOS가 아니면 경고 한 번을 찍고 보내지 않는다. 블릿 셰이더는 장면에 넣은 `SyphonResources`에서 오고, 없으면 셰이더 이름으로 찾는다(에디터만 확실하다).
+- **Syphon:** 자식 GameObject의 KlakSyphon `SyphonServer`가 카메라 캡처(`CaptureMethod.Camera`)로 보낸다. 서버 이름은 기본 `VirtualLive Stage`이고 OBS의 Syphon 소스 목록에는 `[앱 이름] VirtualLive Stage`로 보인다(에디터에서는 앱 이름이 `Unity`). 해상도는 Syphon 서버를 열 때 카메라의 픽셀 크기(게임 창이나 플레이어 창)로 고정된다. 그 뒤 창 크기를 바꿔도 서버를 다시 열기 전까지는 그대로다. macOS가 아니면 경고 한 번을 찍고 보내지 않는다. 블릿 셰이더는 장면에 넣은 `SyphonResources`에서 오고, 없으면 셰이더 이름으로 찾는다(에디터만 확실하다).
 - **보내는 그림:** 카메라 그림만 보낸다(깨끗한 프로그램 화면). 지연 표시는 카메라 위에 그리는 화면 UI라서 Unity 창에는 보이고 Syphon 화면에는 없다.
 - **t4:** `RenderPipelineManager.endCameraRendering`에서 보내는 카메라의 그 프레임 첫 렌더가 끝날 때 `MotionClock`으로 찍는다. 이 Unity 프레임에 리타기터가 새 프레임을 입혔으면(`LastAppliedUnityFrame`) t4 − t1(`LastFrame.ReceiveTime`)이 표본 하나다. 정의와 한계는 [measurement.md](Guides/measurement.md) "지연 표시"에 있다.
 - **지연 표시:** `LatencyWindow`가 최근 2초 표본의 평균과 최대를 낸다(고정 크기 링 버퍼, 할당 없음). `LatencyOverlay`(UI Toolkit `UIDocument`)가 0.25초마다 "평균", "최대"를 ms로 보인다. 최근 2초에 표본이 없으면(입력이 끊김) 값 대신 "—"를 흐린 색으로 보인다. 다른 기능은 없다([ADR-0002](Decisions/0002-visual-quality-budget.md)).
@@ -88,9 +88,9 @@ flowchart LR
 
 | 단계 | 시점 | 시각 |
 | --- | --- | --- |
-| 클린업 | `Update` | |
+| 클린업 (계획) | `Update` | |
 | 리타기팅, 아바타별 보정 | `Update`, 클린업 다음 | t2 |
-| IK 보정 | `LateUpdate` | t3 |
+| IK 보정 (계획) | `LateUpdate` | t3 |
 | 소품, 카메라 | `LateUpdate`, IK 다음 | |
 | 렌더, 송출 | 송출 카메라의 렌더 끝(`endCameraRendering`) | t4 |
 
