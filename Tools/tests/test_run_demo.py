@@ -280,6 +280,31 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(cmd[cmd.index("--port") + 1], "39600")
         self.assertTrue(popen.call_args.kwargs["start_new_session"])
 
+    def test_start_sender_passes_fault_options(self):
+        demo = make_demo(FakeCli())
+        demo.fault_args = run_demo.fault_args(run_demo.argparse.Namespace(
+            seed=7, fault_dropout="0.05:0.5", fault_occlusion=["left-arm:0.1:1.0", "head:0.1:1"]))
+        popen = mock.Mock(return_value=FakeProcess())
+        demo.popen = popen
+        with tempfile.TemporaryDirectory() as tmp:
+            demo.start_sender(Path(tmp) / "sender.log")
+            demo.cleanup()
+        cmd = popen.call_args.args[0]
+        tail = cmd[cmd.index("--port") + 2:]
+        self.assertEqual(tail, ["--seed", "7", "--fault-dropout", "0.05:0.5",
+                                "--fault-occlusion", "left-arm:0.1:1.0", "--fault-occlusion", "head:0.1:1",
+                                "--fault-log", str(run_demo.FAULT_LOG)])
+
+    def test_no_fault_options_by_default(self):
+        demo = make_demo(FakeCli())
+        popen = mock.Mock(return_value=FakeProcess())
+        demo.popen = popen
+        with tempfile.TemporaryDirectory() as tmp:
+            demo.start_sender(Path(tmp) / "sender.log")
+            demo.cleanup()
+        cmd = popen.call_args.args[0]
+        self.assertFalse(any(a.startswith("--fault") or a == "--seed" for a in cmd))
+
     def test_default_clip_is_short_dance(self):
         self.assertIn("dance-short", run_demo.DEFAULT_CLIP.name)
 
