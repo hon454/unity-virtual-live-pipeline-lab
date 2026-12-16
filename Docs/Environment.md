@@ -64,6 +64,7 @@
 | 클린업 설정 비교 표(결함 녹화를 쓰고 batch 모드로 재생, 에디터가 닫혀 있을 때) | `python3 Tools/compare_cleanup.py --label <실행 라벨>` |
 | 클린업 지연(t1 → t2) 표(실시간 송신기 15조합, batch 모드, 에디터가 닫혀 있을 때, 기록은 main 체크아웃에서만) | `python3 Tools/measure_cleanup_latency.py --label <실행 라벨> [--port P] [--target-fps N] [--kinds ...] [--settings off fill filter] [--count N]` |
 | 발 고정 전후 비교 표와 그림(에디터가 닫혀 있을 때) | `python3 Tools/make_fault_recordings.py --seed 12 --start 3700 --count 800 --kinds none mixed --out-dir Logs/foot-lock --label <실행 라벨>`, 그다음 `unity test --mode PlayMode --filter FootLockComparison_SameRecording_WritesTable -o Logs/foot-lock/results.xml .`(그림은 `--filter Evidence_FootLock_RendersOffAndOnFrames`) |
+| 콘솔 스위치 튐 표와 그림(에디터가 닫혀 있을 때) | `python3 Tools/make_fault_recordings.py --seed 12 --start 3800 --count 360 --kinds mixed --out-dir Logs/console-toggles --label <실행 라벨>`, 그다음 `unity test --mode PlayMode --filter ConsoleToggles_SameRecording_DoNotPop -o Logs/console-toggles/results.xml .`(그림은 `--filter Evidence_ConsoleToggles_RendersFrames`) |
 | Photon Fusion SDK 넣기(에디터가 닫혀 있을 때) | `Tools/import_photon_fusion.sh <받은 .unitypackage>` |
 
 - `unity open`으로 창이 있는 에디터를 처음 열면 Unity Editor Software Terms 창에서 멈춘다. 사람이 에디터 창에서 한 번 동의하면 그 뒤로는 묻지 않는다. `--batchmode`로 연 에디터는 이 창 없이 열린다.

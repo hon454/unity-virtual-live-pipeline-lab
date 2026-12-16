@@ -31,7 +31,10 @@ namespace VirtualLive.Cleanup
     /// </para>
     /// <para>
     /// Disabled, a read is exactly <see cref="IMotionSource.TryReadLatest"/> (the behavior before
-    /// cleanup existed). Nothing here allocates per frame or throws on bad input (invariant 5).
+    /// cleanup existed). Switched during Play, the output fades between the raw input and the
+    /// cleaned pose over <see cref="BlendSeconds"/>, so switching cleanup or the filter on and off
+    /// never pops, also when switched back during the fade (#93).
+    /// Nothing here allocates per frame or throws on bad input (invariant 5).
     /// </para>
     /// </summary>
     public sealed class MotionCleanup
@@ -68,8 +71,21 @@ namespace VirtualLive.Cleanup
         readonly float[] _speed = new float[BoneCount]; // filtered angular speed, degrees/second
         readonly bool[] _filterReady = new bool[BoneCount];
         bool _smoothing = true;
+        // How much of the live rotation replaces the filtered one: 0 = filter on, 1 = filter off.
+        // Switching the filter fades it from where it is to the other end, so a switch back within
+        // the fade turns around without a jump (#93).
+        float _mix;
+        float _mixFrom;
+        float _mixTo;
         bool _fading;
         double _fadeStart = double.NaN;
+        // How much of the cleaned pose the output shows: 1 = cleanup on, 0 = raw input (off). A
+        // switch fades it from where it is to the other end; cleanup keeps running until it is 0.
+        float _cleanMix = 1f;
+        float _cleanFrom;
+        float _cleanTo;
+        bool _cleanFading;
+        double _cleanStart = double.NaN;
         OneEuroSettings _settings = OneEuroSettings.Default;
         double _lastSourceTime = double.NaN;
         bool _hasOutput;
@@ -85,7 +101,12 @@ namespace VirtualLive.Cleanup
             Reset();
         }
 
-        /// <summary>On by default. Changing it forgets the held pose.</summary>
+        /// <summary>
+        /// On by default. The switch does not pop: the output fades between the raw input and the
+        /// cleaned pose over <see cref="BlendSeconds"/>, while cleanup keeps running. Switched back
+        /// during the fade, it fades back from where it got to. Once fully off, the held pose is
+        /// forgotten and reads pass through; switched on from there, cleanup starts afresh.
+        /// </summary>
         public bool Enabled
         {
             get => _enabled;
@@ -93,15 +114,30 @@ namespace VirtualLive.Cleanup
             {
                 if (_enabled == value) return;
                 _enabled = value;
-                Reset();
+                if (value)
+                {
+                    if (!_cleanFading)
+                    {
+                        // 다 꺼져 있었다: 처음부터 다시 시작하고 입력 그대로에서 클린업 출력으로 섞는다.
+                        // 소스는 잊지 않는다. 잊으면 다음 읽기가 소스가 바뀐 줄 알고 섞기 없이 시작한다.
+                        var source = _source;
+                        Reset();
+                        _source = source;
+                        _cleanMix = 0f;
+                    }
+                    StartCleanFade(1f);
+                }
+                else if (_hasOutput) StartCleanFade(0f);
+                else Reset();
             }
         }
 
         /// <summary>
         /// The One Euro filter against jitter. On by default; off is cleanup as it was without it.
-        /// The switch itself does not pop: turned on, every filter restarts at the live rotation;
-        /// turned off, the filters keep running while the output fades from filtered to live over
-        /// <see cref="BlendSeconds"/>.
+        /// The switch itself does not pop: turned off, the filters keep running while the output fades
+        /// from filtered to live over <see cref="BlendSeconds"/>; turned on after that, every filter
+        /// restarts at the live rotation. Turned on again during the fade, the output fades back from
+        /// where it got to, since the filters are still running (#93).
         /// </summary>
         public bool Smoothing
         {
@@ -110,16 +146,19 @@ namespace VirtualLive.Cleanup
             {
                 if (_smoothing == value) return;
                 _smoothing = value;
-                if (value)
+                var target = value ? 0f : 1f;
+                if (_fading || (!value && _hasOutput))
                 {
-                    if (!_fading) ResetFilter(); // a fade still has filters to go back to
-                    StopFade();
-                }
-                else if (_hasOutput)
-                {
+                    // 필터가 돌고 있다: 지금 섞인 만큼에서 반대쪽으로 다시 섞는다.
+                    _mixFrom = _mix;
+                    _mixTo = target;
                     _fading = true;
                     _fadeStart = double.NaN; // starts at the next real frame
+                    return;
                 }
+                StopFade();
+                if (value) ResetFilter(); // 필터가 쉬고 있었다: 지금 입력에서 다시 시작해 튀지 않는다
+                _mix = target;
             }
         }
 
@@ -155,7 +194,11 @@ namespace VirtualLive.Cleanup
             _filling = false;
             _source = null;
             _hipsBlendStart = double.NaN;
+            _cleanFading = false;
+            _cleanStart = double.NaN;
+            _cleanMix = _enabled ? 1f : 0f;
             StopFade();
+            _mix = _smoothing ? 0f : 1f;
             for (var i = 0; i < BoneCount; i++)
             {
                 _held[i] = false;
@@ -176,6 +219,44 @@ namespace VirtualLive.Cleanup
             for (var i = 0; i < BoneCount; i++) _filterReady[i] = false;
         }
 
+        void StartCleanFade(float target)
+        {
+            _cleanFrom = _cleanMix;
+            _cleanTo = target;
+            _cleanFading = true;
+            _cleanStart = double.NaN; // starts at the next real frame
+        }
+
+        // Advances the cleanup fade on a real frame and returns how much of the cleaned pose shows.
+        float StepCleanMix(double now)
+        {
+            if (!_cleanFading) return _cleanMix;
+            if (double.IsNaN(_cleanStart)) _cleanStart = now;
+            var weight = BlendWeight(_cleanStart, now);
+            _cleanMix = Mathf.Lerp(_cleanFrom, _cleanTo, weight);
+            if (weight >= 1f)
+            {
+                _cleanFading = false;
+                _cleanMix = _cleanTo;
+            }
+            return _cleanMix;
+        }
+
+        // destination holds the cleaned frame and _input the last raw one. Where both are usable, slerp
+        // from raw to cleaned by mix; elsewhere keep the cleaned value (never blend a bad one).
+        void MixWithRaw(MotionFrame destination, float mix)
+        {
+            for (var i = 0; i < BoneCount; i++)
+            {
+                if (!(destination.BoneConfidence[i] > 0f)) continue;
+                var raw = _input.BoneRotations[i];
+                if (_input.BoneConfidence[i] > 0f && TryNormalize(ref raw))
+                    destination.BoneRotations[i] = Quaternion.Slerp(raw, destination.BoneRotations[i], mix);
+            }
+            var hips = _input.HipsPosition;
+            if (IsFinite(hips)) destination.HipsPosition = Vector3.LerpUnclamped(hips, destination.HipsPosition, mix);
+        }
+
         /// <summary>
         /// Reads <paramref name="source"/> at time <paramref name="now"/> (seconds, any monotonic
         /// clock; the stage uses <see cref="MotionClock"/>) and writes the cleaned frame into
@@ -185,30 +266,37 @@ namespace VirtualLive.Cleanup
         public bool TryRead(IMotionSource source, double now, MotionFrame destination)
         {
             if (source == null || destination == null) return false;
-            if (!_enabled)
+            if (!_enabled && !_cleanFading)
             {
+                _source = source; // 다시 켤 때 같은 소스면 입력 그대로에서 섞어 들어간다
                 if (!source.TryReadLatest(destination)) return false;
                 destination.IsFilled = false;
                 return true;
             }
             if (source != _source)
             {
-                Reset();
+                Reset(); // off and fading out: nothing left to fade from, so the read passes through
                 _source = source;
+                if (!_enabled) return TryRead(source, now, destination);
             }
             if (!IsFinite(now)) now = _lastRealTime;
 
             if (source.TryReadLatest(_input))
             {
                 Clean(now);
+                var mix = StepCleanMix(now);
                 destination.CopyFrom(_output);
+                if (mix < 1f) MixWithRaw(destination, mix);
+                if (!_enabled && !_cleanFading) Reset(); // faded out: from now on reads pass through
                 return true;
             }
 
             if (!_hasOutput || !(now - _lastRealTime > _gapSeconds)) return false;
             _filling = true;
+            if (!_enabled) return false; // fading out: off has nothing new to show, the pose holds
             FilledFrameCount++;
             destination.CopyFrom(_output);
+            if (_cleanMix < 1f) MixWithRaw(destination, _cleanMix);
             destination.IsFilled = true;
             return true;
         }
@@ -222,7 +310,9 @@ namespace VirtualLive.Cleanup
             // frames are not consecutive: the filter restarts instead of smoothing across the gap.
             if (recovering || _input.SourceTime - _lastSourceTime > MaxFilterStep) ResetFilter();
             if (_fading && double.IsNaN(_fadeStart)) _fadeStart = now;
-            var fade = _fading ? BlendWeight(_fadeStart, now) : 0f;
+            var fade = _fading ? BlendWeight(_fadeStart, now) : 1f;
+            var mix = _fading ? Mathf.Lerp(_mixFrom, _mixTo, fade) : _mix;
+            var filtering = _fading || mix < 1f;
             _lastRealTime = now;
             _lastSourceTime = _input.SourceTime;
 
@@ -251,10 +341,10 @@ namespace VirtualLive.Cleanup
                     _blendStart[i] = now;
                 }
                 _held[i] = false;
-                if (_smoothing || _fading)
+                if (filtering)
                 {
                     var filtered = Filter(i, rotation, step);
-                    rotation = _fading ? Quaternion.Slerp(filtered, rotation, fade) : filtered;
+                    rotation = mix <= 0f ? filtered : Quaternion.Slerp(filtered, rotation, mix);
                 }
 
                 var weight = BlendWeight(_blendStart[i], now);
@@ -263,10 +353,12 @@ namespace VirtualLive.Cleanup
                 _output.BoneConfidence[i] = Mathf.Min(confidence, 1f);
             }
 
+            _mix = mix;
             if (_fading && fade >= 1f)
             {
                 StopFade();
-                ResetFilter();
+                _mix = _mixTo;
+                if (_mix >= 1f) ResetFilter(); // 필터가 쉰다. 다시 켜면 그때 입력에서 시작한다
             }
 
             var hips = _input.HipsPosition;

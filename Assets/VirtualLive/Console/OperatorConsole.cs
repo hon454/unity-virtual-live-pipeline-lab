@@ -66,6 +66,7 @@ namespace VirtualLive.Console
         {
             yield return new SourceSection();
             yield return new CameraSection();
+            yield return new CleanupSection();
         }
 
         void Awake()
