@@ -67,10 +67,18 @@ flowchart LR
 
 ## 잰 것
 
-| 항목 | 결과 | 조건 |
-| --- | --- | --- |
-| 리타기팅 방향 오차 | 평균 2.2°, 최대 11.4° | 짧은 춤 클립(`dataset-1_dance-short_normal_001.bvh`) 64프레임(1초마다). 무대의 두 아바타(VRoid AvatarSample_A, AvatarSample_C)에서 주요 뼈 9개(엉덩이→목, 위·아래팔, 허벅지, 정강이)의 방향을 BVH 원본 관절 위치로 계산한 방향과 비교했다. 표본 1152개. 최대는 AvatarSample_A의 엉덩이→목이다. M1 무대(VRM1_Constraint_Twist_Sample, Seed-san 0.85배)에서는 평균 2.3°, 최대 14.2°였다. PlayMode 테스트 `RetargetTests.Retarget_RecordedClip_BothStageAvatarsFollowSourceBoneDirections` |
-| 클린업 전후, 섞인 결함 | 끊김·가림에서 돌아온 뒤 0.5초 안의 최대 튐 133.6°/프레임 → 29.7°(같은 틱 원본 39.6°). 떨림 RMS 8308 → 3460 °/s²(원본 3239). 대신 기본 필터의 지연으로 원본과의 자세 오차 평균이 3.71° → 8.01° | 짧은 춤 클립 송신기 출력 26.7초(시퀀스 2450\~3249)에 시드 24의 끊김(1초)·왼팔 가림(1.5초)·떨림(RMS 3°, 2초)을 넣고, 클린업 끔과 메우기+One Euro filter 기본값(1 Hz, β 0.01)으로 프레임 단위 재생. 무대 두 아바타의 주요 뼈 9개, 발 고정 끔. 다른 설정과 결함별 줄은 [비교 표](Docs/Evidence/2026-12-16-cleanup-compare/results.md), 실행 라벨 `78-cleanup-compare-1`. `python3 Tools/compare_cleanup.py` |
+### 리타기팅 방향 오차
+
+- **결과:** 평균 2.2°, 최대 11.4°
+- **조건:** 짧은 춤 클립(`dataset-1_dance-short_normal_001.bvh`) 64프레임(1초마다). 무대의 두 아바타(VRoid AvatarSample_A, AvatarSample_C)에서 주요 뼈 9개(엉덩이→목, 위·아래팔, 허벅지, 정강이)의 방향을 BVH 원본 관절 위치로 계산한 방향과 비교했다. 표본 1152개. 최대는 AvatarSample_A의 엉덩이→목이다.
+- **M1 무대:** VRM1_Constraint_Twist_Sample, Seed-san 0.85배에서는 평균 2.3°, 최대 14.2°였다.
+- **재현:** PlayMode 테스트 `RetargetTests.Retarget_RecordedClip_BothStageAvatarsFollowSourceBoneDirections`
+
+### 클린업 전후, 섞인 결함
+
+- **결과:** 끊김·가림에서 돌아온 뒤 0.5초 안의 최대 튐이 133.6°/프레임에서 29.7°로 줄었다(같은 틱 원본 39.6°). 떨림 RMS는 8308에서 3460 °/s²로 줄었다(원본 3239). 대신 기본 필터의 지연으로 원본과의 자세 오차 평균이 3.71°에서 8.01°로 늘었다.
+- **조건:** 짧은 춤 클립 송신기 출력 26.7초(시퀀스 2450\~3249)에 시드 24의 끊김(1초)·왼팔 가림(1.5초)·떨림(RMS 3°, 2초)을 넣었다. 클린업 끔과 메우기+One Euro filter 기본값(1 Hz, β 0.01)을 프레임 단위로 재생해 비교했다. 무대 두 아바타의 주요 뼈 9개, 발 고정 끔.
+- **재현:** `python3 Tools/compare_cleanup.py`, 실행 라벨 `78-cleanup-compare-1`. 다른 설정과 결함별 줄은 [비교 표](Docs/Evidence/2026-12-16-cleanup-compare/results.md)에 있다.
 
 ## 범위
 
