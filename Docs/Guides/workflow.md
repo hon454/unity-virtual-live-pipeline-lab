@@ -63,7 +63,7 @@ Opus로 돈다. 코드를 고치지 않고 판정과 근거만 남긴다.
 
 아래에 해당하면 스스로 진행하지 않는다. 이슈나 PR에 무엇을 정해야 하는지와 추천안을 적고, 해당 라벨을 달고, 진행판에 올리고, 휴대폰 알림을 한 번 보낸다. 나머지는 묻지 않고 진행한다.
 
-- `decision`: ADR 승인, 확정된 결정 변경, 시각 다듬기 PR의 전후 선택([ADR-0002](../Decisions/0002-visual-quality-budget.md)), 개발 로그 PR, [ROADMAP.md](../ROADMAP.md)나 이슈의 완료 기준 변경, 마일스톤 검토의 고칠 것 처리 방식
+- `decision`: ADR 승인, 확정된 결정 변경, 시각 다듬기 PR의 전후 선택([ADR-0002](../Decisions/0002-visual-quality-budget.md), [ADR-0003](../Decisions/0003-character-quality-milestone.md)), 개발 로그 PR, [ROADMAP.md](../ROADMAP.md)나 이슈의 완료 기준 변경, 마일스톤 검토의 고칠 것 처리 방식
 - `needs-human`: 프로그램 설치, macOS 권한, 로그인이 필요한 다운로드, 계정과 App ID, 에셋 최종 선택, 시연 영상 녹화, 마일스톤 플레이테스트
 - 돈이 드는 일: LFS 한도(저장 10 GiB, 전송 월 10 GiB)를 넘길 수 있는 일, 유료 서비스
 - 되돌리기 어려운 일: 저장소 공개 설정, 이력 재작성, force-push, 데이터 삭제, 외부 서비스에 올리기(유튜브 등. 저장소에 넣은 파일을 GitHub 첨부로 올리는 것은 뺀다)
