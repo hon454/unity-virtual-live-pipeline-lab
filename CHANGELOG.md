@@ -2,7 +2,7 @@
 
 마일스톤마다 그 사이의 커밋을 type별로 모은다. 커밋 제목은 [Conventional Commits](https://www.conventionalcommits.org/) 형식 그대로 옮긴다.
 
-## M2: 입력이 나빠져도 무대를 지킨다 (2026-12-16)
+## M2: 입력이 나빠져도 무대를 지킨다 (2026-12-17)
 
 ### 기능
 
