@@ -32,6 +32,9 @@ namespace VirtualLive.Tests
         const float MeanAngleTolerance = 5f;
         const float ReceiveTimeout = 2f;
 
+        // 낮은 쪽 발목 높이가 T자세와 다른 정도의 중앙값 허용치(미터). 발 고정은 IK(M2)의 일이라 느슨하게 둔다.
+        const float FootFloorTolerance = 0.05f;
+
         const string DirectionsFile = "retarget_short_clip_directions.txt";
 
         // Evidence GIF용 녹화(커밋 안 함). 만드는 명령은 Docs/Evidence 연대표에 있다.
@@ -203,6 +206,12 @@ namespace VirtualLive.Tests
             var retargeter = bootstrap.Retargeter;
             Assert.That(retargeter.TargetCount, Is.EqualTo(StageLayout.Avatars.Length));
 
+            // 엉덩이 높이 정규화 확인: T자세(불러온 직후)의 발목 높이를 기준으로, 프레임마다 낮은 쪽 발목이
+            // 얼마나 뜨거나 가라앉는지 본다. 엉덩이 이동은 리그 비율(0.92 m)을 기준으로 옮기므로
+            // 연기자(서 있을 때 0.93 m)와 비율이 같으면 체형과 상관없이 발이 바닥 근처에 남는다.
+            var restAnkle = bootstrap.Rig.Avatars.ToDictionary(a => a.Spec.Name, a => LowerAnkleHeight(a.Instance));
+            var footOffsets = bootstrap.Rig.Avatars.ToDictionary(a => a.Spec.Name, _ => new List<float>());
+
             using var sender = new UdpClient(AddressFamily.InterNetwork);
             var stats = new AngleStats();
             var applied = 0;
@@ -220,10 +229,20 @@ namespace VirtualLive.Tests
                     foreach (var segment in directions[sequence])
                         stats.Add(avatar.Spec.Name, sequence, segment,
                             SegmentDirection(avatar.Instance.transform, humanoid.GetBoneTransform, segment));
+                    footOffsets[avatar.Spec.Name].Add(LowerAnkleHeight(avatar.Instance) - restAnkle[avatar.Spec.Name]);
                 }
             }
 
             Debug.Log("[RetargetTest] stage avatars vs BVH original\n" + stats.Report());
+            foreach (var kv in footOffsets)
+            {
+                var sorted = kv.Value.OrderBy(v => v).ToList();
+                var median = sorted[sorted.Count / 2];
+                Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                    "[RetargetTest] {0} lower ankle vs T-pose: rest {1:0.000} m, min {2:+0.000;-0.000} m, median {3:+0.000;-0.000} m, max {4:+0.000;-0.000} m",
+                    kv.Key, restAnkle[kv.Key], sorted.First(), median, sorted.Last()));
+                Assert.That(Mathf.Abs(median), Is.LessThan(FootFloorTolerance), $"{kv.Key}: feet float or sink");
+            }
             Assert.That(applied, Is.EqualTo(recording.Frames.Count));
             Assert.That(stats.Count, Is.EqualTo(recording.Frames.Count * 9 * StageLayout.Avatars.Length));
             Assert.That(stats.Max, Is.LessThan(MaxAngleTolerance), stats.Report());
@@ -425,6 +444,15 @@ namespace VirtualLive.Tests
                 }
             }
             Assert.Fail($"frame {sequence} not applied within {ReceiveTimeout} s (status {source.Status})");
+        }
+
+        // 아바타 루트 기준 두 발목 중 낮은 쪽의 높이.
+        static float LowerAnkleHeight(Vrm10Instance instance)
+        {
+            var root = instance.transform;
+            float Height(HumanBodyBones bone) =>
+                root.InverseTransformPoint(instance.Humanoid.GetBoneTransform(bone).position).y * root.lossyScale.y;
+            return Mathf.Min(Height(HumanBodyBones.LeftFoot), Height(HumanBodyBones.RightFoot));
         }
 
         static Quaternion[] Snapshot(NormalizedHumanoidRig rig)

@@ -76,11 +76,12 @@ namespace VirtualLive.Stage
         public const string FetchCommand = "python3 Tools/fetch_avatars.py";
         public const string DefaultAvatarDirectory = "Avatars/Downloaded"; // Application.dataPath 기준
 
-        // #7 결정: 체형 차이를 키우려고 Seed-san에 루트 균일 스케일 0.85를 건다.
+        // #7 결정(2026-12-16 다시 엶): VRoid AvatarSample A(1.558 m)와 C(1.767 m). 키가 21 cm 달라
+        // 스케일을 걸지 않는다. 화면 왼쪽(+X)에 키 큰 C를 세운다. 간격 1.7 m는 두 사람의 팔 길이(T자세 폭 평균 약 1.66 m)만큼이다.
         public static readonly StageAvatarSpec[] Avatars =
         {
-            new StageAvatarSpec("TwistSample", "VRM1_Constraint_Twist_Sample.vrm", 1.00f, 0.75f),
-            new StageAvatarSpec("SeedSan", "Seed-san.vrm", 0.85f, -0.75f),
+            new StageAvatarSpec("SampleA", "AvatarSample_A.vrm", 1.00f, -0.85f),
+            new StageAvatarSpec("SampleC", "AvatarSample_C.vrm", 1.00f, 0.85f),
         };
 
         // 3점 조명(키, 필, 백)과 림 라이트. 그림자는 키 라이트만 드리운다.
@@ -92,9 +93,9 @@ namespace VirtualLive.Stage
                 new Color(0.70f, 0.80f, 1.00f), 10f, 12f, 70f, LightShadows.None),
             new StageLightSpec("BackLight", new Vector3(0f, 4.2f, -3.0f), new Vector3(0f, 1.2f, 0.3f),
                 new Color(1.00f, 0.82f, 0.62f), 30f, 12f, 55f, LightShadows.None),
-            new StageLightSpec("RimLightLeft", new Vector3(3.0f, 2.4f, -2.4f), new Vector3(0.75f, 1.2f, 0f),
+            new StageLightSpec("RimLightLeft", new Vector3(3.0f, 2.4f, -2.4f), new Vector3(0.85f, 1.2f, 0f),
                 new Color(0.45f, 0.75f, 1.00f), 36f, 10f, 32f, LightShadows.None),
-            new StageLightSpec("RimLightRight", new Vector3(-3.0f, 2.4f, -2.4f), new Vector3(-0.75f, 1.2f, 0f),
+            new StageLightSpec("RimLightRight", new Vector3(-3.0f, 2.4f, -2.4f), new Vector3(-0.85f, 1.2f, 0f),
                 new Color(1.00f, 0.50f, 0.85f), 36f, 10f, 32f, LightShadows.None),
         };
 
@@ -106,7 +107,7 @@ namespace VirtualLive.Stage
         public static readonly StageShotSpec[] Shots =
         {
             new StageShotSpec(StageShot.Wide, new Vector3(0f, 1.45f, 5.6f), new Vector3(0f, 1.05f, 0f), 30f),
-            new StageShotSpec(StageShot.TwoShot, new Vector3(0f, 1.35f, 2.4f), new Vector3(0f, 1.3f, 0f), 36f),
+            new StageShotSpec(StageShot.TwoShot, new Vector3(0f, 1.4f, 2.8f), new Vector3(0f, 1.3f, 0f), 36f),
             new StageShotSpec(StageShot.LowAngle, new Vector3(0.9f, 0.5f, 3.2f), new Vector3(-0.1f, 1.15f, 0f), 38f),
         };
 

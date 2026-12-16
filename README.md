@@ -4,7 +4,7 @@
 
 [![M1 시연 영상: 두 아바타가 같은 안무를 추고 OBS로 송출된다](Docs/Evidence/2026-12-16-m1-demo/thumb.png)](https://youtu.be/Tr0TjjZMtlA)
 
-*시연 30초(유튜브). 왼쪽 VRM1_Constraint_Twist_Sample, 오른쪽 Seed-san(0.85배).*
+*M1 시연 30초(유튜브). 왼쪽 VRM1_Constraint_Twist_Sample, 오른쪽 Seed-san(0.85배). 지금 무대는 VRoid AvatarSample_C와 A다.*
 
 ## 되는 것
 
@@ -69,7 +69,7 @@ flowchart LR
 
 | 항목 | 결과 | 조건 |
 | --- | --- | --- |
-| 리타기팅 방향 오차 | 평균 2.3°, 최대 14.2° | 짧은 춤 클립(`dataset-1_dance-short_normal_001.bvh`) 64프레임(1초마다). 무대의 두 아바타(VRM1_Constraint_Twist_Sample, Seed-san 0.85배)에서 주요 뼈 9개(엉덩이→목, 위·아래팔, 허벅지, 정강이)의 방향을 BVH 원본 관절 위치로 계산한 방향과 비교했다. 표본 1152개. 최대는 Seed-san의 왼쪽 아래팔이다. PlayMode 테스트 `RetargetTests.Retarget_RecordedClip_BothStageAvatarsFollowSourceBoneDirections` |
+| 리타기팅 방향 오차 | 평균 2.2°, 최대 11.4° | 짧은 춤 클립(`dataset-1_dance-short_normal_001.bvh`) 64프레임(1초마다). 무대의 두 아바타(VRoid AvatarSample_A, AvatarSample_C)에서 주요 뼈 9개(엉덩이→목, 위·아래팔, 허벅지, 정강이)의 방향을 BVH 원본 관절 위치로 계산한 방향과 비교했다. 표본 1152개. 최대는 AvatarSample_A의 엉덩이→목이다. M1 무대(VRM1_Constraint_Twist_Sample, Seed-san 0.85배)에서는 평균 2.3°, 최대 14.2°였다. PlayMode 테스트 `RetargetTests.Retarget_RecordedClip_BothStageAvatarsFollowSourceBoneDirections` |
 
 ## 범위
 
@@ -80,7 +80,7 @@ flowchart LR
 이 저장소의 코드는 [MIT](LICENSE)다. 아래 데이터와 에셋은 예외이며 각자의 라이선스를 따른다. 전체 목록과 저장소에 넣는지 여부는 [Docs/Assets.md](Docs/Assets.md)에 있다.
 
 - **모션 데이터:** [Bandai-Namco-Research-Motiondataset](https://github.com/BandaiNamcoResearchInc/Bandai-Namco-Research-Motiondataset) © 2022 Bandai Namco Research Inc., [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). 춤 클립 두 개를 [MotionData/](MotionData/BandaiNamco/README.md)에 그대로 넣었다. 그 클립에서 만든 테스트 고정값(`Assets/Tests/EditMode/Fixtures/`의 `joint_stream_v1_*.bytes`, `Assets/Tests/PlayMode/Fixtures/`의 `retarget_short_clip*`)도 같은 CC BY-NC 4.0이다. 비상업 포트폴리오에만 쓴다.
-- **아바타:** Seed-san © VirtualCast, Inc. — [VRM Public License 1.0](https://vrm.dev/licenses/1.0/), VRM 사양 저장소 샘플. VRM1_Constraint_Twist_Sample (c) 2022 pixiv Inc. — VRM Public License 1.0, VRM 사양 저장소 샘플. 둘 다 저장소에 넣지 않고 `Tools/fetch_avatars.py`로 받는다.
+- **아바타:** 무대의 VRoid AvatarSample_A, AvatarSample_C — VRoid Project, [VRoid 샘플 모델 이용 조건](https://vroid.pixiv.help/hc/ja/articles/4402394424089). M1 기록과 시연 영상의 Seed-san © VirtualCast, Inc. — [VRM Public License 1.0](https://vrm.dev/licenses/1.0/), VRM 사양 저장소 샘플. VRM1_Constraint_Twist_Sample (c) 2022 pixiv Inc. — VRM Public License 1.0, VRM 사양 저장소 샘플. 모두 저장소에 넣지 않는다. 받는 법과 SHA-256은 `Tools/fetch_avatars.py`에 있다(VRoid 샘플은 로그인이 필요해 사람이 받는다).
 - **글꼴:** Noto Sans KR, [SIL Open Font License 1.1](Assets/VirtualLive/UI/Resources/VirtualLiveUI/Fonts/OFL.txt).
 
 ## 환경
