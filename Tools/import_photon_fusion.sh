@@ -26,12 +26,12 @@ fi
 
 mkdir -p "$ROOT/Logs"
 echo "importing $EXPECTED_NAME"
-# 갓 클론한 상태에서는 Fusion을 참조하는 테스트가 컴파일되지 않으므로 컴파일 오류를 무시하고 가져온다.
+# Fusion 테스트는 SDK가 있을 때만 컴파일되므로(FusionTestsGate) 갓 클론한 상태에서도 컴파일 오류 없이 가져온다.
 "$UNITY" -batchmode -nographics -quit -projectPath "$ROOT" \
-  -ignorecompilererrors -importPackage "$pkg" -logFile "$ROOT/Logs/import-photon-fusion.log"
+  -importPackage "$pkg" -logFile "$ROOT/Logs/import-photon-fusion.log"
 
 # 첫 가져오기에서는 Fusion이 설정 파일을 만들며 InitializeOnLoad 오류를 찍는다.
-# 한 번 더 열어 그 오류가 사라졌는지 본다.
+# 한 번 더 열어 그 오류가 사라졌는지 본다. 이때 FusionTestsGate가 Fusion 테스트의 csc.rsp를 만든다.
 "$UNITY" -batchmode -nographics -quit -projectPath "$ROOT" \
   -logFile "$ROOT/Logs/import-photon-fusion-reopen.log"
 if grep -qE 'error CS|Exception while executing InitializeOnLoad' "$ROOT/Logs/import-photon-fusion-reopen.log"; then

@@ -114,10 +114,8 @@ def editor(path=PROJECT, **extra):
 
 
 class PrerequisiteTests(unittest.TestCase):
-    def make_root(self, photon=True, avatars=run_demo.AVATAR_FILES, clip=True):
+    def make_root(self, avatars=run_demo.AVATAR_FILES, clip=True):
         tmp = Path(tempfile.mkdtemp())
-        if photon:
-            (tmp / run_demo.PHOTON_MARKER).mkdir(parents=True)
         (tmp / run_demo.AVATAR_DIR).mkdir(parents=True)
         for name in avatars:
             (tmp / run_demo.AVATAR_DIR / name).write_bytes(b"x")
@@ -130,11 +128,11 @@ class PrerequisiteTests(unittest.TestCase):
         root, clip = self.make_root()
         self.assertEqual(run_demo.missing_prerequisites(root, clip), [])
 
-    def test_missing_photon_names_import_command(self):
-        root, clip = self.make_root(photon=False)
-        missing = run_demo.missing_prerequisites(root, clip)
-        self.assertEqual(len(missing), 1)
-        self.assertIn("import_photon_fusion.sh", missing[0][1])
+    def test_photon_sdk_is_not_required(self):
+        # make_root는 Assets/Photon을 만들지 않는다. 데모는 SDK 없이 돈다(#57).
+        root, clip = self.make_root()
+        self.assertFalse((root / "Assets" / "Photon").exists())
+        self.assertEqual(run_demo.missing_prerequisites(root, clip), [])
 
     def test_missing_avatar_names_fetch_command_and_file(self):
         root, clip = self.make_root(avatars=["Seed-san.vrm"])
@@ -144,7 +142,7 @@ class PrerequisiteTests(unittest.TestCase):
         self.assertEqual(missing[0][1], "python3 Tools/fetch_avatars.py")
 
     def test_main_stops_before_touching_unity_when_missing(self):
-        root, clip = self.make_root(photon=False, avatars=[])
+        root, clip = self.make_root(avatars=[])
         err = io.StringIO()
         with mock.patch.object(run_demo, "ROOT", root), \
                 mock.patch.object(run_demo, "find_unity_cli") as find, \
@@ -153,7 +151,7 @@ class PrerequisiteTests(unittest.TestCase):
         self.assertEqual(code, 2)
         find.assert_not_called()
         self.assertIn("python3 Tools/fetch_avatars.py", err.getvalue())
-        self.assertIn("Tools/import_photon_fusion.sh", err.getvalue())
+        self.assertNotIn("import_photon_fusion.sh", err.getvalue())
 
     def test_avatar_files_match_stage_layout(self):
         layout = (ROOT / "Assets/VirtualLive/Stage/StageLayout.cs").read_text(encoding="utf-8")

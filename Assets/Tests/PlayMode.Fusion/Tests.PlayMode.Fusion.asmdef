@@ -1,0 +1,27 @@
+{
+  "name": "Tests.PlayMode.Fusion",
+  "rootNamespace": "VirtualLive.Tests",
+  "references": [
+    "UnityEngine.TestRunner",
+    "UnityEditor.TestRunner",
+    "Fusion.Unity"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": true,
+  "precompiledReferences": [
+    "nunit.framework.dll",
+    "Fusion.Runtime.dll",
+    "Fusion.Common.dll",
+    "Fusion.Log.dll",
+    "Fusion.Sockets.dll"
+  ],
+  "autoReferenced": false,
+  "defineConstraints": [
+    "UNITY_INCLUDE_TESTS",
+    "VIRTUALLIVE_FUSION_SDK"
+  ],
+  "versionDefines": [],
+  "noEngineReferences": false
+}
