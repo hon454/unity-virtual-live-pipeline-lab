@@ -6,6 +6,10 @@
 
 - 끊김(Dropout): 구간 동안 프레임을 보내지 않는다.
 - 가림(Occlusion): 구간 동안 관절 묶음의 신뢰도를 0으로 보낸다. 회전 값은 그대로 싣는다.
+- 떨림(Jitter): 관절 묶음의 로컬 회전마다 작은 무작위 회전을 오른쪽에 곱한다(관절 자기 축 기준).
+  무작위 회전은 프레임마다 새로 뽑는 회전 벡터이고, 세 성분이 서로 독립인 평균 0 정규 분포라
+  방향은 고르고 크기는 세기 σ(도)가 회전각의 RMS가 되게 성분마다 표준 편차 σ/√3이다.
+  기본은 실행 내내 떨리고, RATE:SECONDS를 주면 끊김·가림과 같은 방식의 구간 동안만 떨린다.
 
 구간은 프레임마다 확률 p로 시작하고 정해진 길이(프레임 수)만큼 이어진다. 구간 사이의 간격은
 기하 분포라 평균이 1/p이고, 결함이 든 프레임의 비율이 rate가 되게 p = rate / (길이 × (1 - rate))로
@@ -17,6 +21,7 @@
 """
 
 import json
+import math
 import random
 
 # 반다이남코 클립(BVH 원본 관절 이름) 기준의 관절 묶음. 묶음 대신 관절 이름을 +로 이어 줘도 된다.
@@ -27,6 +32,8 @@ JOINT_GROUPS = {
     "right-leg": ("UpperLeg_R", "LowerLeg_R", "Foot_R", "Toes_R"),
     "head": ("Neck", "Head"),
 }
+
+ALL_JOINTS = "all"  # 떨림에서 모든 관절을 뜻하는 묶음 이름
 
 LOG_FORMAT = 1
 
@@ -137,6 +144,97 @@ class Occlusion:
         return [frame]
 
 
+def _quat_mul(a, b):
+    ax, ay, az, aw = a
+    bx, by, bz, bw = b
+    return (
+        aw * bx + ax * bw + ay * bz - az * by,
+        aw * by - ax * bz + ay * bw + az * bx,
+        aw * bz + ax * by - ay * bx + az * bw,
+        aw * bw - ax * bx - ay * by - az * bz,
+    )
+
+
+def _rotation_vector_quat(vx, vy, vz):
+    """회전 벡터(라디안, 방향이 축, 길이가 각) → 쿼터니언 (x, y, z, w)."""
+    angle = math.sqrt(vx * vx + vy * vy + vz * vz)
+    if angle < 1e-12:
+        return (0.0, 0.0, 0.0, 1.0)
+    s = math.sin(angle * 0.5) / angle
+    return (vx * s, vy * s, vz * s, math.cos(angle * 0.5))
+
+
+class Jitter:
+    """joints(관절 이름, 또는 ALL_JOINTS)의 로컬 회전에 작은 무작위 회전을 곱한다.
+
+    degrees는 프레임마다 뽑는 무작위 회전각의 RMS(도)다. rate가 None이면 실행 내내 떨리고,
+    아니면 rate·seconds의 구간 동안만 떨린다. 구간 난수와 잡음 난수는 따로 둬서 잡음을 몇 개
+    뽑든 구간 위치가 바뀌지 않는다. 신뢰도는 건드리지 않는다.
+    """
+
+    kind = "jitter"
+
+    def __init__(self, joints, degrees, frame_interval, skeletons, rate=None, seconds=None,
+                 seed=0, index=0, log=None, name=None):
+        _check_degrees(degrees)
+        if rate is not None:
+            _check(rate, seconds)
+        self.joints = tuple(joints)
+        self.name = name or "+".join(self.joints)
+        self.degrees = degrees
+        self.rate = rate
+        self.seconds = seconds
+        self.segments = None
+        if rate is not None:
+            self.segments = _Segments(_rng(seed, self.kind, index), rate,
+                                      _segment_frames(seconds, frame_interval))
+        self.noise = _rng(seed, self.kind + "-noise", index)
+        self.sigma = math.radians(degrees) / math.sqrt(3.0)  # 성분마다의 표준 편차
+        self.log = log
+        self.key = f"{self.kind}:{index}"
+        self._indices = {}
+        for skeleton_id, names in skeletons.items():
+            if self.joints == (ALL_JOINTS,):
+                found = list(range(len(names)))
+            else:
+                found = [i for i, n in enumerate(names) if n in self.joints]
+            if not found:
+                raise ValueError(f"jitter group {self.name}: no joint of {list(self.joints)} "
+                                 f"in skeleton {skeleton_id:08x}")
+            self._indices[skeleton_id] = found
+
+    def describe(self):
+        out = {"kind": self.kind, "group": self.name, "joints": list(self.joints),
+               "degrees": self.degrees, "distribution": "gaussian-rotation-vector-rms"}
+        if self.segments is not None:
+            out.update({"rate": self.rate, "seconds": self.seconds,
+                        "frames": self.segments.frames})
+        return out
+
+    def __call__(self, frame):
+        active = self.segments.next() if self.segments is not None else True
+        if not active or self.degrees == 0:
+            if self.log:
+                self.log.clear(self.key)
+            return [frame]
+        rotations = list(frame.rotations)
+        for i in self._indices.get(frame.skeleton_id, []):
+            noise = _rotation_vector_quat(self.noise.gauss(0.0, self.sigma),
+                                          self.noise.gauss(0.0, self.sigma),
+                                          self.noise.gauss(0.0, self.sigma))
+            rotations[i] = _quat_mul(rotations[i], noise)
+        frame.rotations = rotations
+        if self.log:
+            self.log.mark(self.key, self.kind, frame.sequence, list(self.joints),
+                          degrees=self.degrees)
+        return [frame]
+
+
+def _check_degrees(degrees):
+    if not 0 <= degrees <= 180 or math.isnan(degrees):
+        raise ValueError("jitter degrees must be in [0, 180]")
+
+
 def _check(rate, seconds):
     if not 0 <= rate < 1:
         raise ValueError("rate must be in [0, 1)")
@@ -152,6 +250,7 @@ class FaultLog:
         {"type": "fault", "kind": "occlusion", "joints": ["UpperArm_L", ...],
          "first_sequence": 120, "last_sequence": 134, "frames": 15,
          "start_micros": ..., "end_micros": ...}
+    떨림 구간 줄에는 "degrees"(회전각의 RMS, 도)가 더 붙는다. 관절이 모든 관절이면 joints는 ["all"]이다.
     sequence는 프레임 패킷의 시퀀스(양 끝 포함)다. 끊김 구간의 시퀀스는 받는 쪽에 오지 않는다.
     *_micros는 그 구간의 첫·마지막 프레임을 처리한 때의 송신 기기 벽시계로, 패킷의 t0와 같은 시계다.
     close()에서 아직 끝나지 않은 구간은 "open": true를 붙여 쓴다.
@@ -167,11 +266,12 @@ class FaultLog:
         self._emit({"type": "config", "format": LOG_FORMAT, "seed": seed,
                     "faults": [s.describe() for s in stages]})
 
-    def mark(self, key, kind, sequence, joints):
+    def mark(self, key, kind, sequence, joints, **extra):
+        """extra는 구간을 열 때 joints 다음에 붙는 필드다(떨림의 degrees)."""
         now = self.clock()
         segment = self._open.get(key)
         if segment is None:
-            self._open[key] = {"type": "fault", "kind": kind, "joints": joints,
+            self._open[key] = {"type": "fault", "kind": kind, "joints": joints, **extra,
                                "first_sequence": sequence, "last_sequence": sequence, "frames": 1,
                                "start_micros": now, "end_micros": now}
             return
@@ -223,13 +323,44 @@ def parse_occlusion(text):
     return group, joints, rate, seconds
 
 
-def build_stages(dropout, occlusions, seed, frame_interval, skeletons, log=None):
-    """옵션으로 결함 단계 목록을 만든다. 가림을 먼저, 끊김을 나중에 둔다.
+def parse_jitter(text):
+    """'GROUP:DEGREES[:RATE:SECONDS]' (예: all:2, left-arm:5:0.2:1.0)
+    → (묶음 이름, 관절 이름들, degrees, rate 또는 None, seconds 또는 None).
+
+    GROUP은 all(모든 관절), JOINT_GROUPS의 이름, 관절 이름을 +로 이은 것 중 하나다.
+    RATE:SECONDS가 없으면 실행 내내 떨린다.
+    """
+    parts = text.split(":")
+    if len(parts) not in (2, 4):
+        raise ValueError(f"--fault-jitter takes GROUP:DEGREES[:RATE:SECONDS], got {text!r}")
+    group = parts[0]
+    if group == ALL_JOINTS:
+        joints = (ALL_JOINTS,)
+    else:
+        joints = JOINT_GROUPS.get(group) or tuple(j for j in group.split("+") if j)
+    if not joints:
+        raise ValueError(f"empty jitter group in {text!r}")
+    degrees = float(parts[1])
+    _check_degrees(degrees)
+    rate = seconds = None
+    if len(parts) == 4:
+        rate, seconds = float(parts[2]), float(parts[3])
+        _check(rate, seconds)
+    return group, joints, degrees, rate, seconds
+
+
+def build_stages(dropout, occlusions, seed, frame_interval, skeletons, log=None, jitters=()):
+    """옵션으로 결함 단계 목록을 만든다. 떨림, 가림, 끊김 순서로 둔다.
 
     dropout: (rate, seconds) 또는 None. occlusions: parse_occlusion 결과의 목록.
-    rate가 0인 결함은 넣지 않는다.
+    jitters: parse_jitter 결과의 목록. rate나 세기가 0인 결함은 넣지 않는다.
+    떨림을 가림 앞에 둬서, 가린 관절에도 떨린 회전 값이 실린다.
     """
     stages = []
+    for i, (group, joints, degrees, rate, seconds) in enumerate(jitters):
+        if degrees > 0 and (rate is None or rate > 0):
+            stages.append(Jitter(joints, degrees, frame_interval, skeletons, rate=rate,
+                                 seconds=seconds, seed=seed, index=i, log=log, name=group))
     for i, (group, joints, rate, seconds) in enumerate(occlusions):
         if rate > 0:
             stages.append(Occlusion(joints, rate, seconds, frame_interval, skeletons,

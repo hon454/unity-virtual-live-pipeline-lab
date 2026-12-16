@@ -393,6 +393,8 @@ def fault_args(args):
         out += ["--fault-dropout", args.fault_dropout]
     for occlusion in args.fault_occlusion:
         out += ["--fault-occlusion", occlusion]
+    for jitter in args.fault_jitter:
+        out += ["--fault-jitter", jitter]
     if out and args.seed is not None:
         out = ["--seed", str(args.seed)] + out
     return out
@@ -412,6 +414,8 @@ def main(argv=None):
     parser.add_argument("--fault-dropout", metavar="RATE:SECONDS", help="송신기 끊김 결함 (예: 0.05:0.5)")
     parser.add_argument("--fault-occlusion", action="append", default=[], metavar="GROUP:RATE:SECONDS",
                         help="송신기 가림 결함, 여러 번 줄 수 있다 (예: left-arm:0.1:1.0)")
+    parser.add_argument("--fault-jitter", action="append", default=[], metavar="GROUP:DEGREES[:RATE:SECONDS]",
+                        help="송신기 떨림 결함, 여러 번 줄 수 있다 (예: all:2)")
     args = parser.parse_args(argv)
 
     missing = missing_prerequisites(ROOT, args.clip)
