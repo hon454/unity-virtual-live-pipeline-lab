@@ -1,3 +1,4 @@
+import math
 import socket
 import time
 import unittest
@@ -130,8 +131,10 @@ class PlaylistTests(unittest.TestCase):
         self.assertEqual(len(ids), 2)
         order = "".join(ids[f.skeleton_id] for f in frames)
         self.assertEqual(order, "AAABBAAABBA")
-        # 루트 위치는 프레임 번호(Xposition)를 따라간다
-        self.assertEqual([f.root_position[0] for f in frames], [0, 1, 2, 0, 1, 0, 1, 2, 0, 1, 0])
+        # 루트 위치는 프레임 번호(Xposition)를 따라가되, 경계에서는 직전 자리에서 이어진다
+        xs = [f.root_position[0] for f in frames]
+        self.assertEqual(xs[:3], [0, 1, 2])
+        self.assertAlmostEqual(xs[3], 2, places=5)  # B의 첫 프레임은 A의 마지막 자리
         self.assertEqual([f.sequence for f in frames], list(range(11)))
 
     def test_skeleton_sent_first_on_change_and_every_second(self):
@@ -167,6 +170,98 @@ class PlaylistTests(unittest.TestCase):
             self.assertAlmostEqual(got, want, places=6)
         for got, want in zip(frame.root_position, clip.frames[0][6:9]):
             self.assertAlmostEqual(got, want, places=3)
+
+
+def tiny_walk(frames, step=1.0, frame_time=0.1, suffix=""):
+    """x로 프레임마다 step씩 걷고 높이(Y)가 프레임마다 바뀌는 클립."""
+    rows = "\n".join(f"{i * step} {90 + i % 3} {-i * step} 0 0 0 0 0 0" for i in range(frames))
+    text = TINY.format(suffix=suffix, length=10, frames=frames, frame_time=frame_time, rows=rows)
+    return bvh_reader.parse(text, f"walk{suffix}")
+
+
+def horizontal_step(a, b):
+    return math.hypot(b[0] - a[0], b[2] - a[2])
+
+
+def roots(playlist, count):
+    out = []
+    for _ in range(count):
+        out.append(playlist.pose()[0])
+        playlist.advance()
+    return out
+
+
+class RootContinuityTests(unittest.TestCase):
+    def test_lap_boundary_continues_from_previous_frame(self):
+        clip = tiny_walk(frames=100)  # 10초, 한 프레임 1 이동, 끝과 처음 차이 99
+        playlist = sender_mod.Playlist([sender_mod.ClipStream(clip, "t")])
+        path = roots(playlist, 300)
+        steps = [horizontal_step(a, b) for a, b in zip(path, path[1:])]
+        # 경계에서 한 프레임 이동량(1) 수준을 넘지 않는다. 이어 붙이지 않으면 경계에서 99·√2 튄다
+        self.assertLessEqual(steps[99], 1.0 + 1e-6)
+        self.assertLessEqual(steps[199], 1.0 + 1e-6)
+        # 되돌아가는 동안에도 순간 이동은 없다
+        self.assertLess(max(steps), 5.0, max(steps))
+
+    def test_height_keeps_clip_value(self):
+        clip = tiny_walk(frames=100)
+        playlist = sender_mod.Playlist([sender_mod.ClipStream(clip, "t")])
+        path = roots(playlist, 250)
+        for i, root in enumerate(path):
+            self.assertAlmostEqual(root[1], clip.frames[i % 100][1], places=5)
+
+    def test_returns_to_clip_position_after_blend(self):
+        clip = tiny_walk(frames=100)
+        stream = sender_mod.ClipStream(clip, "t")
+        playlist = sender_mod.Playlist([stream], blend_speed=60.0, blend_min=1.0)
+        path = roots(playlist, 200)
+        # 거리 99·√2 ≈ 140 → 1.5 × 140 / 60 ≈ 3.5초 = 35프레임 뒤에는 클립 위치 그대로다
+        for i in range(140, 200):
+            want = stream.pose(i - 100)[0]
+            for got, w in zip(path[i], want):
+                self.assertAlmostEqual(got, w, places=5)
+
+    def test_chained_clips_follow_same_rule(self):
+        a = tiny_walk(frames=50, suffix="A")
+        b = tiny_walk(frames=40, step=-2.0, suffix="B")
+        playlist = sender_mod.Playlist([sender_mod.ClipStream(a, "t"), sender_mod.ClipStream(b, "t")])
+        path = roots(playlist, 200)
+        steps = [horizontal_step(x, y) for x, y in zip(path, path[1:])]
+        for boundary in (49, 89, 139, 179):  # A→B, B→A, A→B, B→A
+            self.assertLessEqual(steps[boundary], 2.0 * math.sqrt(2) + 1e-6, boundary)
+
+    def test_stays_on_stage_over_many_laps(self):
+        # 보간이 클립보다 길어도 오프셋이 바퀴마다 쌓이지 않는다
+        clip = tiny_walk(frames=5)
+        playlist = sender_mod.Playlist([sender_mod.ClipStream(clip, "t")], blend_speed=1.0)
+        path = roots(playlist, 500)
+        self.assertLess(max(math.hypot(r[0], r[2]) for r in path), 10.0)
+
+    def test_static_clip_is_not_offset(self):
+        moving = tiny_walk(frames=10, suffix="A")
+        rows = "\n".join("0 0 0 0 0 0 0 0 0" for _ in range(10))  # 위치 채널이 늘 0
+        static = bvh_reader.parse(TINY.format(suffix="B", length=10, frames=10, frame_time=0.1, rows=rows))
+        playlist = sender_mod.Playlist([sender_mod.ClipStream(moving, "t"),
+                                        sender_mod.ClipStream(static, "t")])
+        path = roots(playlist, 20)
+        self.assertEqual([r[0] for r in path[10:]], [0.0] * 10)
+
+    def test_default_clips_have_no_jump(self):
+        # 기본 두 클립을 두 바퀴 돌린다. 짧은 클립 끝 → 긴 클립 처음(약 0.2 m),
+        # 긴 클립 끝 → 짧은 클립 처음(약 2.7 m)의 차이가 프레임 사이 이동으로 나타나지 않는다.
+        streams = [sender_mod.ClipStream(bvh_reader.load(p), "t") for p in sender_mod.DEFAULT_CLIPS]
+        total = sum(s.frame_count for s in streams)
+        clip_max = 0.0
+        for stream in streams:
+            clip_path = [stream.pose(i)[0] for i in range(stream.frame_count)]
+            clip_max = max(clip_max, max(horizontal_step(a, b) for a, b in zip(clip_path, clip_path[1:])))
+        path = roots(sender_mod.Playlist(streams), 2 * total + 1)
+        steps = [horizontal_step(a, b) for a, b in zip(path, path[1:])]
+        first = streams[0].frame_count
+        for boundary in (first - 1, total - 1, total + first - 1, 2 * total - 1):
+            self.assertLess(steps[boundary], 1.0, boundary)  # 1 cm 미만
+        # 경계 뒤 보간 중에도 클립 안에서 가장 빠른 한 프레임 이동을 넘지 않는다
+        self.assertLessEqual(max(steps), clip_max + 1e-3)
 
 
 class StageTests(unittest.TestCase):
