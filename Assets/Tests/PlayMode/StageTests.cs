@@ -40,8 +40,7 @@ namespace VirtualLive.Tests
 
         IEnumerator BuildOrIgnore(StageBootstrap bootstrap)
         {
-            if (StageLayout.Avatars.Any(a => !File.Exists(Path.Combine(bootstrap.AvatarDirectory, a.FileName))))
-                Assert.Ignore($"stage avatars missing: run `{StageLayout.FetchCommand}`");
+            PlayModeTestSupport.IgnoreIfStageAvatarsMissing(bootstrap);
             yield return bootstrap.Build();
             Assert.That(bootstrap.Status, Is.EqualTo(StageStatus.Ready));
             for (var i = 0; i < SettleFrames; i++) yield return null;
@@ -178,55 +177,28 @@ namespace VirtualLive.Tests
             director.Cut(StageLayout.FirstShot);
         }
 
-        // 에디터는 셰이더를 비동기로 컴파일하고 그동안 하늘색 대체 셰이더로 그린다. 구도마다 한 번씩 그려 컴파일을 일으키고 끝나기를 기다린다.
+        // 구도마다 한 번씩 그려 셰이더 컴파일을 일으키고, 끝나기를 기다린다.
         static IEnumerator WaitForShaders(Camera camera)
         {
-#if UNITY_EDITOR
             var director = camera.GetComponentInParent<StageCameraDirector>();
-            var rt = new RenderTexture(64, 36, 24, RenderTextureFormat.ARGB32);
-            camera.targetTexture = rt;
             foreach (var spec in StageLayout.Shots)
             {
                 director.Cut(spec.Shot);
                 yield return null;
                 yield return null;
-                camera.Render();
+                PlayModeTestSupport.RenderScratch(camera);
             }
-            camera.targetTexture = null;
-            Object.Destroy(rt);
-            var deadline = Time.realtimeSinceStartup + 60f;
-            while (UnityEditor.ShaderUtil.anythingCompiling && Time.realtimeSinceStartup < deadline) yield return null;
-            Assert.That(UnityEditor.ShaderUtil.anythingCompiling, Is.False, "shaders still compiling after 60 s");
-#endif
-            yield return null;
+            yield return PlayModeTestSupport.WaitForShaders(() => PlayModeTestSupport.RenderScratch(camera));
         }
 
         static (float center, float corner) RenderPng(Camera camera, string path)
         {
             const int width = 1280, height = 720;
-            var rt = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32);
-            var previousTarget = camera.targetTexture;
-            camera.targetTexture = rt;
-            camera.Render();
-            camera.targetTexture = previousTarget;
-
-            var previous = RenderTexture.active;
-            RenderTexture.active = rt;
-            var tex = new Texture2D(width, height, TextureFormat.RGB24, false);
-            tex.ReadPixels(new Rect(0, 0, width, height), 0, 0);
-            tex.Apply();
-            RenderTexture.active = previous;
-            File.WriteAllBytes(path, tex.EncodeToPNG());
-
-            float Luma(int x0, int y0, int w, int h)
-            {
-                var px = tex.GetPixels(x0, y0, w, h);
-                return px.Average(c => 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b);
-            }
-            var center = Luma(width / 2 - 160, height / 2 - 120, 320, 240);
-            var corner = Luma(0, height - 60, 120, 60);
+            var tex = PlayModeTestSupport.ReadCamera(camera, width, height);
+            PlayModeTestSupport.SavePng(tex, path);
+            var center = PlayModeTestSupport.Luma(tex, width / 2 - 160, height / 2 - 120, 320, 240);
+            var corner = PlayModeTestSupport.Luma(tex, 0, height - 60, 120, 60);
             Object.Destroy(tex);
-            Object.Destroy(rt);
             return (center, corner);
         }
 

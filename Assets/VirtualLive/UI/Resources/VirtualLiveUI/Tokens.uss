@@ -18,6 +18,7 @@
     --vl-space-6: 24px;
     --vl-radius: 10px;
     --vl-border-width: 1px;
+    --vl-size-panel-min-width: 220px;
 
     --vl-font-size-caption: 13px;
     --vl-font-size-body: 16px;

@@ -20,7 +20,6 @@ namespace VirtualLive.Tests
     // 표는 Docs/Avatars/comparison.md에 옮겨 적는다. 아바타는 `python3 Tools/fetch_avatars.py`로 받는다.
     public sealed class AvatarComparisonTests
     {
-        const string DownloadDir = "Assets/Avatars/Downloaded";
         const string OutputDir = "Logs/avatar-compare";
         const int SettleFrames = 30;
         const string MToon10Shader = "VRM10/Universal Render Pipeline/MToon10";
@@ -51,10 +50,7 @@ namespace VirtualLive.Tests
         [UnityTest]
         public IEnumerator Candidates_LoadAsVrm10_AndProduceComparisonTable()
         {
-            var dir = Path.GetFullPath(DownloadDir);
-            var files = Directory.Exists(dir)
-                ? Directory.GetFiles(dir, "*.vrm").OrderBy(f => f, StringComparer.Ordinal).ToArray()
-                : Array.Empty<string>();
+            var files = PlayModeTestSupport.DownloadedAvatars();
             if (files.Length < 2)
                 Assert.Ignore("need at least two avatars: run `python3 Tools/fetch_avatars.py`");
 
@@ -257,21 +253,12 @@ namespace VirtualLive.Tests
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = new Color(0.55f, 0.57f, 0.6f);
 
-            var rt = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32);
-            cam.targetTexture = rt;
-            cam.Render();
-            var prev = RenderTexture.active;
-            RenderTexture.active = rt;
-            var tex = new Texture2D(width, height, TextureFormat.RGB24, false);
-            tex.ReadPixels(new Rect(0, 0, width, height), 0, 0);
-            tex.Apply();
-            RenderTexture.active = prev;
-            File.WriteAllBytes(pngPath, tex.EncodeToPNG());
+            PlayModeTestSupport.SaveCameraPng(cam, pngPath, width, height);
             Debug.Log("[AvatarCompare] lineup left to right: " +
                       string.Join(", ", order.Select(i => rows[i].File)) + $" -> {pngPath}");
 
-            cam.targetTexture = null;
-            Object.Destroy(tex); Object.Destroy(rt); Object.Destroy(camGo); Object.Destroy(lightGo);
+            Object.Destroy(camGo);
+            Object.Destroy(lightGo);
         }
     }
 }

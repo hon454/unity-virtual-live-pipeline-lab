@@ -62,7 +62,7 @@
     position: absolute;
     top: var(--vl-space-6);
     right: var(--vl-space-6);
-    min-width: 220px;
+    min-width: var(--vl-size-panel-min-width);
 }
 
 /* 최근 구간에 받은 프레임이 없을 때 */

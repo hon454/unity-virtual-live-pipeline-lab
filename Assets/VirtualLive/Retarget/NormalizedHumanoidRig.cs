@@ -73,14 +73,13 @@ namespace VirtualLive.Retarget
         public Transform Root { get; }
         public Avatar Avatar { get; }
 
-        /// <summary>Bones the rig has, parents first.</summary>
-        public static IEnumerable<HumanBodyBones> Bones
-        {
-            get
-            {
-                foreach (var joint in Joints) yield return joint.Bone;
-            }
-        }
+        static readonly HumanBodyBones[] BoneArray = Array.ConvertAll(Joints, joint => joint.Bone);
+
+        /// <summary>
+        /// Bones the rig has, parents first. Index it in a <c>for</c> loop on per-frame paths;
+        /// <c>foreach</c> over the interface allocates an enumerator.
+        /// </summary>
+        public static IReadOnlyList<HumanBodyBones> Bones => BoneArray;
 
         public NormalizedHumanoidRig(Transform parent, string name = "NormalizedHumanoidRig")
         {

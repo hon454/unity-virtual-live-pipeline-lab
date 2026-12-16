@@ -8,7 +8,7 @@
   다른 체크아웃(main이나 다른 워크트리)의 에디터는 건드리지 않는다. 모든 명령에 --project-path를 준다.
 - 끝나는 때: Ctrl+C, --duration이 지남, 에디터에서 Play를 끔, 에디터나 송신기가 꺼짐.
   끝나면 송신기를 멈추고, 아직 Play 중이면 Play를 끈다. --batchmode로 이 명령이 연 에디터는 닫는다.
-  창이 있는 에디터는 열어 둔다.
+  에디터가 열리는 중에 Ctrl+C를 눌러도 그 batchmode 에디터를 멈춘다. 창이 있는 에디터는 열어 둔다.
 - Photon SDK나 아바타 파일이 없으면 준비 명령을 알려 주고 아무것도 띄우지 않는다.
 
 무대는 MotionSource가 비어 있으면 UDP 39600에서 BVH 소스를 직접 연다(StageBootstrap).
@@ -98,10 +98,12 @@ def find_line(entries, needles):
 class UnityCli:
     """Unity CLI를 이 프로젝트에만 묶어 부른다. run은 테스트에서 바꿔 낄 수 있다."""
 
-    def __init__(self, exe, project, run=subprocess.run):
+    def __init__(self, exe, project, run=subprocess.run, popen=subprocess.Popen, killpg=os.killpg):
         self.exe = exe
         self.project = str(project)
         self._run = run
+        self._popen = popen
+        self._killpg = killpg
 
     def _call(self, args, timeout=60):
         proc = self._run(
@@ -130,7 +132,26 @@ class UnityCli:
         args = ["open", self.project, "--until-ready", "--timeout", str(int(timeout))]
         if batchmode:
             args.append("--batchmode")
-        code, out, err = self._call(args, timeout=timeout + 30)
+        # `unity open`이 띄운 에디터는 그 자식이고 같은 프로세스 그룹에 든다. 새 세션으로 띄워 터미널의
+        # Ctrl+C가 이 명령에만 오게 하고, 열리는 중에 멈추면 batchmode 에디터까지 그룹째 멈춘다.
+        proc = self._popen(
+            [self.exe, "--no-banner", "--non-interactive", *args],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            start_new_session=True,
+        )
+        try:
+            out, err = proc.communicate(timeout=timeout + 30)
+        except BaseException as e:  # Ctrl+C, SIGTERM, 시간 초과
+            self._stop_opening(proc, batchmode)
+            for pipe in (proc.stdout, proc.stderr):
+                if pipe is not None:
+                    pipe.close()
+            if isinstance(e, subprocess.TimeoutExpired):
+                raise DemoError(f"에디터가 {timeout + 30:.0f}초 안에 열리지 않았다.") from None
+            raise
+        code = proc.returncode
         if code != 0:
             text = (err or out).strip()
             hint = ""
@@ -153,6 +174,39 @@ class UnityCli:
             message = "; ".join(e.get("message", "") for e in errors or []) or (err or out).strip()
             raise DemoError(f"`unity command {' '.join(args)}` 실패: {message}")
         return result
+
+    def _stop_opening(self, proc, batchmode, grace=30.0):
+        """열던 `unity open`을 멈춘다. batchmode면 그 프로세스 그룹(CLI와 에디터)을 SIGTERM으로, 그래도 남으면
+        SIGKILL로 멈춘다. 창이 있는 에디터는 사용자가 쓰려던 것이라 남기고 CLI만 멈춘다."""
+        if not batchmode:
+            if proc.poll() is None:
+                proc.terminate()
+                proc.wait()
+            return
+        if not self._stop_group(proc, signal.SIGTERM, grace):
+            self._stop_group(proc, signal.SIGKILL, 5.0)
+        try:
+            proc.wait(timeout=5)  # 끝난 CLI를 거둔다
+        except subprocess.TimeoutExpired:
+            pass
+        print("열던 batchmode 에디터를 멈췄다.")
+
+    def _stop_group(self, proc, sig, timeout):
+        """그룹에 sig를 보내고 그룹이 빌 때까지 기다린다. 비면 True."""
+        try:
+            self._killpg(proc.pid, sig)
+        except ProcessLookupError:
+            return True
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            proc.poll()  # CLI를 거둬야 그룹에 좀비가 남지 않는다
+            try:
+                self._killpg(proc.pid, 0)
+            except (ProcessLookupError, PermissionError):
+                # macOS는 그룹에 좀비만 남으면 EPERM을 준다. 어느 쪽이든 살아 있는 프로세스가 없다.
+                return True
+            time.sleep(0.2)
+        return False
 
     def close(self, timeout=30):
         self._call(["close", self.project, "--timeout", str(int(timeout))], timeout=timeout + 15)

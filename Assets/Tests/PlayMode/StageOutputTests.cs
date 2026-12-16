@@ -28,9 +28,6 @@ namespace VirtualLive.Tests
         const string OutputDir = "Logs/output";
         const double FakeDelay = 0.040;
 
-        static readonly string FixtureDir = Path.Combine(Application.dataPath, "Tests", "PlayMode", "Fixtures");
-        const string RecordingFile = "retarget_short_clip.bytes";
-
         readonly List<GameObject> _objects = new List<GameObject>();
         readonly List<IDisposable> _disposables = new List<IDisposable>();
         readonly List<Object> _destroy = new List<Object>();
@@ -200,8 +197,7 @@ namespace VirtualLive.Tests
             var host = NewObject("StageOutputTest");
             var bootstrap = host.AddComponent<StageBootstrap>();
             bootstrap.BuildOnStart = false;
-            if (StageLayout.Avatars.Any(a => !File.Exists(Path.Combine(bootstrap.AvatarDirectory, a.FileName))))
-                Assert.Ignore($"stage avatars missing: run `{StageLayout.FetchCommand}`");
+            PlayModeTestSupport.IgnoreIfStageAvatarsMissing(bootstrap);
             bootstrap.MotionSource = source;
             var serverName = "VirtualLive Test " + Guid.NewGuid().ToString("N").Substring(0, 8);
             var output = host.AddComponent<StageOutput>();
@@ -210,7 +206,7 @@ namespace VirtualLive.Tests
             Assert.That(bootstrap.Status, Is.EqualTo(StageStatus.Ready));
 
             // 녹화 클립을 30 fps로 루프백 UDP로 흘린다(송신기와 같은 패킷).
-            using var sender = new RecordingSender(Path.Combine(FixtureDir, RecordingFile), source.Port);
+            using var sender = new RecordingSender(PlayModeTestSupport.RetargetRecordingPath, source.Port);
 
             yield return WaitUntil(() => output.Server != null, 2f, "Syphon server not created");
             var camera = bootstrap.Director.OutputCamera;
@@ -227,7 +223,7 @@ namespace VirtualLive.Tests
             Assert.That(server.SourceCamera, Is.SameAs(camera));
             Assert.That(server.CaptureMethod, Is.EqualTo(CaptureMethod.Camera));
             void Send() => RenderAndPublish(camera, server);
-            yield return WaitForShaders(Send);
+            yield return PlayModeTestSupport.WaitForShaders(Send);
 
             yield return WaitUntil(() => SyphonServerDirectory.ServerNames.Any(n => n.EndsWith(serverName)), 5f,
                 $"server \"{serverName}\" not listed: {string.Join(", ", SyphonServerDirectory.ServerNames)}", Send);
@@ -276,14 +272,13 @@ namespace VirtualLive.Tests
             var host = NewObject("StageOverlayEvidence");
             var bootstrap = host.AddComponent<StageBootstrap>();
             bootstrap.BuildOnStart = false;
-            if (StageLayout.Avatars.Any(a => !File.Exists(Path.Combine(bootstrap.AvatarDirectory, a.FileName))))
-                Assert.Ignore($"stage avatars missing: run `{StageLayout.FetchCommand}`");
+            PlayModeTestSupport.IgnoreIfStageAvatarsMissing(bootstrap);
             bootstrap.MotionSource = source;
             var output = host.AddComponent<StageOutput>();
             output.ServerName = "VirtualLive Evidence";
             yield return bootstrap.Build();
             Assert.That(bootstrap.Status, Is.EqualTo(StageStatus.Ready));
-            using var sender = new RecordingSender(Path.Combine(FixtureDir, RecordingFile), source.Port);
+            using var sender = new RecordingSender(PlayModeTestSupport.RetargetRecordingPath, source.Port);
 
             // 무대 카메라와 지연 표시를 같은 1280x720 RenderTexture에 그린다(무대 먼저, 패널은 지우지 않고 위에).
             var rt = new RenderTexture(1280, 720, 24, RenderTextureFormat.ARGB32);
@@ -293,7 +288,7 @@ namespace VirtualLive.Tests
             camera.targetTexture = rt;
             output.Overlay.PanelSettings.targetTexture = rt;
             output.Overlay.PanelSettings.clearColor = false;
-            yield return WaitForShaders(() => camera.Render());
+            yield return PlayModeTestSupport.WaitForShaders(() => camera.Render());
 
             var until = Time.realtimeSinceStartup + 3f; // 지연 창이 찰 때까지
             var panelsRendered = true;
@@ -355,44 +350,13 @@ namespace VirtualLive.Tests
             return true;
         }
 
-        static IEnumerator WaitForShaders(Action eachFrame)
-        {
-            yield return null;
-            eachFrame();
-#if UNITY_EDITOR
-            var deadline = Time.realtimeSinceStartup + 60f;
-            while (UnityEditor.ShaderUtil.anythingCompiling && Time.realtimeSinceStartup < deadline)
-            {
-                yield return null;
-                eachFrame();
-            }
-#endif
-            for (var i = 0; i < 5; i++)
-            {
-                yield return null;
-                eachFrame();
-            }
-        }
 
         static (float center, float corner) SavePng(Texture source, string path)
         {
             int width = source.width, height = source.height;
-            var rt = RenderTexture.GetTemporary(width, height, 0, RenderTextureFormat.ARGB32);
-            Graphics.Blit(source, rt);
-            var previous = RenderTexture.active;
-            RenderTexture.active = rt;
-            var tex = new Texture2D(width, height, TextureFormat.RGB24, false);
-            tex.ReadPixels(new Rect(0, 0, width, height), 0, 0);
-            tex.Apply();
-            RenderTexture.active = previous;
-            RenderTexture.ReleaseTemporary(rt);
-            File.WriteAllBytes(path, tex.EncodeToPNG());
-
-            float Luma(int x0, int y0, int w, int h)
-            {
-                var px = tex.GetPixels(x0, y0, w, h);
-                return px.Average(c => 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b);
-            }
+            var tex = PlayModeTestSupport.ReadTexture(source);
+            PlayModeTestSupport.SavePng(tex, path);
+            float Luma(int x, int y, int w, int h) => PlayModeTestSupport.Luma(tex, x, y, w, h);
             var center = Luma(width / 2 - width / 8, height / 2 - height / 6, width / 4, height / 3);
             var corner = Math.Max(Luma(0, 0, width / 10, height / 12), Luma(0, height - height / 12, width / 10, height / 12));
             Object.Destroy(tex);
@@ -410,16 +374,7 @@ namespace VirtualLive.Tests
 
             public RecordingSender(string path, int port)
             {
-                var packets = new List<byte[]>();
-                var data = File.ReadAllBytes(path);
-                for (var offset = 0; offset < data.Length;)
-                {
-                    int length = data[offset] | (data[offset + 1] << 8);
-                    var packet = new byte[length];
-                    Buffer.BlockCopy(data, offset + 2, packet, 0, length);
-                    offset += 2 + length;
-                    packets.Add(packet);
-                }
+                var packets = PlayModeTestSupport.ReadRecordingPackets(path);
                 var skeleton = packets[0];
                 var frames = packets.Skip(1).ToArray();
                 var endpoint = new IPEndPoint(IPAddress.Loopback, port);

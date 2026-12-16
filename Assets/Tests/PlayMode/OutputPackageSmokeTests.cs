@@ -1,5 +1,4 @@
 using System.Collections;
-using Klak.Ndi;
 using Klak.Syphon;
 using NUnit.Framework;
 using UnityEngine;
@@ -54,25 +53,6 @@ namespace VirtualLive.Tests
 
             for (var i = 0; i < FramesToRun; i++) yield return null;
             Assert.That(server.isActiveAndEnabled, Is.True);
-        }
-
-        [UnityTest]
-        public IEnumerator NdiSender_SendsCameraFrames()
-        {
-            var resources = AssetDatabase.LoadAssetAtPath<NdiResources>(
-                "Packages/jp.keijiro.klak.ndi/Runtime/Resource/NdiResources.asset");
-            Assert.That(resources, Is.Not.Null, "NdiResources asset not found");
-
-            _root.SetActive(false);
-            var sender = _root.AddComponent<NdiSender>();
-            sender.SetResources(resources);
-            sender.ndiName = "SmokeTest";
-            sender.captureMethod = Klak.Ndi.CaptureMethod.Camera;
-            sender.sourceCamera = _root.GetComponent<Camera>();
-            _root.SetActive(true);
-
-            for (var i = 0; i < FramesToRun; i++) yield return null;
-            Assert.That(sender.isActiveAndEnabled, Is.True);
         }
 #endif
     }

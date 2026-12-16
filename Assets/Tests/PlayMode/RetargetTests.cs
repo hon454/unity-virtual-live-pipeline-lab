@@ -32,8 +32,6 @@ namespace VirtualLive.Tests
         const float MeanAngleTolerance = 5f;
         const float ReceiveTimeout = 2f;
 
-        static readonly string FixtureDir = Path.Combine(Application.dataPath, "Tests", "PlayMode", "Fixtures");
-        const string RecordingFile = "retarget_short_clip.bytes";
         const string DirectionsFile = "retarget_short_clip_directions.txt";
 
         // Evidence GIF용 녹화(커밋 안 함). 만드는 명령은 Docs/Evidence 연대표에 있다.
@@ -60,20 +58,11 @@ namespace VirtualLive.Tests
 
             public static Recording Load(string path)
             {
-                var data = File.ReadAllBytes(path);
-                var recording = new Recording();
+                var packets = PlayModeTestSupport.ReadRecordingPackets(path);
+                var recording = new Recording { Skeleton = packets[0] };
                 var frame = new JointStreamFrame();
-                for (var offset = 0; offset < data.Length;)
+                foreach (var packet in packets.Skip(1))
                 {
-                    int length = data[offset] | (data[offset + 1] << 8);
-                    var packet = new byte[length];
-                    Buffer.BlockCopy(data, offset + 2, packet, 0, length);
-                    offset += 2 + length;
-                    if (recording.Skeleton == null)
-                    {
-                        recording.Skeleton = packet;
-                        continue;
-                    }
                     Assert.That(JointStreamCodec.TryReadFrame(packet, frame), Is.True);
                     recording.Frames.Add((frame.Sequence, packet));
                 }
@@ -100,7 +89,7 @@ namespace VirtualLive.Tests
         static Dictionary<uint, List<Segment>> LoadDirections()
         {
             var result = new Dictionary<uint, List<Segment>>();
-            foreach (var line in File.ReadAllLines(Path.Combine(FixtureDir, DirectionsFile)))
+            foreach (var line in File.ReadAllLines(Path.Combine(PlayModeTestSupport.FixtureDir, DirectionsFile)))
             {
                 if (string.IsNullOrWhiteSpace(line)) continue;
                 var p = line.Split(' ');
@@ -168,7 +157,7 @@ namespace VirtualLive.Tests
         [UnityTest]
         public IEnumerator Retarget_RecordedClip_ScaledRigTargetFollowsSourceBoneDirections()
         {
-            var recording = Recording.Load(Path.Combine(FixtureDir, RecordingFile));
+            var recording = Recording.Load(PlayModeTestSupport.RetargetRecordingPath);
             var directions = LoadDirections();
             var retargeter = NewRetargeter();
 
@@ -206,7 +195,7 @@ namespace VirtualLive.Tests
         [UnityTest]
         public IEnumerator Retarget_RecordedClip_BothStageAvatarsFollowSourceBoneDirections()
         {
-            var recording = Recording.Load(Path.Combine(FixtureDir, RecordingFile));
+            var recording = Recording.Load(PlayModeTestSupport.RetargetRecordingPath);
             var directions = LoadDirections();
             var source = NewSource();
             StageBootstrap bootstrap = null;
@@ -245,7 +234,7 @@ namespace VirtualLive.Tests
         [UnityTest]
         public IEnumerator Retarget_InputStalls_HoldsLastPoseWithoutException()
         {
-            var recording = Recording.Load(Path.Combine(FixtureDir, RecordingFile));
+            var recording = Recording.Load(PlayModeTestSupport.RetargetRecordingPath);
             var source = NewSource();
             var retargeter = NewRetargeter();
             retargeter.Source = source;
@@ -343,14 +332,14 @@ namespace VirtualLive.Tests
             using var sender = new UdpClient(AddressFamily.InterNetwork);
             // 첫 프레임으로 자세를 잡고 셰이더 컴파일을 기다린다.
             yield return SendAndWaitApplied(sender, source, bootstrap.Retargeter, recording, recording.Frames[0].Sequence, recording.Frames[0].Packet);
-            yield return WaitForShaders(camera);
+            yield return PlayModeTestSupport.WaitForShaders(() => PlayModeTestSupport.RenderScratch(camera));
 
             var index = 0;
             foreach (var (sequence, packet) in recording.Frames)
             {
                 yield return SendAndWaitApplied(sender, source, bootstrap.Retargeter, recording, sequence, packet);
                 yield return null;
-                RenderPng(camera, Path.Combine(frameDir, $"f_{index++:000}.png"), 960, 540);
+                PlayModeTestSupport.SaveCameraPng(camera, Path.Combine(frameDir, $"f_{index++:000}.png"), 960, 540);
             }
             Debug.Log($"[RetargetTest] evidence: {index} frames in {frameDir}");
         }
@@ -363,7 +352,7 @@ namespace VirtualLive.Tests
         [UnityTest, Explicit("Evidence capture"), Category("Evidence")]
         public IEnumerator Evidence_Polish_RendersEachShotOnFixedFrame()
         {
-            var recording = Recording.Load(Path.Combine(FixtureDir, RecordingFile));
+            var recording = Recording.Load(PlayModeTestSupport.RetargetRecordingPath);
             var source = NewSource();
             StageBootstrap bootstrap = null;
             yield return BuildStageOrIgnore(source, b => bootstrap = b);
@@ -372,7 +361,7 @@ namespace VirtualLive.Tests
             using var sender = new UdpClient(AddressFamily.InterNetwork);
             var (sequence, packet) = recording.Frames[PolishFrameIndex];
             yield return SendAndWaitApplied(sender, source, bootstrap.Retargeter, recording, sequence, packet);
-            yield return WaitForShaders(camera);
+            yield return PlayModeTestSupport.WaitForShaders(() => PlayModeTestSupport.RenderScratch(camera));
 
             Directory.CreateDirectory(PolishDir);
             foreach (var spec in StageLayout.Shots)
@@ -381,7 +370,7 @@ namespace VirtualLive.Tests
                 // 자세는 그대로 두고(같은 프레임을 다시 보내) 컷이 LateUpdate에 반영되기를 기다린다.
                 yield return SendAndWaitApplied(sender, source, bootstrap.Retargeter, recording, sequence, packet);
                 for (var i = 0; i < 3; i++) yield return null;
-                RenderPng(camera, Path.Combine(PolishDir, $"{spec.Shot}.png"), 1920, 1080);
+                PlayModeTestSupport.SaveCameraPng(camera, Path.Combine(PolishDir, $"{spec.Shot}.png"), 1920, 1080);
             }
             Debug.Log($"[RetargetTest] polish evidence: frame {sequence}, {StageLayout.Shots.Length} shots in {PolishDir}");
         }
@@ -410,8 +399,7 @@ namespace VirtualLive.Tests
             var host = NewObject("StageBootstrapTest");
             var bootstrap = host.AddComponent<StageBootstrap>();
             bootstrap.BuildOnStart = false;
-            if (StageLayout.Avatars.Any(a => !File.Exists(Path.Combine(bootstrap.AvatarDirectory, a.FileName))))
-                Assert.Ignore($"stage avatars missing: run `{StageLayout.FetchCommand}`");
+            PlayModeTestSupport.IgnoreIfStageAvatarsMissing(bootstrap);
             bootstrap.MotionSource = source;
             yield return bootstrap.Build();
             Assert.That(bootstrap.Status, Is.EqualTo(StageStatus.Ready));
@@ -448,36 +436,5 @@ namespace VirtualLive.Tests
             return result;
         }
 
-        static IEnumerator WaitForShaders(Camera camera)
-        {
-#if UNITY_EDITOR
-            var rt = new RenderTexture(64, 36, 24, RenderTextureFormat.ARGB32);
-            camera.targetTexture = rt;
-            camera.Render();
-            camera.targetTexture = null;
-            Object.Destroy(rt);
-            var deadline = Time.realtimeSinceStartup + 60f;
-            while (UnityEditor.ShaderUtil.anythingCompiling && Time.realtimeSinceStartup < deadline) yield return null;
-#endif
-            yield return null;
-        }
-
-        static void RenderPng(Camera camera, string path, int width, int height)
-        {
-            var rt = new RenderTexture(width, height, 24, RenderTextureFormat.ARGB32);
-            var previousTarget = camera.targetTexture;
-            camera.targetTexture = rt;
-            camera.Render();
-            camera.targetTexture = previousTarget;
-            var previous = RenderTexture.active;
-            RenderTexture.active = rt;
-            var tex = new Texture2D(width, height, TextureFormat.RGB24, false);
-            tex.ReadPixels(new Rect(0, 0, width, height), 0, 0);
-            tex.Apply();
-            RenderTexture.active = previous;
-            File.WriteAllBytes(path, tex.EncodeToPNG());
-            Object.Destroy(tex);
-            Object.Destroy(rt);
-        }
     }
 }
