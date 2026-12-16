@@ -63,6 +63,7 @@
 | 리타기팅 테스트용 녹화 고정값 다시 만들기 | `python3 Tools/make_retarget_recording.py` |
 | 리타기팅 Evidence 프레임 찍기(녹화를 `Logs/`에 만든 뒤) | `python3 Tools/make_retarget_recording.py --start 360 --count 90 --step 2 --out Logs/retarget-evidence/recording.bytes`, 그다음 `unity test --mode PlayMode --filter Evidence_FirstDance_RendersWideShotFrames -o Logs/evidence-results.xml .` |
 | 클린업 설정 비교 표(결함 녹화를 쓰고 batch 모드로 재생, 에디터가 닫혀 있을 때) | `python3 Tools/compare_cleanup.py --label <실행 라벨>` |
+| 클린업 설정 비교 차트(`results.csv` → `chart.png`, macOS의 `qlmanage`·`sips`를 씀) | `python3 Tools/plot_cleanup_compare.py [--svg <경로>]` |
 | 클린업 지연(t1 → t2) 표(실시간 송신기 15조합, batch 모드, 에디터가 닫혀 있을 때, 기록은 main 체크아웃에서만) | `python3 Tools/measure_cleanup_latency.py --label <실행 라벨> [--port P] [--target-fps N] [--kinds ...] [--settings off fill filter] [--count N]` |
 | 발 고정 전후 비교 표와 그림(에디터가 닫혀 있을 때) | `python3 Tools/make_fault_recordings.py --seed 12 --start 3700 --count 800 --kinds none mixed --out-dir Logs/foot-lock --label <실행 라벨>`, 그다음 `unity test --mode PlayMode --filter FootLockComparison_SameRecording_WritesTable -o Logs/foot-lock/results.xml .`(그림은 `--filter Evidence_FootLock_RendersOffAndOnFrames`) |
 | 콘솔 스위치 튐 표와 그림(에디터가 닫혀 있을 때) | `python3 Tools/make_fault_recordings.py --seed 12 --start 3800 --count 360 --kinds mixed --out-dir Logs/console-toggles --label <실행 라벨>`, 그다음 `unity test --mode PlayMode --filter ConsoleToggles_SameRecording_DoNotPop -o Logs/console-toggles/results.xml .`(그림은 `--filter Evidence_ConsoleToggles_RendersFrames`) |
