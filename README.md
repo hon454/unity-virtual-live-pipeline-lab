@@ -21,7 +21,7 @@
 python3 Tools/run_demo.py
 ```
 
-BVH 송신기를 백그라운드로 켜고, 이 프로젝트를 연 Unity 에디터(없으면 새로 연다)에서 데모 장면을 열어 Play 모드로 들어간다. Ctrl+C로 끝내면 송신기와 Play 모드도 함께 멈춘다. Photon SDK나 아바타 파일이 없으면 준비 명령을 알려 주고 멈춘다. 옵션은 `--help`에 있다.
+BVH 송신기를 백그라운드로 켜고, 이 프로젝트를 연 Unity 에디터(없으면 새로 연다)에서 데모 장면을 열어 Play 모드로 들어간다. Ctrl+C로 끝내면 송신기와 Play 모드도 함께 멈춘다. 아바타 파일이나 BVH 클립이 없으면 준비 명령을 알려 주고 멈춘다. Photon SDK는 데모에 필요 없다. 옵션은 `--help`에 있다.
 
 ## 개발 로그
 
@@ -89,7 +89,7 @@ flowchart LR
 - Unity 6.7 LTS
 - Python(송신기와 웹캠 추적기)
 - OBS Studio
-- Photon Fusion 2 SDK는 저장소에 없다. Photon에서 받아 `Tools/import_photon_fusion.sh`로 넣는다.
+- Photon Fusion 2 SDK는 저장소에 없다. 데모와 대부분의 테스트는 SDK 없이 돈다. 네트워크 작업과 Fusion 테스트에는 Photon에서 받아 `Tools/import_photon_fusion.sh`로 넣는다.
 
 ## 더 읽을 거리
 
