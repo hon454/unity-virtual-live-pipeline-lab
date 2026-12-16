@@ -313,6 +313,7 @@ namespace VirtualLive.Tests
         // 기록 GIF(#94): 무대와 콘솔을 실시간으로 그리며 결함을 하나씩 켰다 끄고, 송신기를 멈춰 응답 없음을 보인다.
         // 프레임은 Logs/fault-control/frames/f_###.png(1280x720, 15 fps), 시각과 조작은 events.txt.
         // 결함이 화면에 보이도록 클린업과 발 고정을 끄고, 결함은 명령줄로 세게 준 뒤 녹화 전에 모두 끈다.
+        // 콘솔은 클린업·보정 칸과 결함 칸만 보인다(입력·카메라 칸은 숨김).
         [UnityTest, Explicit("Evidence: writes Logs/fault-control/frames"), Category("Evidence")]
         public IEnumerator Evidence_FaultToggles_RecordsStageAndConsole()
         {
@@ -362,6 +363,10 @@ namespace VirtualLive.Tests
             panel.clearColor = false;
             panel.scaleMode = PanelScaleMode.ConstantPixelSize; // 1080p 크기의 콘솔을 720p 그림에 그대로: 글자가 읽히게
             panel.scale = 1f;
+            // 720p 그림에 콘솔 전체가 들어가지 않는다. 이 장면과 상관없는 입력·카메라 칸은 숨기고,
+            // 클린업·보정 칸(모두 꺼짐)과 결함 칸만 보인다.
+            console.GetSection<SourceSection>().Root.style.display = DisplayStyle.None;
+            console.GetSection<CameraSection>().Root.style.display = DisplayStyle.None;
             yield return PlayModeTestSupport.WaitForShaders(() => camera.Render());
 
             // (시각, 할 일): 결함마다 1.8초 켰다 끄고, 마지막에 송신기를 멈춘다
