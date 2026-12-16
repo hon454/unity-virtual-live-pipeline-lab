@@ -213,6 +213,68 @@ namespace VirtualLive.Tests
             }
         }
 
+        // #91 검증 메모: 깨진(유한하지 않은) 프레임 바로 그 프레임에 엉덩이가 내리기 전 높이로 보이고 다음 프레임에
+        // 돌아왔다. 엉덩이 위치가 유한하면 그 프레임에도 내린 채로 둔다(#93).
+        [Test]
+        public void NonFiniteAnkle_HipsStayLoweredInThatFrame()
+        {
+            var floating = new Vector3(0f, HipsRestHeight + 0.04f, 0f);
+            for (var i = 0; i < 30; i++)
+            {
+                Pose(floating, knee: 0f);
+                _lock.Apply(Dt);
+            }
+            var lowered = _hips.position.y;
+            Assert.That(lowered, Is.EqualTo(floating.y - 0.04f).Within(2e-3f));
+
+            // 왼 발목만 넘쳐 유한하지 않다. 엉덩이는 유한하다.
+            Pose(floating, knee: 0f);
+            _footL.localPosition = new Vector3(float.MaxValue, -LowerLength, 0f);
+            _lowerL.localScale = new Vector3(4f, 1f, 1f);
+            var x = _footL.position.x;
+            Assert.That(float.IsNaN(x) || float.IsInfinity(x), Is.True, "the ankle must be non-finite in this frame");
+            Assert.DoesNotThrow(() => _lock.Apply(Dt));
+            Assert.That(_hips.position.y, Is.EqualTo(lowered).Within(1e-4f), "the hips jumped up in the broken frame");
+            _footL.localPosition = new Vector3(0f, -LowerLength, 0f);
+            _lowerL.localScale = Vector3.one;
+
+            var before = _hips.position.y;
+            var maxStep = FootLockSettings.Default.HipsDropSpeed * Dt + 1e-4f;
+            for (var i = 0; i < 30; i++)
+            {
+                Pose(floating, knee: 0f);
+                _lock.Apply(Dt);
+                Assert.That(Mathf.Abs(_hips.position.y - before), Is.LessThanOrEqualTo(maxStep), $"frame {i} after the broken frame");
+                before = _hips.position.y;
+            }
+        }
+
+        // 엉덩이를 내린 채 발 고정을 끄면, 끄는 섞기(0.15초)가 끝난 뒤에도 남은 내림을 HipsDropSpeed로 풀어
+        // 엉덩이가 한 번에 올라가지 않는다(#93).
+        [Test]
+        public void Disabled_WithHipsLowered_HipsComeBackUpAtTheDropSpeed()
+        {
+            var floating = new Vector3(0f, HipsRestHeight + 0.04f, 0f);
+            for (var i = 0; i < 30; i++)
+            {
+                Pose(floating, knee: 0f);
+                _lock.Apply(Dt);
+            }
+            Assert.That(_lock.HipsDrop, Is.EqualTo(0.04f).Within(2e-3f));
+            _lock.Enabled = false;
+            var before = _hips.position.y;
+            var maxStep = FootLockSettings.Default.HipsDropSpeed * Dt + 1e-4f;
+            for (var i = 0; i < 30; i++)
+            {
+                Pose(floating, knee: 0f);
+                _lock.Apply(Dt);
+                Assert.That(Mathf.Abs(_hips.position.y - before), Is.LessThanOrEqualTo(maxStep), $"frame {i} after switching off");
+                before = _hips.position.y;
+            }
+            Assert.That(_lock.HipsDrop, Is.Zero);
+            Assert.That(_hips.position.y, Is.EqualTo(floating.y).Within(1e-5f));
+        }
+
         [Test]
         public void PenetratingFoot_IsPushedUpToTheFloor()
         {
@@ -236,14 +298,15 @@ namespace VirtualLive.Tests
             }
             _lock.Enabled = false;
             var last = _footL.position;
-            for (var i = 10; i < 20; i++)
+            // 보정 전체가 SwitchSeconds(0.3초, 9프레임)에 걸쳐 빠진다(#93).
+            for (var i = 10; i < 25; i++)
             {
                 Pose(new Vector3(0.002f * i, y, 0f), knee: 30f);
                 var animated = _footL.position;
                 _lock.Apply(Dt);
                 Assert.That((_footL.position - last).magnitude, Is.LessThan(0.02f), $"frame {i}: jumped");
                 last = _footL.position;
-                if (i >= 15) Assert.That((_footL.position - animated).magnitude, Is.LessThan(1e-4f));
+                if (i >= 20) Assert.That((_footL.position - animated).magnitude, Is.LessThan(1e-4f));
             }
             Assert.That(_lock.Active, Is.Zero);
         }

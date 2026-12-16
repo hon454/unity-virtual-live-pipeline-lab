@@ -1,0 +1,17 @@
+tick,switch,on,state_gap_cm,excess_cm,excess_tick,toggled_step_cm,joint,state_step_cm
+15,Smooth,0,9.360,-0.250,19,8.205,C RightHand,8.455
+21,Smooth,1,10.247,-2.263,34,4.035,C Head,6.298
+30,Smooth,0,5.010,0.000,40,12.093,C RightFoot,12.093
+75,Smooth,1,0.256,0.000,75,2.140,C LeftFoot,2.140
+105,Clean,0,0.510,0.006,106,1.459,C RightHand,1.453
+150,Clean,1,4.719,0.000,150,12.571,C LeftFoot,12.571
+165,Clean,0,5.737,-3.842,170,2.427,C RightHand,6.269
+169,Clean,1,5.452,0.000,183,1.712,C LeftLowerLeg,1.712
+195,Feet,0,7.406,2.026,199,2.057,C LeftLowerLeg,0.031
+240,Feet,1,7.430,2.323,244,2.414,C LeftLowerLeg,0.092
+290,Clean,0,7.190,0.000,290,0.000,-,0.000
+318,Clean,1,51.278,0.000,332,11.526,C RightFoot,11.526
+330,Feet,0,1.684,0.000,330,10.495,C RightLowerLeg,10.495
+334,Feet,1,5.281,1.538,347,19.384,C RightHand,17.846
+345,Smooth,0,7.410,0.000,358,9.059,C LeftFoot,9.059
+348,Smooth,1,13.342,0.000,358,9.059,C LeftFoot,9.059
