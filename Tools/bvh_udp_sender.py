@@ -14,8 +14,13 @@ BVH 원본 뼈대를 파일의 좌표계와 단위 그대로 보낸다. 오일�
     python3 Tools/bvh_udp_sender.py --clip MotionData/BandaiNamco/dataset-1_dance-short_normal_001.bvh \\
         --host 127.0.0.1 --port 39600 --speed 1.0 --duration 10
 
-결함 주입(M2, #13)은 Sender(stages=[...])에 결함 단계를 끼워 넣는다. 단계는 프레임 하나를 받아
-보낼 프레임 목록(0개 이상)을 돌려주는 호출 가능 객체다(PassThrough 참고). 지금은 통과 단계만 있다.
+결함 주입(M2)은 Sender(stages=[...])에 결함 단계를 끼워 넣는다. 단계는 프레임 하나를 받아
+보낼 프레임 목록(0개 이상)을 돌려주는 호출 가능 객체다(PassThrough, sender_faults 참고).
+기본은 결함 없음이다. 결함을 넣으면 구간마다 JSON 한 줄을 표준 출력(앞에 "fault ")과
+--fault-log 파일에 쓴다.
+
+    python3 Tools/bvh_udp_sender.py --seed 7 --fault-dropout 0.05:0.5 \\
+        --fault-occlusion left-arm:0.1:1.0 --fault-log Logs/faults.jsonl
 """
 
 import argparse
@@ -26,6 +31,7 @@ from pathlib import Path
 
 import bvh_reader
 import joint_stream
+import sender_faults
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CLIPS = [
@@ -164,7 +170,7 @@ class Playlist:
 class PassThrough:
     """결함 단계의 모양. 프레임 하나를 받아 보낼 프레임 목록(0개 이상)을 돌려준다.
 
-    M2의 가림·떨림·끊김 단계는 같은 모양으로 만들어 Sender(stages=[...])에 넣는다.
+    M2의 결함 단계(sender_faults의 끊김·가림, 뒤에 떨림)는 같은 모양으로 Sender(stages=[...])에 넣는다.
     시퀀스는 단계 앞에서 매기므로, 프레임을 버리면 받는 쪽에서 시퀀스 빈칸으로 보인다.
     """
 
@@ -319,9 +325,22 @@ def main(argv=None):
     parser.add_argument("--speed", type=float, default=1.0, help="재생 속도 배율 (기본 1.0)")
     parser.add_argument("--source-id", default=DEFAULT_SOURCE_ID, help="소스 ID")
     parser.add_argument("--duration", type=float, help="이 초만큼 보내고 끝낸다 (기본: 계속)")
+    parser.add_argument("--seed", type=int, default=0, help="결함 난수의 시드 (기본 0)")
+    parser.add_argument("--fault-dropout", metavar="RATE:SECONDS",
+                        help="끊김: 프레임의 RATE 비율이 SECONDS초 구간으로 빠진다 (예: 0.05:0.5)")
+    parser.add_argument("--fault-occlusion", action="append", default=[], metavar="GROUP:RATE:SECONDS",
+                        help="가림: GROUP 관절의 신뢰도가 RATE 비율의 프레임에서 SECONDS초 구간으로 0이다. "
+                             f"GROUP은 {', '.join(sender_faults.JOINT_GROUPS)} 또는 관절 이름을 +로 이은 것. "
+                             "여러 번 줄 수 있다 (예: left-arm:0.1:1.0)")
+    parser.add_argument("--fault-log", metavar="PATH", help="결함 구간 로그(JSON Lines)를 이 파일에도 쓴다")
     args = parser.parse_args(argv)
     if args.speed <= 0:
         parser.error("--speed must be positive")
+    try:
+        dropout = sender_faults.parse_dropout(args.fault_dropout) if args.fault_dropout else None
+        occlusions = [sender_faults.parse_occlusion(t) for t in args.fault_occlusion]
+    except ValueError as e:
+        parser.error(str(e))
 
     paths = [Path(p) for p in args.clips] if args.clips else DEFAULT_CLIPS
     playlist = build_playlist(paths, args.source_id)
@@ -332,8 +351,34 @@ def main(argv=None):
             f"{1.0 / clip.frame_time:.3f} fps, skeleton {stream.skeleton.skeleton_id:08x}, "
             f"motion root {clip.joints[stream.motion_root].name}"
         )
+    log_file = None
+    fault_log = None
+    stages = None
+    if dropout or occlusions:
+        if args.fault_log:
+            Path(args.fault_log).parent.mkdir(parents=True, exist_ok=True)
+            log_file = open(args.fault_log, "w", encoding="utf-8")
+
+        def write(line):
+            print(f"fault {line}")
+            if log_file:
+                log_file.write(line + "\n")
+                log_file.flush()
+
+        fault_log = sender_faults.FaultLog(write, wall_clock_micros)
+        skeletons = {s.skeleton.skeleton_id: [j.name for j in s.skeleton.joints]
+                     for s in playlist.streams}
+        frame_interval = playlist.streams[0].frame_time / args.speed
+        try:
+            stages = sender_faults.build_stages(dropout, occlusions, args.seed, frame_interval,
+                                                skeletons, log=fault_log)
+        except ValueError as e:
+            if log_file:
+                log_file.close()
+            parser.error(str(e))
+        fault_log.config(args.seed, stages)
     transport = UdpTransport(args.host, args.port)
-    sender = Sender(playlist, transport, speed=args.speed)
+    sender = Sender(playlist, transport, speed=args.speed, stages=stages)
     print(f"sending to {args.host}:{args.port} at {args.speed}x (Ctrl+C to stop)")
     try:
         sender.run(duration=args.duration)
@@ -341,7 +386,12 @@ def main(argv=None):
         pass
     finally:
         transport.close()
-    print(f"sent {sender.frames_sent} frames, {sender.skeletons_sent} skeleton packets")
+        if fault_log:
+            fault_log.close()
+        if log_file:
+            log_file.close()
+    print(f"sent {sender.frames_sent} frames, {sender.skeletons_sent} skeleton packets"
+          + (f", {fault_log.segments} fault segments" if fault_log else ""))
 
 
 if __name__ == "__main__":

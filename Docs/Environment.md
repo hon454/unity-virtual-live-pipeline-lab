@@ -53,8 +53,8 @@
 | 에디터 열기 | `unity open .` |
 | 받는 아바타 샘플 받기 | `python3 Tools/fetch_avatars.py` |
 | Python 테스트 | `python3 -m unittest discover -s Tools` |
-| 데모 띄우기(송신기 + 에디터에서 Stage 장면 Play, Ctrl+C로 끝냄) | `python3 Tools/run_demo.py [--batchmode] [--duration S] [--capture DIR]` |
-| BVH를 UDP로 보내기(기본 두 클립 반복, 127.0.0.1:39600) | `python3 Tools/bvh_udp_sender.py [--host H] [--port P] [--clip BVH ...] [--speed X] [--duration S]` |
+| 데모 띄우기(송신기 + 에디터에서 Stage 장면 Play, Ctrl+C로 끝냄) | `python3 Tools/run_demo.py [--batchmode] [--duration S] [--capture DIR] [--seed N] [--fault-dropout R:S] [--fault-occlusion G:R:S ...]` |
+| BVH를 UDP로 보내기(기본 두 클립 반복, 127.0.0.1:39600) | `python3 Tools/bvh_udp_sender.py [--host H] [--port P] [--clip BVH ...] [--speed X] [--duration S] [--seed N] [--fault-dropout R:S] [--fault-occlusion G:R:S ...] [--fault-log PATH]` |
 | 받은 프레임 수와 간격 통계 | `python3 Tools/joint_stream_receive.py --duration 10` |
 | C# 테스트용 패킷 고정값 다시 만들기 | `python3 Tools/make_joint_stream_fixture.py` |
 | 리타기팅 테스트용 녹화 고정값 다시 만들기 | `python3 Tools/make_retarget_recording.py` |
