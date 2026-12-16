@@ -53,7 +53,7 @@ namespace VirtualLive.Stage
             return true;
         }
 
-        // 다음 구도로 넘긴다. 운영자 콘솔(계획)의 단축키가 부를 자리다.
+        // 다음 구도로 넘긴다. 운영자 콘솔은 구도마다 버튼과 키(1, 2, 3)로 Cut을 직접 부른다.
         public StageShot CutToNext()
         {
             var values = (StageShot[])Enum.GetValues(typeof(StageShot));

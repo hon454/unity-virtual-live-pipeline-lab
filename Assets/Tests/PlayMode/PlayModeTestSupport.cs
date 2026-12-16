@@ -3,14 +3,19 @@ using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Sockets;
+using System.Reflection;
+using System.Threading;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.UIElements;
 using VirtualLive.Stage;
 using Object = UnityEngine.Object;
 
 namespace VirtualLive.Tests
 {
-    // Play 모드 테스트가 함께 쓰는 도우미: 고정값 녹화 읽기, 받는 아바타 파일 확인, 셰이더 컴파일 대기, PNG 저장.
+    // Play 모드 테스트가 함께 쓰는 도우미: 고정값 녹화 읽기와 보내기, 받는 아바타 파일 확인, 셰이더 컴파일 대기, PNG 저장, batch 모드의 UI 패널 그리기.
     // 전후 비교 촬영(M2)이 같은 방식으로 찍히도록 한곳에 둔다.
     static class PlayModeTestSupport
     {
@@ -155,6 +160,58 @@ namespace VirtualLive.Tests
         {
             var px = tex.GetPixels(x, y, width, height);
             return px.Average(c => 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b);
+        }
+
+        // ---------- UI 패널과 송신 ----------
+
+        // batch 모드는 UI Toolkit 패널을 그리지 않는다. 기록 이미지를 위해 내부 함수로 RenderTexture 패널을 그린다.
+        public static bool RenderOffscreenPanels()
+        {
+            var type = typeof(PanelSettings).Assembly.GetType("UnityEngine.UIElements.UIElementsRuntimeUtility");
+            const BindingFlags flags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+            var repaint = type?.GetMethod("RepaintPanels", flags, null, new[] { typeof(bool) }, null);
+            var render = type?.GetMethod("RenderOffscreenPanels", flags, null, Type.EmptyTypes, null);
+            if (repaint == null || render == null) return false;
+            repaint.Invoke(null, new object[] { false });
+            render.Invoke(null, null);
+            return true;
+        }
+
+        // 고정값 녹화(뼈대 패킷 하나 + 프레임 패킷들)를 백그라운드 스레드에서 30 fps로 반복해 보낸다.
+        public sealed class RecordingSender : IDisposable
+        {
+            readonly Thread _thread;
+            volatile bool _running = true;
+            int _sent;
+
+            public int Sent => Volatile.Read(ref _sent);
+
+            public RecordingSender(string path, int port)
+            {
+                var packets = PlayModeTestSupport.ReadRecordingPackets(path);
+                var skeleton = packets[0];
+                var frames = packets.Skip(1).ToArray();
+                var endpoint = new IPEndPoint(IPAddress.Loopback, port);
+                _thread = new Thread(() =>
+                {
+                    using var udp = new UdpClient(AddressFamily.InterNetwork);
+                    for (var i = 0; _running; i++)
+                    {
+                        if (i % 30 == 0) udp.Send(skeleton, skeleton.Length, endpoint);
+                        var frame = frames[i % frames.Length];
+                        udp.Send(frame, frame.Length, endpoint);
+                        Interlocked.Increment(ref _sent);
+                        Thread.Sleep(33);
+                    }
+                }) { IsBackground = true, Name = "RecordingSender" };
+                _thread.Start();
+            }
+
+            public void Dispose()
+            {
+                _running = false;
+                _thread.Join(1000);
+            }
         }
 
         static Texture2D ReadRenderTexture(RenderTexture rt)

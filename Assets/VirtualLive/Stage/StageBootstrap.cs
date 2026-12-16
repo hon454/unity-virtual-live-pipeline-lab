@@ -25,6 +25,7 @@ namespace VirtualLive.Stage
     // 모션: 같은 GameObject의 HumanoidRetargeter가 MotionSource의 프레임을 클린업을 거쳐 두 아바타에 입힌다.
     // 클린업은 CleanMotion으로, 그 안의 떨림 필터(One Euro)는 SmoothMotion으로 끄고 켠다(둘 다 기본 켜짐).
     // MotionSource를 Build 전에 넣지 않으면 기본 입력(BVH 송신기, UDP 39600)을 직접 열고 닫는다.
+    // 기본 입력이 포트를 열지 못해 Stopped로 남으면 ReopenMotion으로 다시 연다(운영자 콘솔의 "다시 열기").
     // LateUpdate: UniVRM이 실제 뼈를 쓴 뒤 무대의 StageLateUpdate가 AvatarCorrection을 아바타마다 돌리고 카메라를 갱신한다.
     // 기본 보정은 발 고정(FootLockCorrection)이고 LockFeet로 끄고 켠다(기본 켜짐).
     [DefaultExecutionOrder(-1000)]
@@ -143,6 +144,39 @@ namespace VirtualLive.Stage
         {
             get => receiveMotion;
             set => receiveMotion = value;
+        }
+
+        /// <summary>UDP port of the default input. Takes effect at the next Build or <see cref="ReopenMotion"/>.</summary>
+        public int MotionPort
+        {
+            get => motionPort;
+            set => motionPort = value;
+        }
+
+        /// <summary>
+        /// True while the input is the default one the stage opened itself; only that one can be
+        /// reopened. A source set from outside belongs to its caller.
+        /// </summary>
+        public bool CanReopenMotion => _ownedSource != null && _retargeter != null && _retargeter.Source == _ownedSource;
+
+        /// <summary>
+        /// Closes the default input and opens it again on <see cref="MotionPort"/>, e.g. after it
+        /// stayed <see cref="MotionSourceStatus.Stopped"/> because the port was taken. Returns false
+        /// without throwing when there is nothing to reopen (<see cref="CanReopenMotion"/>) or the
+        /// port still cannot be opened (the new source is then Stopped and can be reopened again).
+        /// The avatars keep their last pose meanwhile.
+        /// </summary>
+        public bool ReopenMotion()
+        {
+            if (!CanReopenMotion) return false;
+            _ownedSource.Dispose();
+            _ownedSource = new BvhUdpMotionSource(motionPort);
+            _retargeter.Source = _ownedSource;
+            var opened = _ownedSource.Status != MotionSourceStatus.Stopped;
+            Debug.Log(opened
+                ? $"[Stage] reopened motion input on UDP {motionPort}"
+                : $"[Stage] motion input on UDP {motionPort} is still stopped");
+            return opened;
         }
 
         /// <summary>

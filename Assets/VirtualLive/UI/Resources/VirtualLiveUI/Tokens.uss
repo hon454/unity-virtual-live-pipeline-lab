@@ -10,6 +10,9 @@
     --vl-color-accent: rgb(128, 178, 255);
     --vl-color-warning: rgb(255, 199, 99);
     --vl-color-danger: rgb(255, 112, 112);
+    --vl-color-control: rgba(120, 170, 255, 0.10);
+    --vl-color-control-hover: rgba(120, 170, 255, 0.22);
+    --vl-color-control-live: rgba(128, 178, 255, 0.38);
 
     --vl-space-1: 4px;
     --vl-space-2: 8px;
@@ -19,6 +22,7 @@
     --vl-radius: 10px;
     --vl-border-width: 1px;
     --vl-size-panel-min-width: 220px;
+    --vl-size-console-width: 320px;
 
     --vl-font-size-caption: 13px;
     --vl-font-size-body: 16px;

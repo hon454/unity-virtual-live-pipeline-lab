@@ -69,3 +69,109 @@
 .vl-latency--idle .vl-value {
     color: var(--vl-color-text-muted);
 }
+
+/* 운영자 콘솔: 화면 왼쪽 위 구석. 칸(.vl-section)을 위에서 아래로 쌓는다 */
+.vl-console {
+    position: absolute;
+    top: var(--vl-space-6);
+    left: var(--vl-space-6);
+    width: var(--vl-size-console-width);
+}
+
+.vl-section {
+    margin-top: var(--vl-space-3);
+    padding-top: var(--vl-space-3);
+    border-top-width: var(--vl-border-width);
+    border-top-color: var(--vl-color-border);
+}
+
+.vl-section-title {
+    font-size: var(--vl-font-size-caption);
+    color: var(--vl-color-text-muted);
+    margin-bottom: var(--vl-space-2);
+    padding: 0;
+}
+
+/* 콘솔의 값은 지연 표시의 큰 숫자보다 작게 쓴다 */
+.vl-console .vl-value {
+    font-size: var(--vl-font-size-body);
+    color: var(--vl-color-text);
+}
+
+.vl-row--spaced {
+    margin-top: var(--vl-space-1);
+}
+
+.vl-button-row {
+    flex-direction: row;
+    margin-top: var(--vl-space-2);
+}
+
+.vl-button {
+    flex-grow: 1;
+    flex-basis: 0;
+    margin-left: 0;
+    margin-right: var(--vl-space-2);
+    margin-top: 0;
+    margin-bottom: 0;
+    padding-left: var(--vl-space-2);
+    padding-right: var(--vl-space-2);
+    padding-top: var(--vl-space-2);
+    padding-bottom: var(--vl-space-2);
+    font-size: var(--vl-font-size-caption);
+    color: var(--vl-color-text);
+    background-color: var(--vl-color-control);
+    border-left-width: var(--vl-border-width);
+    border-right-width: var(--vl-border-width);
+    border-top-width: var(--vl-border-width);
+    border-bottom-width: var(--vl-border-width);
+    border-left-color: var(--vl-color-border);
+    border-right-color: var(--vl-color-border);
+    border-top-color: var(--vl-color-border);
+    border-bottom-color: var(--vl-color-border);
+    border-top-left-radius: var(--vl-radius);
+    border-top-right-radius: var(--vl-radius);
+    border-bottom-left-radius: var(--vl-radius);
+    border-bottom-right-radius: var(--vl-radius);
+    -unity-text-align: middle-center;
+}
+
+.vl-button:last-child {
+    margin-right: 0;
+}
+
+.vl-button:hover:enabled {
+    background-color: var(--vl-color-control-hover);
+}
+
+.vl-button:disabled {
+    color: var(--vl-color-text-muted);
+}
+
+/* 지금 송출에 나가는 구도 */
+.vl-button--live {
+    -unity-font-definition: initial;
+    -unity-font: url("Fonts/NotoSansKR-Bold.otf");
+    background-color: var(--vl-color-control-live);
+    border-left-color: var(--vl-color-accent);
+    border-right-color: var(--vl-color-accent);
+    border-top-color: var(--vl-color-accent);
+    border-bottom-color: var(--vl-color-accent);
+}
+
+/* 소스 상태 색: 받는 중은 강조, 기다림은 흐리게, 멈춤은 경고, 닫힘은 위험 */
+.vl-console .vl-status--receiving {
+    color: var(--vl-color-accent);
+}
+
+.vl-console .vl-status--waiting {
+    color: var(--vl-color-text-muted);
+}
+
+.vl-console .vl-status--stalled {
+    color: var(--vl-color-warning);
+}
+
+.vl-console .vl-status--stopped {
+    color: var(--vl-color-danger);
+}

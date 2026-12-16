@@ -1,0 +1,346 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
+using UnityEngine.TestTools;
+using UnityEngine.TestTools.Constraints;
+using UnityEngine.UIElements;
+using VirtualLive.Console;
+using VirtualLive.Input;
+using VirtualLive.Input.Bvh;
+using VirtualLive.Output;
+using VirtualLive.Stage;
+using Is = UnityEngine.TestTools.Constraints.Is;
+using Object = UnityEngine.Object;
+
+namespace VirtualLive.Tests
+{
+    // 운영자 콘솔(#92): 테마, 소스 상태와 다시 열기, 구도 전환(버튼, 키보드), 프레임마다 할당 없음.
+    // 기록 그림: Logs/console/stage-with-console.png.
+    public sealed class OperatorConsoleTests
+    {
+        const string OutputDir = "Logs/console";
+
+        readonly List<GameObject> _objects = new List<GameObject>();
+        readonly List<IDisposable> _disposables = new List<IDisposable>();
+        readonly List<Object> _destroy = new List<Object>();
+        readonly List<InputDevice> _devices = new List<InputDevice>();
+        InputSettings.EditorInputBehaviorInPlayMode _editorBehavior;
+        InputSettings.BackgroundBehavior _backgroundBehavior;
+
+        // batch 모드 에디터에는 포커스된 게임 뷰가 없다. 테스트 동안만 키보드 입력을 Play 모드로 보낸다.
+        [SetUp]
+        public void SetUp()
+        {
+            _editorBehavior = InputSystem.settings.editorInputBehaviorInPlayMode;
+            _backgroundBehavior = InputSystem.settings.backgroundBehavior;
+            InputSystem.settings.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
+            InputSystem.settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            foreach (var o in _objects) if (o != null) Object.Destroy(o);
+            _objects.Clear();
+            foreach (var d in _disposables) d.Dispose();
+            _disposables.Clear();
+            foreach (var o in _destroy) if (o != null) Object.Destroy(o);
+            _destroy.Clear();
+            foreach (var d in _devices) if (d.added) InputSystem.RemoveDevice(d);
+            _devices.Clear();
+            InputSystem.settings.editorInputBehaviorInPlayMode = _editorBehavior;
+            InputSystem.settings.backgroundBehavior = _backgroundBehavior;
+        }
+
+        GameObject NewObject(string name)
+        {
+            var go = new GameObject(name);
+            _objects.Add(go);
+            return go;
+        }
+
+        // 무대(아바타 둘)와 콘솔. source가 null이면 무대가 기본 입력을 motionPort에 직접 연다.
+        IEnumerator BuildStage(string name, IMotionSource source, int motionPort, Action<StageBootstrap, OperatorConsole> done)
+        {
+            var host = NewObject(name);
+            var bootstrap = host.AddComponent<StageBootstrap>();
+            bootstrap.BuildOnStart = false;
+            PlayModeTestSupport.IgnoreIfStageAvatarsMissing(bootstrap);
+            bootstrap.MotionPort = motionPort;
+            if (source != null) bootstrap.MotionSource = source;
+            var console = host.AddComponent<OperatorConsole>();
+            yield return bootstrap.Build();
+            Assert.That(bootstrap.Status, Is.EqualTo(StageStatus.Ready));
+            yield return null;
+            done(bootstrap, console);
+        }
+
+        // 버튼을 누른 것과 같은 길(Clickable)로 보낸다: 포커스된 버튼에서 Enter/Space와 같은 제출 이벤트.
+        static void Click(Button button)
+        {
+            Assert.That(button.enabledInHierarchy, Is.True, $"{button.name} is disabled");
+            using var e = NavigationSubmitEvent.GetPooled();
+            e.target = button;
+            button.SendEvent(e);
+        }
+
+        // 다른 소켓이 먼저 잡아 무대가 열 수 없는 포트. Dispose하면 풀린다.
+        sealed class PortBlocker : IDisposable
+        {
+            readonly Socket _socket;
+            public int Port { get; }
+
+            public PortBlocker()
+            {
+                _socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+                _socket.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+                Port = ((IPEndPoint)_socket.LocalEndPoint).Port;
+            }
+
+            public void Dispose() => _socket.Close();
+        }
+
+        [UnityTest]
+        public IEnumerator Console_UsesSharedThemeWithSourceAndCameraSections()
+        {
+            var host = NewObject("ConsoleThemeTest");
+            var console = host.AddComponent<OperatorConsole>();
+            yield return null;
+            yield return null;
+
+            Assert.That(console.PanelSettings.themeStyleSheet, Is.Not.Null, $"Resources/{OperatorConsole.ThemeResource} missing");
+            Assert.That(console.PanelSettings.themeStyleSheet.name, Is.EqualTo("Theme"));
+            Assert.That(console.Box.panel, Is.Not.Null, "the console is not attached to a panel");
+            Assert.That(console.Box.ClassListContains("vl-panel"), Is.True);
+            Assert.That(console.GetSection<SourceSection>(), Is.Not.Null);
+            Assert.That(console.GetSection<CameraSection>(), Is.Not.Null);
+
+            var title = console.Box.Q<Label>(className: "vl-title");
+            Assert.That(title.resolvedStyle.unityFont, Is.Not.Null);
+            Assert.That(title.resolvedStyle.unityFont.name, Does.StartWith("NotoSansKR"));
+            var scale = Screen.height / 1080f;
+            Assert.That(console.Box.resolvedStyle.paddingLeft, Is.EqualTo(16f).Within(1f / scale + 0.01f));
+
+            // 무대가 없으면 소스 없음, 구도 버튼은 꺼져 있고 눌러도 예외 없이 false.
+            var source = console.GetSection<SourceSection>();
+            Assert.That(source.StatusLabel, Is.EqualTo(SourceSection.NoSource));
+            Assert.That(source.ReopenButton.enabledSelf, Is.False);
+            var camera = console.GetSection<CameraSection>();
+            Assert.That(camera.ButtonOf(StageShot.TwoShot).enabledSelf, Is.False);
+            Assert.That(camera.Cut(StageShot.TwoShot), Is.False);
+        }
+
+        [UnityTest]
+        public IEnumerator Reopen_SourceStoppedOnTakenPort_ReopensFromConsole()
+        {
+            var blocker = new PortBlocker();
+            _disposables.Add(blocker);
+            StageBootstrap bootstrap = null;
+            OperatorConsole console = null;
+            LogAssert.Expect(LogType.Warning, new System.Text.RegularExpressions.Regex($"cannot listen on UDP {blocker.Port}"));
+            yield return BuildStage("ConsoleReopenTest", null, blocker.Port, (b, c) => (bootstrap, console) = (b, c));
+
+            var section = console.GetSection<SourceSection>();
+            Assert.That(bootstrap.CanReopenMotion, Is.True);
+            Assert.That(bootstrap.MotionSource.Status, Is.EqualTo(MotionSourceStatus.Stopped));
+            Assert.That(section.StatusLabel, Is.EqualTo(SourceSection.TextOf(MotionSourceStatus.Stopped)));
+            Assert.That(section.ReopenButton.enabledSelf, Is.True, "a stopped source should offer 다시 열기");
+
+            // 포트가 아직 막혀 있으면 다시 열어도 닫힌 채로 남고 예외는 없다.
+            LogAssert.Expect(LogType.Warning, new System.Text.RegularExpressions.Regex($"cannot listen on UDP {blocker.Port}"));
+            Click(section.ReopenButton);
+            yield return null;
+            Assert.That(bootstrap.MotionSource.Status, Is.EqualTo(MotionSourceStatus.Stopped));
+            Assert.That(section.ReopenButton.enabledSelf, Is.True);
+
+            // 포트가 풀린 뒤 다시 열기: 기다리는 중이 되고, 프레임이 오면 받는 중이 된다.
+            blocker.Dispose();
+            var stopped = bootstrap.MotionSource;
+            Click(section.ReopenButton);
+            yield return null;
+            Assert.That(bootstrap.MotionSource, Is.Not.SameAs(stopped), "the console should have reopened the source");
+            Assert.That(bootstrap.MotionSource.Status, Is.EqualTo(MotionSourceStatus.Waiting));
+            Assert.That(section.StatusLabel, Is.EqualTo(SourceSection.TextOf(MotionSourceStatus.Waiting)));
+            Assert.That(section.ReopenButton.enabledSelf, Is.False);
+
+            var applied = bootstrap.Retargeter.AppliedFrameCount;
+            using var sender = new PlayModeTestSupport.RecordingSender(PlayModeTestSupport.RetargetRecordingPath, blocker.Port);
+            var deadline = Time.realtimeSinceStartup + 3f;
+            while (bootstrap.MotionSource.Status != MotionSourceStatus.Receiving && Time.realtimeSinceStartup < deadline)
+                yield return null;
+            yield return null;
+            Assert.That(bootstrap.MotionSource.Status, Is.EqualTo(MotionSourceStatus.Receiving));
+            Assert.That(section.StatusLabel, Is.EqualTo(SourceSection.TextOf(MotionSourceStatus.Receiving)));
+            Assert.That(bootstrap.Retargeter.AppliedFrameCount, Is.GreaterThan(applied), "the avatars should get frames from the reopened source");
+        }
+
+        [UnityTest]
+        public IEnumerator Reopen_SourceSetFromOutside_IsShownButNotReopened()
+        {
+            var source = new BvhUdpMotionSource(port: 0, sourceId: "outside-source");
+            _disposables.Add(source);
+            StageBootstrap bootstrap = null;
+            OperatorConsole console = null;
+            yield return BuildStage("ConsoleExternalTest", source, 0, (b, c) => (bootstrap, console) = (b, c));
+
+            var section = console.GetSection<SourceSection>();
+            Assert.That(bootstrap.CanReopenMotion, Is.False);
+            Assert.That(bootstrap.ReopenMotion(), Is.False);
+            Assert.That(bootstrap.MotionSource, Is.SameAs(source));
+            Assert.That(section.StatusLabel, Is.EqualTo(SourceSection.TextOf(MotionSourceStatus.Waiting)));
+            Assert.That(section.ReopenButton.enabledSelf, Is.False);
+            Assert.That(section.Root.Q<Label>(className: "vl-caption").resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
+
+            source.Dispose(); // 넣은 쪽이 닫으면 콘솔은 닫힘으로 보이기만 한다
+            yield return null;
+            Assert.That(section.StatusLabel, Is.EqualTo(SourceSection.TextOf(MotionSourceStatus.Stopped)));
+            Assert.That(section.ReopenButton.enabledSelf, Is.False);
+        }
+
+        [UnityTest]
+        public IEnumerator Cut_ByButtonAndKeyboard_ChangesLiveShot()
+        {
+            var source = new BvhUdpMotionSource(port: 0);
+            _disposables.Add(source);
+            StageBootstrap bootstrap = null;
+            OperatorConsole console = null;
+            yield return BuildStage("ConsoleCutTest", source, 0, (b, c) => (bootstrap, console) = (b, c));
+            var director = bootstrap.Director;
+            var section = console.GetSection<CameraSection>();
+            Assert.That(director.CurrentShot, Is.EqualTo(StageLayout.FirstShot));
+            foreach (var shot in CameraSection.Shots)
+                Assert.That(section.ButtonOf(shot).enabledSelf, Is.True, $"{shot} button");
+            AssertLive(section, StageLayout.FirstShot);
+
+            // 버튼
+            Click(section.ButtonOf(StageShot.TwoShot));
+            yield return null;
+            Assert.That(director.CurrentShot, Is.EqualTo(StageShot.TwoShot));
+            AssertLive(section, StageShot.TwoShot);
+            yield return null; // 다음 LateUpdate에 브레인이 그 구도의 카메라로 간다
+            Assert.That(director.Brain.ActiveVirtualCamera, Is.SameAs(director.Shots[StageShot.TwoShot]));
+
+            // 키보드: 위 숫자 3, 숫자 패드 1
+            var keyboard = InputSystem.AddDevice<Keyboard>();
+            _devices.Add(keyboard);
+            yield return PressKey(keyboard, Key.Digit3);
+            Assert.That(director.CurrentShot, Is.EqualTo(StageShot.LowAngle));
+            AssertLive(section, StageShot.LowAngle);
+            yield return PressKey(keyboard, Key.Numpad1);
+            Assert.That(director.CurrentShot, Is.EqualTo(StageShot.Wide));
+            yield return PressKey(keyboard, Key.Digit2);
+            Assert.That(director.CurrentShot, Is.EqualTo(StageShot.TwoShot));
+
+            // 콘솔 밖에서 구도를 바꿔도 강조가 따라간다.
+            director.CutToNext();
+            yield return null;
+            AssertLive(section, director.CurrentShot);
+        }
+
+        // 가상 키보드로 키를 눌렀다 뗀다. 이벤트는 다음 프레임 처음에 입력 시스템이 처리하고, 같은 프레임의
+        // 콘솔 Update가 Keyboard.current(이벤트를 받아 지금 키보드가 된 가상 키보드)에서 읽는다.
+        static IEnumerator PressKey(Keyboard keyboard, Key key)
+        {
+            InputSystem.QueueStateEvent(keyboard, new KeyboardState(key));
+            yield return null;
+            Assert.That(keyboard[key].isPressed, Is.True, $"{key} press did not reach the keyboard device");
+            InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+            yield return null;
+        }
+
+        static void AssertLive(CameraSection section, StageShot live)
+        {
+            foreach (var shot in CameraSection.Shots)
+                Assert.That(section.ButtonOf(shot).ClassListContains(CameraSection.LiveClass), Is.EqualTo(shot == live),
+                    $"{shot} button live highlight (live is {live})");
+        }
+
+        [UnityTest]
+        public IEnumerator Tick_WhileReceivingAndOnKeys_DoesNotAllocate()
+        {
+            var source = new BvhUdpMotionSource(port: 0);
+            _disposables.Add(source);
+            StageBootstrap bootstrap = null;
+            OperatorConsole console = null;
+            yield return BuildStage("ConsoleAllocTest", source, 0, (b, c) => (bootstrap, console) = (b, c));
+            using var sender = new PlayModeTestSupport.RecordingSender(PlayModeTestSupport.RetargetRecordingPath, source.Port);
+            var deadline = Time.realtimeSinceStartup + 3f;
+            while (source.Status != MotionSourceStatus.Receiving && Time.realtimeSinceStartup < deadline) yield return null;
+            Assert.That(source.Status, Is.EqualTo(MotionSourceStatus.Receiving));
+
+            var keyboard = InputSystem.AddDevice<Keyboard>();
+            _devices.Add(keyboard);
+            console.Tick(keyboard); // 처음 한 번은 값이 바뀐다
+            console.Tick(keyboard);
+            Assert.That(() => console.Tick(keyboard), Is.Not.AllocatingGCMemory(), "no key, values unchanged");
+            Assert.That(() => console.Tick(null), Is.Not.AllocatingGCMemory(), "no keyboard");
+        }
+
+        [UnityTest]
+        public IEnumerator Evidence_Console_RendersOverStageCamera()
+        {
+            // 무대가 기본 입력을 직접 연다(장면과 같은 모습). 포트는 39600 대신 비어 있는 것을 고른다.
+            int port;
+            using (var probe = new PortBlocker()) port = probe.Port;
+            StageBootstrap bootstrap = null;
+            OperatorConsole console = null;
+            var output = (StageOutput)null;
+            yield return BuildStage("ConsoleEvidence", null, port, (b, c) =>
+            {
+                (bootstrap, console) = (b, c);
+                output = b.gameObject.AddComponent<StageOutput>();
+                output.ServerName = "VirtualLive Console Evidence";
+            });
+            Assert.That(bootstrap.CanReopenMotion, Is.True);
+            using var sender = new PlayModeTestSupport.RecordingSender(PlayModeTestSupport.RetargetRecordingPath, port);
+
+            // 무대 카메라, 지연 표시, 콘솔을 같은 1280x720 RenderTexture에 그린다(무대 먼저, 패널은 지우지 않고 위에).
+            var rt = new RenderTexture(1280, 720, 24, RenderTextureFormat.ARGB32);
+            _destroy.Add(rt);
+            var camera = bootstrap.Director.OutputCamera;
+            var until = Time.realtimeSinceStartup + 2f;
+            while (output.Overlay == null && Time.realtimeSinceStartup < until) yield return null;
+            Assert.That(output.Overlay, Is.Not.Null);
+            camera.targetTexture = rt;
+            foreach (var panel in new[] { output.Overlay.PanelSettings, console.PanelSettings })
+            {
+                panel.targetTexture = rt;
+                panel.clearColor = false;
+            }
+            yield return PlayModeTestSupport.WaitForShaders(() => camera.Render());
+
+            until = Time.realtimeSinceStartup + 3f; // 지연 창이 차고 소스가 받는 중이 될 때까지
+            var panelsRendered = true;
+            while (Time.realtimeSinceStartup < until)
+            {
+                yield return null;
+                camera.Render();
+                if (Application.isBatchMode) panelsRendered &= PlayModeTestSupport.RenderOffscreenPanels();
+            }
+            if (!panelsRendered) Assert.Ignore("UI Toolkit internals changed; cannot draw the panels in batch mode");
+
+            Assert.That(console.GetSection<SourceSection>().StatusLabel, Is.EqualTo(SourceSection.TextOf(MotionSourceStatus.Receiving)));
+            Directory.CreateDirectory(OutputDir);
+            var path = Path.Combine(OutputDir, "stage-with-console.png");
+            var tex = PlayModeTestSupport.ReadTexture(rt);
+            PlayModeTestSupport.SavePng(tex, path);
+            // 콘솔 자리(왼쪽 위)는 반투명 패널이 얹혀 무대와 다르다: 패널 없이 같은 자리를 다시 그려 비교한다.
+            var withPanel = PlayModeTestSupport.Luma(tex, 40, 720 - 300, 200, 200);
+            Object.Destroy(tex);
+            camera.Render();
+            var bare = PlayModeTestSupport.ReadTexture(rt);
+            var withoutPanel = PlayModeTestSupport.Luma(bare, 40, 720 - 300, 200, 200);
+            Object.Destroy(bare);
+            Debug.Log($"[ConsoleTest] {path}: console corner luma {withPanel:0.000} with panel, {withoutPanel:0.000} stage only");
+            Assert.That(Mathf.Abs(withPanel - withoutPanel), Is.GreaterThan(0.005f), "the console panel did not draw over the stage");
+            camera.targetTexture = null;
+        }
+    }
+}

@@ -32,6 +32,6 @@
 - EditMode 테스트는 `Assets/Tests/EditMode/`, PlayMode 테스트는 `Assets/Tests/PlayMode/`에 둔다. Photon Fusion을 참조하는 테스트만 `Assets/Tests/PlayMode.Fusion/`에 둔다. 그 어셈블리는 SDK가 있을 때만 컴파일된다([Environment.md](../Environment.md) "패키지").
 - 순수 로직(데이터 형식, 필터, 패킷 직렬화)은 EditMode로, Unity 런타임이 필요한 것(아바타, 렌더링, 네트워크 러너)은 PlayMode로 테스트한다.
 - 화면을 확인할 때는 고정 카메라를 RenderTexture로 렌더링해 PNG로 저장한다. 사용자의 화면을 녹화하지 않는다.
-- PlayMode 테스트의 PNG 저장, 셰이더 컴파일 대기, 고정값 녹화 읽기, 받는 아바타 파일 확인은 `Assets/Tests/PlayMode/PlayModeTestSupport.cs`의 도우미를 쓴다. 새 테스트에 같은 코드를 다시 쓰지 않는다.
+- PlayMode 테스트의 PNG 저장, 셰이더 컴파일 대기, 고정값 녹화 읽기와 보내기(`RecordingSender`), 받는 아바타 파일 확인, batch 모드의 UI 패널 그리기(`RenderOffscreenPanels`)는 `Assets/Tests/PlayMode/PlayModeTestSupport.cs`의 도우미를 쓴다. 새 테스트에 같은 코드를 다시 쓰지 않는다.
 - `unity test`는 컴파일이 실패하면 결과 파일을 새로 쓰지 않는다. 실행하기 전에 지난 결과 파일을 지운다.
 - 받는 파일(아바타 샘플)이 필요한 테스트는 파일이 없으면 `Assert.Ignore`로 건너뛰고 받는 명령을 알려 준다.
