@@ -42,7 +42,7 @@ namespace VirtualLive.Stage
         [Tooltip("끄면 떨림을 거르지 않는다(전후 비교용). 클린업이 켜져 있을 때만 돈다. Play 중에도 바꿀 수 있다")]
         [SerializeField] bool smoothMotion = true;
         [SerializeField] OneEuroSettings smoothing = OneEuroSettings.Default;
-        [Tooltip("끄면 발을 고정하지 않는다(전후 비교용). Play 중에도 바꿀 수 있고 0.15초 동안 섞어 넘어간다")]
+        [Tooltip("끄면 발을 고정하지 않는다(전후 비교용). Play 중에도 바꿀 수 있고 0.3초 동안 섞어 넘어간다")]
         [SerializeField] bool lockFeet = true;
         [SerializeField] FootLockSettings footLock = FootLockSettings.Default;
 
