@@ -253,9 +253,12 @@ namespace VirtualLive.Tests
             Assert.That(received.height, Is.EqualTo(camera.pixelHeight));
 
             Directory.CreateDirectory(OutputDir);
-            var (center, corner) = SavePng(received, Path.Combine(OutputDir, "syphon-received.png"));
-            Debug.Log($"[OutputTest] received {received.width}x{received.height} from \"{listed}\": center luma {center:0.000}, corner luma {corner:0.000}");
-            Assert.That(center, Is.GreaterThan(corner + 0.02f), "the received image does not look like the stage");
+            var (center, corner, bright) = SavePng(received, Path.Combine(OutputDir, "syphon-received.png"));
+            Debug.Log($"[OutputTest] received {received.width}x{received.height} from \"{listed}\": center luma {center:0.000}, " +
+                      $"center p99 {bright:0.000}, corner luma {corner:0.000}");
+            // 무대가 왔는지는 가운데 띠의 밝은 것(빛 막대, 아바타 옷)으로 본다. 평균은 춤의 순간(두 사람이 무대 뒤에 서 있는지)과
+            // 옷 색에 따라 달라 쓰지 않는다(#70). 검은 화면이나 고른 회색이면 p99가 구석과 같아 실패한다.
+            Assert.That(bright, Is.GreaterThan(corner + BrightMargin), "the received image does not look like the stage");
 
             Assert.That(output.Latency.TryGetStats(MotionClock.Seconds, out var average, out var max, out var count), Is.True);
             Debug.Log($"[OutputTest] UDP t1→t4 over {count} samples: average {average * 1000:0.00} ms, max {max * 1000:0.00} ms " +
@@ -302,7 +305,7 @@ namespace VirtualLive.Tests
 
             Directory.CreateDirectory(OutputDir);
             var path = Path.Combine(OutputDir, "stage-with-latency.png");
-            var (center, _) = SavePng(rt, path);
+            var (center, _, _) = SavePng(rt, path);
             Assert.That(output.Latency.TryGetStats(MotionClock.Seconds, out var average, out var max, out var count), Is.True);
             Debug.Log($"[OutputTest] {path}: overlay average {output.Overlay.AverageText}, max {output.Overlay.MaxText} " +
                       $"({count} samples, {average * 1000:0.00}/{max * 1000:0.00} ms), center luma {center:0.000}");
@@ -351,7 +354,11 @@ namespace VirtualLive.Tests
         }
 
 
-        static (float center, float corner) SavePng(Texture source, string path)
+        // 가운데 띠 p99 밝기가 구석 평균보다 이만큼 높아야 무대로 본다. 빛 막대와 흰 옷은 0.4 이상이다.
+        const float BrightMargin = 0.15f;
+
+        // center: 가운데 상자 평균. corner: 위·아래 왼쪽 구석 평균 중 큰 쪽. bright: 가운데 띠(가로 절반, 세로 1/3)의 99번째 백분위.
+        static (float center, float corner, float bright) SavePng(Texture source, string path)
         {
             int width = source.width, height = source.height;
             var tex = PlayModeTestSupport.ReadTexture(source);
@@ -359,8 +366,11 @@ namespace VirtualLive.Tests
             float Luma(int x, int y, int w, int h) => PlayModeTestSupport.Luma(tex, x, y, w, h);
             var center = Luma(width / 2 - width / 8, height / 2 - height / 6, width / 4, height / 3);
             var corner = Math.Max(Luma(0, 0, width / 10, height / 12), Luma(0, height - height / 12, width / 10, height / 12));
+            var band = tex.GetPixels(width / 4, height / 2 - height / 6, width / 2, height / 3)
+                .Select(c => 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b).OrderBy(v => v).ToArray();
+            var bright = band[(int)(band.Length * 0.99f)];
             Object.Destroy(tex);
-            return (center, corner);
+            return (center, corner, bright);
         }
 
         // 고정값 녹화(뼈대 패킷 하나 + 프레임 패킷들)를 백그라운드 스레드에서 30 fps로 반복해 보낸다.

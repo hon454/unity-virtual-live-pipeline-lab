@@ -37,7 +37,7 @@ FAULT_LOG = ROOT / "Logs" / "demo-faults.jsonl"
 
 # StageLayout.Avatars의 파일 이름. 바뀌면 여기도 고친다(테스트가 두 곳을 맞춰 본다).
 AVATAR_DIR = Path("Assets") / "Avatars" / "Downloaded"
-AVATAR_FILES = ("VRM1_Constraint_Twist_Sample.vrm", "Seed-san.vrm")
+AVATAR_FILES = ("AvatarSample_A.vrm", "AvatarSample_C.vrm")
 
 FETCH_AVATARS = "python3 Tools/fetch_avatars.py"
 
