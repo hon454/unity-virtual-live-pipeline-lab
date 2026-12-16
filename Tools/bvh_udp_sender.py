@@ -1,0 +1,276 @@
+"""녹화된 BVH를 실시간 스트림처럼 UDP(joint stream)로 보낸다.
+
+BVH 원본 뼈대를 파일의 좌표계와 단위 그대로 보낸다. 오일러 각은 쿼터니언으로만 바꾸고,
+휴머노이드 매핑과 좌표계 변환은 Unity 어댑터가 한다(ADR-0001). 뼈대 패킷은 시작할 때,
+클립의 뼈대가 바뀔 때, 그 뒤 1초마다 보낸다. 프레임 패킷은 원본 프레임 레이트(재생 속도를
+곱한 값)에 맞춰 매 프레임 보내고, 보내기 직전에 송신 시각 t0(이 기기 벽시계, 마이크로초)을
+싣는다. 클립 목록 끝에 닿으면 처음부터 다시 재생한다.
+
+    python3 Tools/bvh_udp_sender.py                                   # 기본 두 클립, 127.0.0.1:39600
+    python3 Tools/bvh_udp_sender.py --clip MotionData/BandaiNamco/dataset-1_dance-short_normal_001.bvh \\
+        --host 127.0.0.1 --port 39600 --speed 1.0 --duration 10
+
+결함 주입(M2, #13)은 Sender(stages=[...])에 결함 단계를 끼워 넣는다. 단계는 프레임 하나를 받아
+보낼 프레임 목록(0개 이상)을 돌려주는 호출 가능 객체다(PassThrough 참고). 지금은 통과 단계만 있다.
+"""
+
+import argparse
+import socket
+import sys
+import time
+from pathlib import Path
+
+import bvh_reader
+import joint_stream
+
+ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_CLIPS = [
+    ROOT / "MotionData" / "BandaiNamco" / "dataset-1_dance-short_normal_001.bvh",
+    ROOT / "MotionData" / "BandaiNamco" / "dataset-1_dance-long_normal_001.bvh",
+]
+DEFAULT_SOURCE_ID = "bvh-recorded"
+SKELETON_INTERVAL = 1.0  # 초
+SKELETON_SLACK = 0.001  # 30 fps에서 30 x 0.0333333 = 0.999999초도 1초로 친다
+EPSILON = 1e-6  # 시각을 float로 더해 생기는 오차를 덮는다
+MAX_LAG = 0.25
+# macOS의 sleep은 타이머 합치기 때문에 수 ms 늦게 깬다. 예정 시각 직전 margin만큼은 sleep 대신
+# 시계를 돌며 기다린다. margin은 최근에 잰 sleep 지연을 따라가고 SPIN~MAX_SPIN 안에 있다.
+SPIN = 0.001
+MAX_SPIN = 0.012  # 이만큼 넘게 밀리면 몰아 보내지 않고 일정을 다시 잡는다
+
+
+class ClipStream:
+    """BVH 클립 하나를 joint stream 뼈대와 프레임 내용으로 바꾼다."""
+
+    def __init__(self, clip, source_id):
+        self.clip = clip
+        self.source_id = source_id
+        joints = [joint_stream.Joint(j.name, j.parent, j.offset) for j in clip.joints]
+        self.skeleton = joint_stream.Skeleton(
+            source_id, joint_stream.skeleton_id_for(joints), joints
+        )
+        # 몸의 이동을 싣는 관절. 프레임의 루트 위치는 이 관절의 세계 위치다.
+        self.motion_root = bvh_reader.motion_root_index(clip)
+
+    @property
+    def frame_count(self):
+        return self.clip.frame_count
+
+    @property
+    def frame_time(self):
+        return self.clip.frame_time
+
+    def pose(self, index):
+        """프레임 index의 (루트 위치, 관절별 로컬 회전)을 BVH 좌표계 그대로 돌려준다."""
+        frame = self.clip.frames[index]
+        rotations = [bvh_reader.joint_local(j, frame)[1] for j in self.clip.joints]
+        root = bvh_reader.world_position(self.clip, frame, self.motion_root)
+        return root, rotations
+
+
+class Playlist:
+    """클립을 순서대로 잇고 끝에 닿으면 처음으로 돌아간다."""
+
+    def __init__(self, streams):
+        if not streams:
+            raise ValueError("at least one clip")
+        self.streams = streams
+        self.clip_index = 0
+        self.frame_index = 0
+
+    @property
+    def current(self):
+        return self.streams[self.clip_index]
+
+    def advance(self):
+        self.frame_index += 1
+        if self.frame_index >= self.current.frame_count:
+            self.frame_index = 0
+            self.clip_index = (self.clip_index + 1) % len(self.streams)
+
+
+class PassThrough:
+    """결함 단계의 모양. 프레임 하나를 받아 보낼 프레임 목록(0개 이상)을 돌려준다.
+
+    M2의 가림·떨림·끊김 단계는 같은 모양으로 만들어 Sender(stages=[...])에 넣는다.
+    시퀀스는 단계 앞에서 매기므로, 프레임을 버리면 받는 쪽에서 시퀀스 빈칸으로 보인다.
+    """
+
+    def __call__(self, frame):
+        return [frame]
+
+
+def wall_clock_micros():
+    return time.time_ns() // 1000
+
+
+class Sender:
+    def __init__(
+        self,
+        playlist,
+        transport,
+        speed=1.0,
+        stages=None,
+        clock=time.monotonic,
+        sleep=time.sleep,
+        t0_clock=wall_clock_micros,
+        skeleton_interval=SKELETON_INTERVAL,
+        spin=SPIN,
+    ):
+        if speed <= 0:
+            raise ValueError("speed must be positive")
+        self.playlist = playlist
+        self.transport = transport  # bytes -> None
+        self.speed = speed
+        self.stages = list(stages) if stages else [PassThrough()]
+        self.clock = clock
+        self.sleep = sleep
+        self.t0_clock = t0_clock
+        self.skeleton_interval = skeleton_interval
+        self.spin = spin
+        self.margin = spin
+        self.sequence = 0
+        self.frames_sent = 0
+        self.skeletons_sent = 0
+        self._last_skeleton_id = None
+        self._last_skeleton_time = None
+
+    def _send_skeleton(self, now):
+        stream = self.playlist.current
+        self.transport(joint_stream.encode_skeleton(stream.skeleton))
+        self.skeletons_sent += 1
+        self._last_skeleton_id = stream.skeleton.skeleton_id
+        self._last_skeleton_time = now
+
+    def _make_frame(self):
+        stream = self.playlist.current
+        root, rotations = stream.pose(self.playlist.frame_index)
+        frame = joint_stream.Frame(
+            source_id=stream.source_id,
+            skeleton_id=stream.skeleton.skeleton_id,
+            sequence=self.sequence,
+            t0_micros=0,
+            root_position=root,
+            rotations=rotations,
+            confidences=[1.0] * len(rotations),  # 녹화 데이터라 모두 1
+        )
+        self.sequence = (self.sequence + 1) & 0xFFFFFFFF
+        return frame
+
+    def _run_stages(self, frame):
+        frames = [frame]
+        for stage in self.stages:
+            frames = [out for f in frames for out in stage(f)]
+        return frames
+
+    def step(self, scheduled):
+        """프레임 하나를 만들어 보낸다. scheduled는 이 프레임의 예정 시각(clock 기준)이다.
+
+        다음 프레임까지의 간격(초)을 돌려준다.
+        """
+        stream = self.playlist.current
+        if (
+            self._last_skeleton_id != stream.skeleton.skeleton_id
+            or scheduled - self._last_skeleton_time >= self.skeleton_interval - SKELETON_SLACK
+        ):
+            self._send_skeleton(scheduled)
+        for frame in self._run_stages(self._make_frame()):
+            frame.t0_micros = self.t0_clock()
+            self.transport(joint_stream.encode_frame(frame))
+            self.frames_sent += 1
+        interval = stream.frame_time / self.speed
+        self.playlist.advance()
+        return interval
+
+    def run(self, duration=None, max_frames=None):
+        """duration초 동안, 또는 max_frames개를 보낼 때까지 보낸다. 둘 다 없으면 계속."""
+        start = self.clock()
+        due = start
+        produced = 0
+        while True:
+            # 예정 시각이 [start, start + duration) 안인 프레임만 보낸다
+            if duration is not None and due - start >= duration - EPSILON:
+                return
+            now = self.clock()
+            if now < due:
+                if self.spin <= 0:  # 시계를 흉내 내는 테스트용
+                    self.sleep(due - now)
+                    continue
+                wait = due - now - self.margin
+                if wait > 0:
+                    self.sleep(wait)
+                    late = self.clock() - (now + wait)
+                    # 늦게 깬 만큼은 바로 따라가고, 덜 늦으면 천천히 줄인다
+                    self.margin = min(MAX_SPIN, max(self.spin, self.margin * 0.98, late + 0.0005))
+                continue
+            if now - due > MAX_LAG:
+                due = now
+            due += self.step(due)
+            produced += 1
+            if max_frames is not None and produced >= max_frames:
+                return
+
+
+class UdpTransport:
+    """패킷을 한 주소로 보낸다. 받는 쪽이 없어도(ECONNREFUSED 등) 멈추지 않는다."""
+
+    def __init__(self, host, port):
+        family = socket.AF_INET6 if ":" in host else socket.AF_INET
+        self.sock = socket.socket(family, socket.SOCK_DGRAM)
+        self.address = (host, port)
+
+    def __call__(self, data):
+        try:
+            self.sock.sendto(data, self.address)
+        except OSError as e:
+            print(f"send failed: {e}", file=sys.stderr)
+
+    def close(self):
+        self.sock.close()
+
+
+def build_playlist(paths, source_id):
+    return Playlist([ClipStream(bvh_reader.load(p), source_id) for p in paths])
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--host", default="127.0.0.1", help="받는 주소 (기본 127.0.0.1)")
+    parser.add_argument("--port", type=int, default=joint_stream.DEFAULT_PORT, help="받는 포트")
+    parser.add_argument(
+        "--clip",
+        action="append",
+        dest="clips",
+        metavar="BVH",
+        help="보낼 BVH. 여러 번 주면 그 순서로 잇는다 (기본: MotionData/BandaiNamco의 두 클립)",
+    )
+    parser.add_argument("--speed", type=float, default=1.0, help="재생 속도 배율 (기본 1.0)")
+    parser.add_argument("--source-id", default=DEFAULT_SOURCE_ID, help="소스 ID")
+    parser.add_argument("--duration", type=float, help="이 초만큼 보내고 끝낸다 (기본: 계속)")
+    args = parser.parse_args(argv)
+    if args.speed <= 0:
+        parser.error("--speed must be positive")
+
+    paths = [Path(p) for p in args.clips] if args.clips else DEFAULT_CLIPS
+    playlist = build_playlist(paths, args.source_id)
+    for stream in playlist.streams:
+        clip = stream.clip
+        print(
+            f"{Path(clip.path).name}: {len(clip.joints)} joints, {clip.frame_count} frames, "
+            f"{1.0 / clip.frame_time:.3f} fps, skeleton {stream.skeleton.skeleton_id:08x}, "
+            f"motion root {clip.joints[stream.motion_root].name}"
+        )
+    transport = UdpTransport(args.host, args.port)
+    sender = Sender(playlist, transport, speed=args.speed)
+    print(f"sending to {args.host}:{args.port} at {args.speed}x (Ctrl+C to stop)")
+    try:
+        sender.run(duration=args.duration)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        transport.close()
+    print(f"sent {sender.frames_sent} frames, {sender.skeletons_sent} skeleton packets")
+
+
+if __name__ == "__main__":
+    main()

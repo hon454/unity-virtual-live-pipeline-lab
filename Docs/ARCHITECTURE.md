@@ -37,7 +37,7 @@ flowchart LR
 | `Assets/Avatars/` | 아바타. `Downloaded/`는 받는 샘플(커밋 안 함) | 있음 |
 | `Assets/Photon/` | Photon Fusion SDK(커밋 안 함, 설정 파일만 커밋) | 있음 |
 | `MotionData/` | 커밋하는 모캡 클립과 출처 | 있음 |
-| `Tools/` | Python 송신기와 추적기, 받는 스크립트, SDK 가져오기 | 받는 스크립트만 있음 |
+| `Tools/` | Python 송신기와 추적기, 받는 스크립트, SDK 가져오기. 테스트는 `Tools/tests/` | BVH 송신기, 수신 확인 스크립트, 받는 스크립트 있음. 추적기 (계획) |
 | `Docs/` | 문서. 지도는 [AGENTS.md](../AGENTS.md) | 있음 |
 
 어셈블리는 `VirtualLive.<영역>`으로 이름 짓고 영역은 [writing.md](Guides/writing.md) "scope"를 따른다. 표준 데이터 형식을 담는 `VirtualLive.Input` 어셈블리는 다른 영역 어셈블리를 참조하지 않는다.
@@ -79,7 +79,7 @@ flowchart LR
 
 ## UDP 패킷
 
-입력 프로세스 → Unity 경계의 형식이다(joint stream, 버전 1). 송신기는 자기 뼈대를 자기 좌표계 그대로 보내고, 뼈 매핑과 좌표계 변환은 Unity의 소스별 어댑터가 한다. 코덱은 `VirtualLive.Input.Wire.JointStreamCodec`이다. 모든 값은 리틀 엔디언이고, 문자열은 길이 1바이트 + UTF-8이다.
+입력 프로세스 → Unity 경계의 형식이다(joint stream, 버전 1). 송신기는 자기 뼈대를 자기 좌표계 그대로 보내고, 뼈 매핑과 좌표계 변환은 Unity의 소스별 어댑터가 한다. 코덱은 C#이 `VirtualLive.Input.Wire.JointStreamCodec`, Python이 `Tools/joint_stream.py`다. 둘이 바이트 단위로 같은지는 Python이 만든 패킷 고정값(`Assets/Tests/EditMode/Fixtures/`)을 C# 테스트 `JointStreamFixtureTests`가 읽고 다시 써서 확인한다. 모든 값은 리틀 엔디언이고, 문자열은 길이 1바이트 + UTF-8이다. 기본 포트는 UDP 39600이다.
 
 공통 머리:
 
@@ -91,7 +91,7 @@ flowchart LR
 | 4 | uint32 | 뼈대 ID. 송신기가 정하고 뼈대가 바뀌면 바꾼다 |
 | 1 + n | 문자열 | 소스 ID, 1\~64바이트 |
 
-뼈대 패킷(종류 1): 송신기가 시작할 때와 그 뒤 1초마다 보낸다. UDP가 잃을 수 있어서다.
+뼈대 패킷(종류 1): 송신기가 시작할 때, 뼈대가 바뀔 때, 그 뒤 1초마다 보낸다. UDP가 잃을 수 있어서다.
 
 | 바이트 | 형식 | 값 |
 | --- | --- | --- |
@@ -114,6 +114,15 @@ flowchart LR
 - 길이가 맞지 않거나 머리가 틀린 패킷은 예외 없이 버린다. 남는 바이트가 있어도 버린다.
 - 프레임 패킷은 MTU 하나(1400바이트) 안에 들어가게 한다. 30관절이면 약 560바이트다.
 
+BVH 송신기(`Tools/bvh_udp_sender.py`)가 채우는 값:
+
+- 뼈대는 BVH의 `ROOT`·`JOINT` 전부를 파일 순서대로 보낸다(`End Site`는 뺀다). 기준 오프셋은 `OFFSET` 그대로(센티미터, BVH 좌표계)다. 뼈대 ID는 뼈대 패킷 본문(관절 수부터 끝까지)의 CRC-32라서, 클립이 바뀌어 오프셋이 달라지면 ID도 바뀐다.
+- 로컬 회전은 회전 채널을 파일에 적힌 순서대로 곱한 쿼터니언이다. `Zrotation Xrotation Yrotation`이면 R = Rz·Rx·Ry다.
+- 루트 위치는 "몸의 이동을 싣는 관절"의 세계 위치(BVH 좌표계)다. 위치 채널 값이 클립 안에서 바뀌는 첫 관절을 고른다. 반다이남코 클립은 `joint_Root`(0번)가 원점에 고정이고 `Hips`(1번)의 위치 채널이 이동을 싣는다. 그래서 루트 위치는 Hips의 위치 채널 값과 같다.
+- 나머지 관절의 위치 채널은 보내지 않는다. 반다이남코 클립에서는 `OFFSET`과 0.5 cm 안으로 같다.
+- 신뢰도는 녹화 데이터라 모두 1(255)이다. t0은 송신 기기 벽시계(`time.time_ns()`)다.
+- 시퀀스는 결함 단계 앞에서 매긴다. M2의 결함 단계(`Sender`의 `stages`. 프레임 하나를 받아 0개 이상을 돌려준다)가 프레임을 버리면 받는 쪽에서 시퀀스 빈칸으로 보인다.
+
 ## 불변식
 
 PR 검증과 마일스톤 검토의 기준이다. 어기는 PR은 반려한다.
@@ -130,6 +139,6 @@ PR 검증과 마일스톤 검토의 기준이다. 어기는 PR은 반려한다.
 
 | 경계 | 형식 | 상태 |
 | --- | --- | --- |
-| 입력 프로세스 → Unity | UDP joint stream(위 "UDP 패킷"), [ADR-0001](Decisions/0001-motion-input-wire-format.md) | 코덱 있음, 송신기·어댑터 (계획) |
+| 입력 프로세스 → Unity | UDP joint stream(위 "UDP 패킷"), [ADR-0001](Decisions/0001-motion-input-wire-format.md) | 코덱·BVH 송신기 있음, 어댑터 (계획) |
 | Unity → OBS | Syphon(KlakSyphon) | 패키지 확인만 함 |
 | 무대 클라이언트 ↔ 원격 클라이언트(같은 맥, Photon 클라우드 경유) | Photon Fusion 2, 포즈 패킷 직접 설계 | (계획) |
