@@ -10,6 +10,9 @@ using System.Threading;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.UIElements;
+using VirtualLive.Input;
+using VirtualLive.Input.Bvh;
+using VirtualLive.Input.Wire;
 using VirtualLive.Stage;
 using Object = UnityEngine.Object;
 
@@ -212,6 +215,58 @@ namespace VirtualLive.Tests
                 _running = false;
                 _thread.Join(1000);
             }
+        }
+
+        // ---------- 프레임 단위 재생 ----------
+
+        /// <summary>
+        /// 녹화 파일의 프레임을 시퀀스별 표준 모션 프레임으로 읽는다(BVH 어댑터의 변환 그대로). 틱마다 직접 넣어
+        /// 재생하는 비교·기록 테스트가 쓴다.
+        /// </summary>
+        public static Dictionary<uint, MotionFrame> LoadRecordingFrames(string path)
+        {
+            var packets = ReadRecordingPackets(path);
+            Assert.That(JointStreamCodec.TryReadSkeleton(packets[0], out var skeleton), Is.True, path);
+            var converter = new BvhJointStreamConverter();
+            Assert.That(converter.SetSkeleton(skeleton), Is.True);
+            var joint = new JointStreamFrame();
+            var frames = new Dictionary<uint, MotionFrame>();
+            foreach (var packet in packets.Skip(1))
+            {
+                Assert.That(JointStreamCodec.TryReadFrame(packet, joint), Is.True);
+                var frame = new MotionFrame();
+                converter.Convert(joint, frame);
+                frames[joint.Sequence] = frame;
+            }
+            return frames;
+        }
+
+        /// <summary>테스트가 틱마다 <see cref="Push"/>한 프레임을 다음 읽기에 한 번 내는 입력.</summary>
+        public sealed class SteppedSource : IMotionSource
+        {
+            readonly MotionFrame _pending = new MotionFrame();
+            bool _hasPending;
+
+            public SteppedSource(string sourceId) => SourceId = sourceId;
+
+            public string SourceId { get; }
+            public MotionSourceStatus Status => MotionSourceStatus.Receiving;
+
+            public void Push(MotionFrame frame)
+            {
+                _pending.CopyFrom(frame);
+                _hasPending = true;
+            }
+
+            public bool TryReadLatest(MotionFrame destination)
+            {
+                if (!_hasPending) return false;
+                destination.CopyFrom(_pending);
+                _hasPending = false;
+                return true;
+            }
+
+            public void Dispose() { }
         }
 
         static Texture2D ReadRenderTexture(RenderTexture rt)

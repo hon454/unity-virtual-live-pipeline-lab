@@ -121,6 +121,7 @@ namespace VirtualLive.Tests
             Assert.That(console.Box.ClassListContains("vl-panel"), Is.True);
             Assert.That(console.GetSection<SourceSection>(), Is.Not.Null);
             Assert.That(console.GetSection<CameraSection>(), Is.Not.Null);
+            Assert.That(console.GetSection<CleanupSection>(), Is.Not.Null);
 
             var title = console.Box.Q<Label>(className: "vl-title");
             Assert.That(title.resolvedStyle.unityFont, Is.Not.Null);
@@ -135,6 +136,78 @@ namespace VirtualLive.Tests
             var camera = console.GetSection<CameraSection>();
             Assert.That(camera.ButtonOf(StageShot.TwoShot).enabledSelf, Is.False);
             Assert.That(camera.Cut(StageShot.TwoShot), Is.False);
+            var cleanup = console.GetSection<CleanupSection>();
+            Assert.That(cleanup.CleanButton.enabledSelf, Is.False);
+            Assert.That(cleanup.AverageText, Is.EqualTo(CleanupSection.NoValue));
+        }
+
+        [UnityTest]
+        public IEnumerator Cleanup_ButtonsSwitchTheStage_AndLatencyMatchesTheOverlay()
+        {
+            var source = new BvhUdpMotionSource(port: 0);
+            _disposables.Add(source);
+            StageBootstrap bootstrap = null;
+            OperatorConsole console = null;
+            StageOutput output = null;
+            yield return BuildStage("ConsoleCleanupTest", source, 0, (b, c) =>
+            {
+                (bootstrap, console) = (b, c);
+                output = b.gameObject.AddComponent<StageOutput>();
+                output.ServerName = "VirtualLive Console Cleanup Test";
+            });
+            var section = console.GetSection<CleanupSection>();
+            var buttons = new[] { section.CleanButton, section.SmoothButton, section.FeetButton };
+            foreach (var button in buttons)
+            {
+                Assert.That(button.enabledSelf, Is.True, button.name);
+                Assert.That(button.ClassListContains(CleanupSection.OnClass), Is.True, $"{button.name}: on by default");
+            }
+
+            // 버튼마다 무대의 스위치를 끄고 켠다.
+            Click(section.FeetButton);
+            yield return null;
+            Assert.That(bootstrap.LockFeet, Is.False);
+            Assert.That(bootstrap.FootLock.Enabled, Is.False);
+            Assert.That(section.FeetButton.ClassListContains(CleanupSection.OnClass), Is.False);
+            Click(section.SmoothButton);
+            yield return null;
+            Assert.That(bootstrap.SmoothMotion, Is.False);
+            Assert.That(bootstrap.Retargeter.Cleanup.Smoothing, Is.False);
+            Click(section.CleanButton);
+            yield return null;
+            Assert.That(bootstrap.CleanMotion, Is.False);
+            Assert.That(bootstrap.Retargeter.Cleanup.Enabled, Is.False);
+            // 떨림 필터는 클린업 안에 있어 클린업이 꺼지면 누를 수 없다.
+            Assert.That(section.SmoothButton.enabledSelf, Is.False);
+            Click(section.CleanButton);
+            Click(section.SmoothButton);
+            Click(section.FeetButton);
+            yield return null;
+            Assert.That(bootstrap.CleanMotion && bootstrap.SmoothMotion && bootstrap.LockFeet, Is.True);
+            foreach (var button in buttons) Assert.That(button.ClassListContains(CleanupSection.OnClass), Is.True, button.name);
+
+            // 콘솔 밖에서 바꿔도 따라간다.
+            bootstrap.LockFeet = false;
+            yield return null;
+            Assert.That(section.FeetButton.ClassListContains(CleanupSection.OnClass), Is.False);
+            bootstrap.LockFeet = true;
+
+            // 지연: 보내지 않으니 표본이 없다. 넣은 표본의 평균과 최대를 지연 표시와 같은 글로 보인다.
+            var until = Time.realtimeSinceStartup + 2f;
+            while (output.Overlay == null && Time.realtimeSinceStartup < until) yield return null;
+            Assert.That(output.Overlay, Is.Not.Null);
+            Assert.That(section.AverageText, Is.EqualTo(CleanupSection.NoValue));
+            output.Latency.Add(MotionClock.Seconds, 0.012);
+            output.Latency.Add(MotionClock.Seconds, 0.046);
+            until = Time.realtimeSinceStartup + LatencyOverlay.RefreshInterval * 2f + 0.1f;
+            while (Time.realtimeSinceStartup < until) yield return null;
+            Assert.That(section.AverageText, Is.EqualTo("29.0 ms"));
+            Assert.That(section.MaxText, Is.EqualTo("46.0 ms"));
+            Assert.That(section.AverageText, Is.EqualTo(output.Overlay.AverageText));
+            Assert.That(section.MaxText, Is.EqualTo(output.Overlay.MaxText));
+            foreach (var seconds in new[] { 0.0, 0.00449, 0.0123456, 0.0999, 0.25, 0.99994 })
+                Assert.That(CleanupSection.TextOf(seconds), Is.EqualTo(LatencyOverlay.FormatMilliseconds(seconds)), $"{seconds}");
+            Assert.That(CleanupSection.TextOf(2.5), Is.EqualTo(CleanupSection.OverRange));
         }
 
         [UnityTest]

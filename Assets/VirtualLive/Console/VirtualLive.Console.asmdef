@@ -4,6 +4,7 @@
   "references": [
     "VirtualLive.Input",
     "VirtualLive.Stage",
+    "VirtualLive.Output",
     "Unity.InputSystem"
   ],
   "includePlatforms": [],

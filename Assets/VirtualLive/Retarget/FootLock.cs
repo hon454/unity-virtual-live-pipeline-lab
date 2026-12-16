@@ -121,7 +121,9 @@ namespace VirtualLive.Retarget
     /// <para>
     /// The pose it corrects must be rewritten every frame before <see cref="Apply"/> (UniVRM does
     /// this), so corrections never accumulate. No allocation and no exception per frame (invariant 5):
-    /// non-finite input leaves the bones alone and resets the lock.
+    /// non-finite input leaves the leg bones alone and resets the lock; the hips stay lowered by the
+    /// current drop, which then moves at its usual rate. Switched off, the drop also eases out at
+    /// that rate.
     /// </para>
     /// </summary>
     public sealed class FootLock
@@ -175,10 +177,18 @@ namespace VirtualLive.Retarget
         const float SpeedTimeConstant = 0.06f;
         const float ReachRatio = 0.9995f;
 
+        /// <summary>
+        /// Switching the lock on or off fades it in or out over this time, like the cleanup switches.
+        /// One fade only, so the knees do not swing from two overlapping blends (#93).
+        /// </summary>
+        public const float SwitchSeconds = 0.3f;
+
         readonly Transform _root;
         readonly Transform _hips;
         FootLockSettings _settings = FootLockSettings.Default;
+        bool _entering;
         float _active;
+        bool _started; // 첫 Apply에서 _active를 Enabled에 맞춘다. 섞기는 그 뒤 켜고 끌 때만 돈다
 
         public FootLock(Transform root, Transform hips, Leg left, Leg right)
         {
@@ -198,10 +208,15 @@ namespace VirtualLive.Retarget
         public Leg Left { get; }
         public Leg Right { get; }
 
-        /// <summary>On by default. Turning it off blends the feet back to the animated pose.</summary>
+        /// <summary>
+        /// On by default. Switching fades the whole correction in or out over <see cref="SwitchSeconds"/>:
+        /// while fading out no foot plants anew and planted feet keep their lock until it is out; while
+        /// fading in, only feet that plant in its first frame are locked (at once, the fade brings them
+        /// in); the others wait until it is in.
+        /// </summary>
         public bool Enabled { get; set; } = true;
 
-        /// <summary>How much the correction applies, 0 to 1. Follows <see cref="Enabled"/> over the blend time.</summary>
+        /// <summary>How much the correction applies, 0 to 1. Follows <see cref="Enabled"/> over <see cref="SwitchSeconds"/>.</summary>
         public float Active => _active;
 
         /// <summary>How far the hips are lowered this frame (m).</summary>
@@ -220,6 +235,7 @@ namespace VirtualLive.Retarget
             Right.ResetState();
             HipsDrop = 0f;
             _active = Enabled ? 1f : 0f;
+            _started = true;
         }
 
         /// <summary>Correct this frame's pose. <paramref name="deltaTime"/> is the frame time in seconds.</summary>
@@ -231,21 +247,39 @@ namespace VirtualLive.Retarget
             var scale = Mathf.Abs(_root.lossyScale.y);
             if (!IsFinite(scale) || scale < 1e-6f) return;
 
-            var blendStep = dt / s.BlendSeconds;
-            _active = Mathf.MoveTowards(_active, Enabled ? 1f : 0f, blendStep);
-
-            if (!Sense(Left, dt, scale, s) | !Sense(Right, dt, scale, s))
+            // 켜고 끄기(#93)는 보정 전체를 SwitchSeconds에 걸쳐 한 번만 섞는다. 디딤·뗌의 섞기(BlendSeconds)와 겹치면
+            // 무릎이 IK로 한 번에 굽거나 펴지며 프레임에 3 cm 가까이 움직였다. 그래서 끄는 동안은 새로 디디지 않고
+            // 디딘 발은 평소 뗌 판정대로 두며, 켜는 동안 디딘 발은 바로 다 고정한다(Sense).
+            if (!_started)
             {
-                // 유한하지 않은 자세: 뼈를 건드리지 않고 다음 프레임에 처음부터 본다. 엉덩이 내림은 남겨 둔다.
+                // 처음 상태는 Enabled 그대로다. 꺼진 채로 만든 무대가 첫 0.3초 동안 빠져나가며 다리 IK를 돌지 않고,
+                // 켜진 채로 만든 무대가 첫 0.3초 동안 들어오지 않는다(#93 검증).
+                _active = Enabled ? 1f : 0f;
+                _started = true;
+            }
+            _entering = Enabled && _active <= 0f;
+            _active = Mathf.MoveTowards(_active, Enabled ? 1f : 0f, dt / SwitchSeconds);
+
+            if (!(Sense(Left, dt, scale, s) & Sense(Right, dt, scale, s)))
+            {
+                // 유한하지 않은 자세: 다리 뼈를 건드리지 않고 다음 프레임에 처음부터 본다. 엉덩이 내림은 남겨 둔다.
                 // 0으로 되돌리면 다음 프레임에 엉덩이가 한 번에 MaxHipsDrop만큼 튀어 오른다(#91). 남겨 두면
-                // 다음 프레임부터 HipsDropSpeed로 필요한 만큼으로 옮겨 간다.
+                // 다음 프레임부터 HipsDropSpeed로 필요한 만큼으로 옮겨 간다. 엉덩이 위치가 유한하면 이 프레임에도
+                // 내린 채로 두어, 깨진 한 프레임만 엉덩이가 올라갔다 내려오지 않게 한다(#93).
                 Left.ResetState();
                 Right.ResetState();
+                LowerHips();
                 return;
             }
             if (_active <= 0f)
             {
-                HipsDrop = 0f;
+                // 다 꺼졌다: 디딘 곳을 잊는다. 다시 켜면 처음부터 본다.
+                Left.Planted = Right.Planted = false;
+                Left.Weight = Right.Weight = 0f;
+                // 꺼진 뒤에도 남은 엉덩이 내림은 HipsDropSpeed로 0까지 옮긴다. 0으로 바로 두면 끄는 섞기가 끝날 때
+                // 엉덩이가 남은 만큼 한 번에 올라간다(#93).
+                HipsDrop = Mathf.MoveTowards(HipsDrop, 0f, s.HipsDropSpeed * dt);
+                LowerHips();
                 return;
             }
 
@@ -260,11 +294,19 @@ namespace VirtualLive.Retarget
 
             var leftFoot = Left.Foot.rotation;
             var rightFoot = Right.Foot.rotation;
-            if (HipsDrop > 0f) _hips.position -= up * HipsDrop;
+            LowerHips();
             Solve(Left, targetLeft);
             Solve(Right, targetRight);
             Left.Foot.rotation = leftFoot;
             Right.Foot.rotation = rightFoot;
+        }
+
+        // 이 프레임의 엉덩이를 HipsDrop만큼 내린다. 위치가 유한하지 않으면 건드리지 않는다.
+        void LowerHips()
+        {
+            if (!(HipsDrop > 0f)) return;
+            var lowered = _hips.position - _root.up * HipsDrop;
+            if (IsFinite(lowered)) _hips.position = lowered;
         }
 
         // 원래 발목을 읽고 속도와 땅에 닿음을 갱신한다. 유한하지 않으면 false.
@@ -284,15 +326,12 @@ namespace VirtualLive.Retarget
 
             var height = (ankle.y - leg.RestHeight) * scale;
             var wasPlanted = leg.Planted;
-            if (!Enabled)
-            {
-                leg.Planted = false;
-            }
-            else if (!leg.Planted)
+            if (!leg.Planted)
             {
                 // 다 풀린 뒤에만 다시 디딘다. 섞여 나가는 중에 다시 고정하면, 천천히 밀리는 발이 놓친 거리를
-                // 따라잡지 못하고 조금씩 끌려가며 떨린다.
-                if (leg.Weight <= 0f && height < s.ContactHeight && leg.SmoothedSpeed < s.ContactSpeed)
+                // 따라잡지 못하고 조금씩 끌려가며 떨린다. 끄는 동안과 켜는 도중에는 새로 디디지 않는다(켜는 첫 프레임은 된다).
+                var mayPlant = Enabled && (_active >= 1f || _entering);
+                if (mayPlant && leg.Weight <= 0f && height < s.ContactHeight && leg.SmoothedSpeed < s.ContactSpeed)
                 {
                     leg.LockPoint = new Vector3(ankle.x, leg.RestHeight, ankle.z);
                     leg.Planted = true;
@@ -307,7 +346,9 @@ namespace VirtualLive.Retarget
                     leg.Planted = false;
             }
             if (wasPlanted && !leg.Planted) Release(leg, ankle, scale, s);
-            leg.Weight = Mathf.MoveTowards(leg.Weight, leg.Planted ? 1f : 0f, leg.Planted ? dt / s.BlendSeconds : dt * leg.ReleaseRate);
+            // 켜는 첫 프레임에 디딘 발은 바로 다 고정한다. 들어오는 몫은 켜기 섞기(_active) 하나가 맡는다.
+            if (leg.Planted && _active < 1f) leg.Weight = 1f;
+            else leg.Weight = Mathf.MoveTowards(leg.Weight, leg.Planted ? 1f : 0f, leg.Planted ? dt / s.BlendSeconds : dt * leg.ReleaseRate);
             return true;
         }
 
