@@ -31,8 +31,8 @@ flowchart LR
 
 | 위치 | 하는 일 | 상태 |
 | --- | --- | --- |
-| `Assets/VirtualLive/` | 이 프로젝트의 코드. 영역마다 어셈블리(asmdef) 하나 | (계획) |
-| `Assets/Tests/EditMode/` | 순수 로직 테스트 | (계획) |
+| `Assets/VirtualLive/` | 이 프로젝트의 코드. 영역마다 어셈블리(asmdef) 하나 | `Input/`만 있음 |
+| `Assets/Tests/EditMode/` | 순수 로직 테스트 | 있음 |
 | `Assets/Tests/PlayMode/` | 패키지 스모크 테스트, 런타임 테스트 | 있음 |
 | `Assets/Avatars/` | 아바타. `Downloaded/`는 받는 샘플(커밋 안 함) | 있음 |
 | `Assets/Photon/` | Photon Fusion SDK(커밋 안 함, 설정 파일만 커밋) | 있음 |
@@ -60,11 +60,59 @@ flowchart LR
 
 ## 표준 모션 프레임
 
-- 몸: Unity 휴머노이드 본 회전
-- 얼굴: ARKit 이름의 블렌드셰이프 52개(0\~1), 머리 회전, 시선
-- 프레임마다: 소스 ID, 소스 시각, 수신 시각, 관절별 신뢰도
+입력 어댑터가 내보내는 유일한 형식이다. `VirtualLive.Input`의 `MotionFrame`이고, 어댑터는 `IMotionSource`를 구현한다. 형식과 경계는 [ADR-0001](Decisions/0001-motion-input-wire-format.md)(제안됨)을 따른다.
 
-구체적인 형식과 UDP 패킷은 M1 첫 이슈에서 ADR로 정한다(계획).
+| 필드 | 형식 | 뜻 |
+| --- | --- | --- |
+| `SourceId` | 문자열 | 입력 소스 ID(`bvh-recorded` 등) |
+| `Sequence` | uint32 | 송신기의 프레임 번호. 넘치면 0으로 돌아간다 |
+| `SourceTime` | 초(double) | t0. 송신 기기의 시계 |
+| `ReceiveTime` | 초(double) | t1. 무대 기기의 시계 |
+| `HipsPosition` | `Vector3`, 미터 | 엉덩이 위치 |
+| `BoneRotations` | `Quaternion[55]` | `HumanBodyBones` 순서의 정규화 로컬 회전 |
+| `BoneConfidence` | `float[55]`, 0\~1 | 관절별 신뢰도. 0이면 그 뼈는 이 프레임에 값이 없다(추적 안 함, 가림) |
+| `Face` | `FaceFrame` | 얼굴. 자리만 있다(`HasData`, 블렌드셰이프 52개, 머리 회전, 시선). 웹캠 어댑터(M3)가 채운다 |
+
+- **정규화 로컬 회전:** Unity 좌표계(왼손, Y 위, +Z 정면, 미터)에서 기준 T자세일 때 모든 뼈가 identity이고, 각 회전은 휴머노이드 부모 뼈의 정규화 좌표계 기준이다. 아바타마다 다른 뼈 축과 기준 자세는 리타기팅이 흡수한다.
+- `MotionFrame`은 다시 쓰는 버퍼다. 한 번 만들고 `CopyFrom`으로 채워 프레임마다 할당하지 않는다.
+- `IMotionSource`는 `SourceId`, `Status`(`Waiting`, `Receiving`, `Stalled`, `Stopped`), `TryReadLatest(MotionFrame)`를 가진다. 수신은 어느 스레드에서 해도 되고 읽기는 메인 스레드의 `Update`에서 한다. 새 프레임이 없으면 `false`를 돌려주고 대상 버퍼를 건드리지 않는다. 입력이 나빠졌다고 예외를 던지지 않는다(불변식 5).
+
+## UDP 패킷
+
+입력 프로세스 → Unity 경계의 형식이다(joint stream, 버전 1). 송신기는 자기 뼈대를 자기 좌표계 그대로 보내고, 뼈 매핑과 좌표계 변환은 Unity의 소스별 어댑터가 한다. 코덱은 `VirtualLive.Input.Wire.JointStreamCodec`이다. 모든 값은 리틀 엔디언이고, 문자열은 길이 1바이트 + UTF-8이다.
+
+공통 머리:
+
+| 바이트 | 형식 | 값 |
+| --- | --- | --- |
+| 4 | ASCII | 매직 `VLJS` |
+| 1 | uint8 | 버전 `1`. 다르면 버린다 |
+| 1 | uint8 | 종류: `1` 뼈대, `2` 프레임 |
+| 4 | uint32 | 뼈대 ID. 송신기가 정하고 뼈대가 바뀌면 바꾼다 |
+| 1 + n | 문자열 | 소스 ID, 1\~64바이트 |
+
+뼈대 패킷(종류 1): 송신기가 시작할 때와 그 뒤 1초마다 보낸다. UDP가 잃을 수 있어서다.
+
+| 바이트 | 형식 | 값 |
+| --- | --- | --- |
+| 2 | uint16 | 관절 수, 최대 128 |
+| 관절마다 1 + n | 문자열 | 관절 이름, 최대 64바이트 |
+| 관절마다 2 | int16 | 부모 관절 번호. 루트는 -1. 부모는 자식보다 앞에 온다 |
+| 관절마다 12 | float32 × 3 | 부모로부터의 기준 오프셋, 송신기 단위 |
+
+프레임 패킷(종류 2): 매 프레임 보낸다. 관절 순서는 같은 뼈대 ID의 뼈대 패킷 순서다.
+
+| 바이트 | 형식 | 값 |
+| --- | --- | --- |
+| 4 | uint32 | 시퀀스 |
+| 8 | uint64 | t0, 송신 기기 시계의 마이크로초 |
+| 12 | float32 × 3 | 루트 위치, 송신기 단위와 좌표계 |
+| 2 | uint16 | 관절 수, 최대 128 |
+| 관절마다 16 | float32 × 4 | 로컬 회전 쿼터니언 (x, y, z, w), 송신기 좌표계 |
+| 관절마다 1 | uint8 | 신뢰도, 0\~255를 0\~1로 |
+
+- 길이가 맞지 않거나 머리가 틀린 패킷은 예외 없이 버린다. 남는 바이트가 있어도 버린다.
+- 프레임 패킷은 MTU 하나(1400바이트) 안에 들어가게 한다. 30관절이면 약 560바이트다.
 
 ## 불변식
 
@@ -82,6 +130,6 @@ PR 검증과 마일스톤 검토의 기준이다. 어기는 PR은 반려한다.
 
 | 경계 | 형식 | 상태 |
 | --- | --- | --- |
-| 입력 프로세스 → Unity | UDP, 형식은 M1 ADR | (계획) |
+| 입력 프로세스 → Unity | UDP joint stream(위 "UDP 패킷"), [ADR-0001](Decisions/0001-motion-input-wire-format.md) 제안됨 | 코덱 있음, 송신기·어댑터 (계획) |
 | Unity → OBS | Syphon(KlakSyphon) | 패키지 확인만 함 |
 | 무대 기기 ↔ 원격 기기 | Photon Fusion 2, 포즈 패킷 직접 설계 | (계획) |
