@@ -3,6 +3,7 @@ using System.IO;
 using System.Threading.Tasks;
 using UniVRM10;
 using UnityEngine;
+using VirtualLive.Cleanup;
 using VirtualLive.Input;
 using VirtualLive.Input.Bvh;
 using VirtualLive.Retarget;
@@ -22,7 +23,7 @@ namespace VirtualLive.Stage
     // 다시 Build하면 이전 무대를 지우고 StageLayout 값으로 같은 무대를 다시 만든다.
     // 아바타 파일이 없으면 받는 명령을 경고로 알리고 예외 없이 멈춘다(MissingAvatars).
     // 모션: 같은 GameObject의 HumanoidRetargeter가 MotionSource의 프레임을 클린업을 거쳐 두 아바타에 입힌다.
-    // 클린업은 CleanMotion으로 끄고 켠다(기본 켜짐).
+    // 클린업은 CleanMotion으로, 그 안의 떨림 필터(One Euro)는 SmoothMotion으로 끄고 켠다(둘 다 기본 켜짐).
     // MotionSource를 Build 전에 넣지 않으면 기본 입력(BVH 송신기, UDP 39600)을 직접 열고 닫는다.
     [DefaultExecutionOrder(-1000)]
     public sealed class StageBootstrap : MonoBehaviour
@@ -35,6 +36,9 @@ namespace VirtualLive.Stage
         [SerializeField] int motionPort = BvhUdpMotionSource.DefaultPort;
         [Tooltip("끄면 가림·끊김을 메우지 않고 입력을 그대로 입힌다(전후 비교용). Play 중에도 바꿀 수 있다")]
         [SerializeField] bool cleanMotion = true;
+        [Tooltip("끄면 떨림을 거르지 않는다(전후 비교용). 클린업이 켜져 있을 때만 돈다. Play 중에도 바꿀 수 있다")]
+        [SerializeField] bool smoothMotion = true;
+        [SerializeField] OneEuroSettings smoothing = OneEuroSettings.Default;
 
         int _generation;
         IMotionSource _ownedSource;
@@ -55,6 +59,31 @@ namespace VirtualLive.Stage
             {
                 cleanMotion = value;
                 Retargeter.Cleanup.Enabled = value;
+            }
+        }
+
+        /// <summary>
+        /// The per-bone One Euro filter against jitter, inside cleanup. On by default; off is
+        /// cleanup without it. Does nothing while <see cref="CleanMotion"/> is off.
+        /// </summary>
+        public bool SmoothMotion
+        {
+            get => smoothMotion;
+            set
+            {
+                smoothMotion = value;
+                Retargeter.Cleanup.Smoothing = value;
+            }
+        }
+
+        /// <summary>The filter's min cutoff, beta and derivative cutoff.</summary>
+        public OneEuroSettings Smoothing
+        {
+            get => smoothing;
+            set
+            {
+                smoothing = value.Sanitized();
+                Retargeter.Cleanup.SmoothingSettings = smoothing;
             }
         }
 
@@ -173,7 +202,7 @@ namespace VirtualLive.Stage
         {
             var retargeter = Retargeter;
             retargeter.ClearTargets();
-            retargeter.Cleanup.Enabled = cleanMotion;
+            ApplyCleanup(retargeter.Cleanup);
             foreach (var avatar in Rig.Avatars)
             {
                 // 런타임(컨트롤 리그)을 먼저 만든다. 컨트롤 리그가 있으면 Animator의 아바타가 정규화된
@@ -202,7 +231,14 @@ namespace VirtualLive.Stage
         void OnValidate()
         {
             // 인스펙터에서 Play 중에 바꾼 값을 바로 적용한다.
-            if (Application.isPlaying && _retargeter != null) _retargeter.Cleanup.Enabled = cleanMotion;
+            if (Application.isPlaying && _retargeter != null) ApplyCleanup(_retargeter.Cleanup);
+        }
+
+        void ApplyCleanup(MotionCleanup cleanup)
+        {
+            cleanup.Enabled = cleanMotion;
+            cleanup.Smoothing = smoothMotion;
+            cleanup.SmoothingSettings = smoothing;
         }
 
         string MissingAvatarFiles()

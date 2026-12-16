@@ -21,6 +21,15 @@ namespace VirtualLive.Cleanup
     /// <see cref="BlendSeconds"/>.
     /// </para>
     /// <para>
+    /// Jitter: with <see cref="Smoothing"/> on, every trusted bone rotation goes through a One Euro
+    /// filter (<see cref="OneEuroSettings"/>) before the hold and blend above. The cutoff rises with
+    /// the bone's filtered angular speed, so a still bone is smoothed hard and a fast one follows with
+    /// little lag. The filter steps once per real frame only: filled frames repeat the last output
+    /// and never touch it. A bone that comes back from occlusion, and every bone after a dropout,
+    /// restarts its filter at the live rotation; the return blend covers the jump. So does every bone
+    /// when the sender's clock (t0) jumps ahead by more than 0.5 s. The hips position is not filtered.
+    /// </para>
+    /// <para>
     /// Disabled, a read is exactly <see cref="IMotionSource.TryReadLatest"/> (the behavior before
     /// cleanup existed). Nothing here allocates per frame or throws on bad input (invariant 5).
     /// </para>
@@ -42,6 +51,12 @@ namespace VirtualLive.Cleanup
 
         const int BoneCount = MotionFrame.BoneCount;
 
+        // Frame intervals outside this range (repeated or backward times, long gaps) are not used for
+        // the filter step; the next fallback is tried, ending at the clips' 30 fps. A sender clock
+        // jump longer than this restarts the filter.
+        const double MaxFilterStep = 0.5;
+        const double NominalFrameSeconds = 1.0 / 30.0;
+
         readonly MotionFrame _input = new MotionFrame();
         readonly MotionFrame _output = new MotionFrame();
         readonly bool[] _held = new bool[BoneCount];
@@ -49,6 +64,14 @@ namespace VirtualLive.Cleanup
         readonly double[] _blendStart = new double[BoneCount];
         Vector3 _hipsBlendFrom;
         double _hipsBlendStart = double.NaN;
+        readonly Quaternion[] _filtered = new Quaternion[BoneCount];
+        readonly float[] _speed = new float[BoneCount]; // filtered angular speed, degrees/second
+        readonly bool[] _filterReady = new bool[BoneCount];
+        bool _smoothing = true;
+        bool _fading;
+        double _fadeStart = double.NaN;
+        OneEuroSettings _settings = OneEuroSettings.Default;
+        double _lastSourceTime = double.NaN;
         bool _hasOutput;
         bool _filling;
         double _lastRealTime;
@@ -72,6 +95,39 @@ namespace VirtualLive.Cleanup
                 _enabled = value;
                 Reset();
             }
+        }
+
+        /// <summary>
+        /// The One Euro filter against jitter. On by default; off is cleanup as it was without it.
+        /// The switch itself does not pop: turned on, every filter restarts at the live rotation;
+        /// turned off, the filters keep running while the output fades from filtered to live over
+        /// <see cref="BlendSeconds"/>.
+        /// </summary>
+        public bool Smoothing
+        {
+            get => _smoothing;
+            set
+            {
+                if (_smoothing == value) return;
+                _smoothing = value;
+                if (value)
+                {
+                    if (!_fading) ResetFilter(); // a fade still has filters to go back to
+                    StopFade();
+                }
+                else if (_hasOutput)
+                {
+                    _fading = true;
+                    _fadeStart = double.NaN; // starts at the next real frame
+                }
+            }
+        }
+
+        /// <summary>The filter's parameters. Unusable values fall back to the defaults.</summary>
+        public OneEuroSettings SmoothingSettings
+        {
+            get => _settings;
+            set => _settings = value.Sanitized();
         }
 
         public float GapSeconds
@@ -99,11 +155,25 @@ namespace VirtualLive.Cleanup
             _filling = false;
             _source = null;
             _hipsBlendStart = double.NaN;
+            StopFade();
             for (var i = 0; i < BoneCount; i++)
             {
                 _held[i] = false;
                 _blendStart[i] = double.NaN;
             }
+            ResetFilter();
+        }
+
+        void StopFade()
+        {
+            _fading = false;
+            _fadeStart = double.NaN;
+        }
+
+        void ResetFilter()
+        {
+            _lastSourceTime = double.NaN;
+            for (var i = 0; i < BoneCount; i++) _filterReady[i] = false;
         }
 
         /// <summary>
@@ -147,7 +217,14 @@ namespace VirtualLive.Cleanup
         {
             var recovering = _filling;
             _filling = false;
+            var step = FilterStep(now);
+            // After a dropout, or when the sender's clock jumped ahead (frames lost or skipped), the
+            // frames are not consecutive: the filter restarts instead of smoothing across the gap.
+            if (recovering || _input.SourceTime - _lastSourceTime > MaxFilterStep) ResetFilter();
+            if (_fading && double.IsNaN(_fadeStart)) _fadeStart = now;
+            var fade = _fading ? BlendWeight(_fadeStart, now) : 0f;
             _lastRealTime = now;
+            _lastSourceTime = _input.SourceTime;
 
             for (var i = 0; i < BoneCount; i++)
             {
@@ -159,8 +236,10 @@ namespace VirtualLive.Cleanup
                     {
                         _held[i] = true; // occluded: keep the last output rotation and confidence
                         _blendStart[i] = double.NaN;
+                        _filterReady[i] = false;
                         continue;
                     }
+                    _filterReady[i] = false;
                     _output.BoneRotations[i] = Quaternion.identity;
                     _output.BoneConfidence[i] = 0f;
                     continue;
@@ -172,11 +251,22 @@ namespace VirtualLive.Cleanup
                     _blendStart[i] = now;
                 }
                 _held[i] = false;
+                if (_smoothing || _fading)
+                {
+                    var filtered = Filter(i, rotation, step);
+                    rotation = _fading ? Quaternion.Slerp(filtered, rotation, fade) : filtered;
+                }
 
                 var weight = BlendWeight(_blendStart[i], now);
                 if (weight >= 1f) _blendStart[i] = double.NaN;
                 _output.BoneRotations[i] = weight >= 1f ? rotation : Quaternion.Slerp(_blendFrom[i], rotation, weight);
                 _output.BoneConfidence[i] = Mathf.Min(confidence, 1f);
+            }
+
+            if (_fading && fade >= 1f)
+            {
+                StopFade();
+                ResetFilter();
             }
 
             var hips = _input.HipsPosition;
@@ -203,6 +293,49 @@ namespace VirtualLive.Cleanup
             _output.Face.CopyFrom(_input.Face);
             _output.IsFilled = false;
             _hasOutput = true;
+        }
+
+        // Seconds between this real frame and the last: the sender's clock (t0) when it moves forward
+        // by a usable amount, else the read clock, else the clips' frame time. The sender's clock is
+        // first because reads land on render frames and would make a steady 30 fps look uneven.
+        double FilterStep(double now)
+        {
+            var step = _input.SourceTime - _lastSourceTime;
+            if (step > 0.0 && step <= MaxFilterStep) return step;
+            step = now - _lastRealTime;
+            if (_hasOutput && step > 0.0 && step <= MaxFilterStep) return step;
+            return NominalFrameSeconds;
+        }
+
+        // One Euro filter on a rotation: the speed is the angle from the last filtered rotation over
+        // the step, low-passed at DerivativeCutoff; the cutoff is MinCutoff + Beta * speed; the output
+        // slerps from the last filtered rotation by that cutoff's smoothing factor.
+        Quaternion Filter(int bone, Quaternion rotation, double step)
+        {
+            if (!_filterReady[bone])
+            {
+                _filterReady[bone] = true;
+                _filtered[bone] = rotation;
+                _speed[bone] = 0f;
+                return rotation;
+            }
+            var dt = (float)step;
+            var previous = _filtered[bone];
+            var speed = Quaternion.Angle(previous, rotation) / dt;
+            if (!IsFinite(speed)) speed = 0f;
+            _speed[bone] += SmoothingFactor(_settings.DerivativeCutoff, dt) * (speed - _speed[bone]);
+            var cutoff = _settings.MinCutoff + _settings.Beta * _speed[bone];
+            var filtered = Quaternion.Slerp(previous, rotation, SmoothingFactor(cutoff, dt));
+            if (!TryNormalize(ref filtered)) filtered = rotation;
+            _filtered[bone] = filtered;
+            return filtered;
+        }
+
+        // The exponential smoothing factor of a first-order low-pass at this cutoff and step.
+        static float SmoothingFactor(float cutoff, float dt)
+        {
+            var tau = 1f / (2f * Mathf.PI * cutoff);
+            return 1f / (1f + tau / dt);
         }
 
         // Smoothstep from 0 at the blend start to 1 after BlendSeconds. NaN start: no blend.
