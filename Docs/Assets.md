@@ -10,12 +10,22 @@
 
 | 아바타 | 쓰임 | 배포처 | 받기 | 영상 공개 | 크레딧 | 상업 이용 | 저장소 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Seed-san | 무대 후보 | [VRM 사양 저장소 샘플](https://github.com/vrm-c/vrm-specification/tree/master/samples/Seed-san) | 받음 | 가능. [VRM Public License 1.0](https://vrm.dev/licenses/1.0/), 메타 `avatarPermission: everyone` | 필요(메타 `creditNotation: required`) | 가능, 법인 포함(메타 `commercialUsage: corporation`) | 넣지 않음. `Tools/fetch_avatars.py`로 받음 |
-| VRM1_Constraint_Twist_Sample | 무대 후보 | [VRM 사양 저장소 샘플](https://github.com/vrm-c/vrm-specification/tree/master/samples/VRM1_Constraint_Twist_Sample) | 받음 | 가능. VRM Public License 1.0, 메타 `avatarPermission: everyone` | 필요 없음(메타 `creditNotation: unnecessary`) | 가능, 법인 포함(메타 `commercialUsage: corporation`) | 넣지 않음. `Tools/fetch_avatars.py`로 받음 |
+| Seed-san | 무대(#7 결정). 루트 균일 스케일 0.85 | [VRM 사양 저장소 샘플](https://github.com/vrm-c/vrm-specification/tree/master/samples/Seed-san) | 받음 | 가능. [VRM Public License 1.0](https://vrm.dev/licenses/1.0/), 메타 `avatarPermission: everyone` | 필요(메타 `creditNotation: required`) | 가능, 법인 포함(메타 `commercialUsage: corporation`) | 넣지 않음. `Tools/fetch_avatars.py`로 받음 |
+| VRM1_Constraint_Twist_Sample | 무대(#7 결정) | [VRM 사양 저장소 샘플](https://github.com/vrm-c/vrm-specification/tree/master/samples/VRM1_Constraint_Twist_Sample) | 받음 | 가능. VRM Public License 1.0, 메타 `avatarPermission: everyone` | 필요 없음(메타 `creditNotation: unnecessary`) | 가능, 법인 포함(메타 `commercialUsage: corporation`) | 넣지 않음. `Tools/fetch_avatars.py`로 받음 |
 | VRoid AvatarSample A·B·C | 무대 후보 | VRoid Studio 앱의 프리셋, VRoid Hub | **받지 못함**(앱 설치나 pixiv 로그인 필요, #35) | 확인 못 함 | 확인 못 함 | 확인 못 함 | 넣지 않음 |
 | 니코니코 입체짱(Alicia Solid) | 무대 후보 | [공식 페이지](https://3d.nicovideo.jp/alicia/) | **받지 못함**(니코니코 계정 로그인과 규약 동의 필요, [규약](https://3d.nicovideo.jp/alicia/rule.html) 제1조 1항 (2), #35) | 가능. 영상 작품과 기술 데모에 쓸 수 있고 공중송신을 허락한다(규약 제3조 1항) | 필요 없음(공식 페이지 "표기 불필요". 콘텐츠 트리 등록은 노력 의무, 제3조 4항) | 개인과 단체는 가능, 법인은 대상이 아님(제1조 1항 (6)) | 넣지 않음 |
 | [100Avatars](https://github.com/PolygonalMind/100Avatars) Jimmy, Kate, Samuela, LilBro, BigBro | 극단적인 비율의 시험용, VRM 0.x 변환 확인. 시연 영상에는 쓰지 않음 | [제작자 저장소](https://github.com/PolygonalMind/100Avatars) | 받음 | 가능(README "any project", 메타 `allowedUserName: Everyone`) | 필요 없음(메타 `licenseName: CC0`) | 가능. 다만 크게 고치지 않고 그대로 파는 것은 금지(README) | 넣지 않음. `Tools/fetch_avatars.py`로 받음 |
 | VRoid Studio로 직접 만든 아바타(필요할 때) | 키가 작고 머리 비율이 큰 체형 | 직접 제작(VRoid 기본 자산) | - | - | - | - | `.vrm`, `.vroid`를 Git LFS로 넣음 |
+
+무대의 두 명은 #7에서 VRM1_Constraint_Twist_Sample과 Seed-san으로 정했다. 둘의 키 차이가 3.5 cm라서 Seed-san에 루트 균일 스케일 0.85를 걸어 체형 차이를 만든다(약 1.34 m 대 1.62 m). 배치와 스케일 값은 `Assets/VirtualLive/Stage/StageLayout.cs`에 있다.
+
+시연 영상, README, 기록 이미지에 Seed-san이 나오면 아래 크레딧을 적는다(메타 `creditNotation: required`). 값은 파일 메타의 `name`, `copyrightInformation`, `licenseUrl`이다.
+
+> Seed-san © VirtualCast, Inc. — VRM Public License 1.0 (https://vrm.dev/licenses/1.0/), VRM 사양 저장소 샘플
+
+VRM1_Constraint_Twist_Sample은 크레딧이 필요 없지만(메타 `creditNotation: unnecessary`) 같은 자리에 출처를 함께 적는다.
+
+> VRM1_Constraint_Twist_Sample (c) 2022 pixiv Inc. — VRM Public License 1.0, VRM 사양 저장소 샘플
 
 - VRoid 샘플 모델 이용 조건의 예전 도움말 주소(`vroid.pixiv.help/hc/en-us/articles/4402614652569`)는 2026-12-16에 404였다. 원문 확인도 #35에서 한다.
 - VRM Public License 1.0은 세부 조건을 파일의 "라이선스 설정"(메타 정보)에 맡긴다(제1조 8항, 제2조 1항). 그래서 위 칸은 메타 값을 적었다.
@@ -44,8 +54,8 @@
 
 - **음악:** 저작권 문제가 없는 무료 음원(YouTube 오디오 보관함 등). 사용자가 고른다. 데이터셋의 동작이 음악과 맞춰져 있지 않으므로 박자를 정확히 맞추지 않는다. 상업 음원은 쓰지 않는다.
 - **셰이더:** UniVRM에 들어 있는 MToon.
-- **카메라:** Cinemachine(`com.unity.cinemachine`, 프로젝트에 이미 있다)으로 카메라 여러 대와 컷 전환을 만든다.
-- **무대:** Unity 기본 바닥과 조명. 에셋 스토어에서 사는 것은 없다.
+- **카메라:** Cinemachine 3.1.8(`com.unity.cinemachine`)로 구도마다 카메라 한 대를 두고 컷으로 전환한다.
+- **무대:** Unity 기본 도형(바닥, 원형 단, 배경 벽, 빛 막대)과 조명, URP 포스트 프로세싱을 코드로 만든다([ADR-0002](Decisions/0002-visual-quality-budget.md)). 에셋 스토어에서 사는 것은 없다.
 - **콘솔 UI 폰트:** 한글을 쓰면 Noto Sans KR(SIL OFL).
 - **Python:** BVH 읽기(직접 구현하거나 작은 라이브러리), MediaPipe, VMC를 쓰면 python-osc.
 

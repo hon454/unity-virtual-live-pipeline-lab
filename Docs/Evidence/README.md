@@ -24,3 +24,4 @@
 | 날짜 | 주제 | 보여 주는 것 | 조건 | 관련 | 후보 |
 | --- | --- | --- | --- | --- | --- |
 | 2026-12-16 | [아바타 후보 라인업](2026-12-16-avatar-candidates/lineup.png) | 받은 후보 7명을 UniVRM 0.131.5로 불러와 T자세로 나란히 세운 첫 화면. VRM 0.x도 MToon10으로 렌더링된다 | `AvatarComparisonTests`, 고정 정사영 카메라, 1280×720, 디렉셔널 라이트 하나. Seed-san 크레딧: VRM 사양 저장소 샘플 | #6 | |
+| 2026-12-16 | [무대 기준선](2026-12-16-stage-baseline/wide.png) | 코드로 만든 무대에 두 아바타(VRM1_Constraint_Twist_Sample, Seed-san 0.85배)를 세운 첫 화면. 3점 조명과 림 라이트, 그림자, 톤매핑·블룸·색 보정, MToon 외곽선이 들어간 ADR-0002 기준선이다. 아직 T자세다 | `StageTests.Stage_RendersFixedCameraPng`, `Wide` 구도, 1280×720. Seed-san © VirtualCast, Inc.(VRM Public License 1.0) | #8 | |

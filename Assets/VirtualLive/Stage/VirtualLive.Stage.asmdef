@@ -1,0 +1,23 @@
+{
+  "name": "VirtualLive.Stage",
+  "rootNamespace": "VirtualLive.Stage",
+  "references": [
+    "VRM10",
+    "VRM10.MToon10",
+    "UniGLTF",
+    "UniGLTF.Utils",
+    "VrmLib",
+    "Unity.Cinemachine",
+    "Unity.RenderPipelines.Core.Runtime",
+    "Unity.RenderPipelines.Universal.Runtime"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

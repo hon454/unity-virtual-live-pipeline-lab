@@ -23,9 +23,11 @@
 | KlakSyphon (`jp.keijiro.klak.syphon`) | 1.0.4 | npm 범위 레지스트리 `jp.keijiro` | 통과 | 통과(카메라 캡처 30프레임) | 2026-12-16 |
 | KlakNDI (`jp.keijiro.klak.ndi`) | 2.1.6 | npm 범위 레지스트리 `jp.keijiro` | 통과 | 통과(카메라 캡처 30프레임) | 2026-12-16 |
 | Photon Fusion 2 | 2.1.4 (Build 2500) | `Tools/import_photon_fusion.sh`로 `.unitypackage`를 가져옴(커밋 안 함) | 통과(경고만 있음) | 통과(Single 모드 NetworkRunner 시작과 틱 진행) | 2026-12-16 |
+| Cinemachine (`com.unity.cinemachine`) | 3.1.8 | Unity 레지스트리 | 통과 | 통과(`StageTests`: 구도 3개 사이 컷 전환, 출력 카메라 렌더) | 2026-12-16 |
 | Unity Test Framework | 1.9.0 | 에디터 내장 버전 | 통과 | | 2026-12-16 |
 
 - UniVRM 불러오기 테스트는 받은 샘플을 쓴다. 먼저 `python3 Tools/fetch_avatars.py`를 실행하고, 샘플이 없으면 그 테스트는 건너뛴다(Ignored). URP 프로젝트에서는 MToon이 `VRM10/Universal Render Pipeline/MToon10` 셰이더로 자동으로 바뀐다.
+- MToon10 외곽선은 URP 렌더러에 `MToonOutlineRenderFeature`가 있어야 그려진다. `PC_Renderer`, `Mobile_Renderer`에 메뉴 `VirtualLive/Stage/Add MToon Outline Feature`(batch 모드: `-executeMethod VirtualLive.Editor.StageEditorSetup.SetupAll`)로 넣었다. 이때 Unity 6.7이 두 렌더러 파일을 새 형식(`m_AssetVersion: 3`)으로 다시 저장했다.
 - UniVRM은 VRM 1.0 패키지(`com.vrmc.vrm`)만 넣었다. VRM 0.x 파일도 이 패키지가 불러올 때 1.0으로 바꾼다. 0.x 전용 `com.vrmc.univrm`은 넣지 않았다.
 - Photon Fusion 2.1.4의 요구 사항에는 Unity 6.3.x까지만 적혀 있지만([SDK 다운로드](https://doc.photonengine.com/fusion/current/getting-started/sdk-download)) 6.7에서 컴파일과 Single 모드 실행을 확인했다. Photon 서버에 붙는 Shared·Host 모드는 App ID를 받은 뒤 확인한다.
 - Fusion SDK는 Photon에 로그인한 브라우저로만 받을 수 있다. 로그인 없이 받으면 HTML 페이지가 온다.
