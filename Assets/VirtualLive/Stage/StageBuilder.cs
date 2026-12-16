@@ -145,7 +145,7 @@ namespace VirtualLive.Stage
                 go.transform.localPosition = spec.Position;
                 go.transform.localRotation = Quaternion.LookRotation(spec.Target - spec.Position);
                 var light = go.AddComponent<Light>();
-                light.type = LightType.Spot;
+                light.type = spec.Type;
                 light.color = spec.Color;
                 light.intensity = spec.Intensity;
                 light.range = spec.Range;
@@ -154,7 +154,8 @@ namespace VirtualLive.Stage
                 light.shadows = spec.Shadows;
                 light.shadowStrength = 1f;
                 light.renderMode = LightRenderMode.ForcePixel;
-                if (spec.Shadows != LightShadows.None)
+                if (spec.Type == LightType.Directional) RenderSettings.sun = light; // URP의 주광(메인 라이트)
+                if (spec.Shadows != LightShadows.None && spec.Type != LightType.Directional)
                 {
                     var data = go.AddComponent<UniversalAdditionalLightData>();
                     data.additionalLightsShadowResolutionTier = UniversalAdditionalLightData.AdditionalLightsShadowResolutionTierHigh;
@@ -165,7 +166,10 @@ namespace VirtualLive.Stage
             }
         }
 
-        // URP 포스트 프로세싱: 톤매핑, 블룸, 색 보정, 비네트.
+        // URP 포스트 프로세싱(#126, 툰 캐릭터 기준): 톤매핑 없음, 빛 막대에만 걸리는 블룸, 약한 비네트.
+        // MToon은 세기 1의 흰 주광 아래에서 텍스처 색이 그대로 화면 색이 되도록 그린 재질이다. 톤매핑(ACES)과
+        // 대비·채도·색온도 보정은 그 색과 명암 단계를 바꾸므로 끈다. 아바타의 가장 밝은 픽셀(얼굴, 흰 옷)은
+        // 선형 약 1.2(StageTests 측정, p99.9 약 1.18)이고, 블룸 임계는 그보다 높게, 빛 막대(LightBarIntensity)보다 낮게 둔다.
         static Volume BuildVolume(Transform root, StageRuntimeAssets assets)
         {
             var go = new GameObject("PostProcess");
@@ -177,24 +181,17 @@ namespace VirtualLive.Stage
             profile.name = "StageProfile";
             assets.Owned.Add(profile);
 
+            // 기본 볼륨 프로필이 다른 톤매핑을 걸어도 이 무대에서는 끈다.
             var tonemapping = profile.Add<Tonemapping>(true);
-            tonemapping.mode.Override(TonemappingMode.ACES);
+            tonemapping.mode.Override(TonemappingMode.None);
 
             var bloom = profile.Add<Bloom>(true);
-            bloom.threshold.Override(1.0f);
-            bloom.intensity.Override(1.0f);
-            bloom.scatter.Override(0.75f);
-
-            var color = profile.Add<ColorAdjustments>(true);
-            color.postExposure.Override(0.0f);
-            color.contrast.Override(18f);
-            color.saturation.Override(14f);
-
-            var whiteBalance = profile.Add<WhiteBalance>(true);
-            whiteBalance.temperature.Override(-6f);
+            bloom.threshold.Override(StageLayout.BloomThreshold);
+            bloom.intensity.Override(0.8f);
+            bloom.scatter.Override(0.7f);
 
             var vignette = profile.Add<Vignette>(true);
-            vignette.intensity.Override(0.35f);
+            vignette.intensity.Override(0.2f);
             vignette.smoothness.Override(0.45f);
 
             volume.sharedProfile = profile;
