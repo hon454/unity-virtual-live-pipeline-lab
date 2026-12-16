@@ -372,6 +372,8 @@ namespace VirtualLive.Tests
                 output.ServerName = "VirtualLive Console Evidence";
             });
             Assert.That(bootstrap.CanReopenMotion, Is.True);
+            // 결함 칸도 39601 대신 아무도 듣지 않는 포트에 묻는다(그림에는 "응답 없음"으로 나온다).
+            using (var probe = new PortBlocker()) console.GetSection<FaultSection>().ControlPort = probe.Port;
             using var sender = new PlayModeTestSupport.RecordingSender(PlayModeTestSupport.RetargetRecordingPath, port);
 
             // 무대 카메라, 지연 표시, 콘솔을 같은 1280x720 RenderTexture에 그린다(무대 먼저, 패널은 지우지 않고 위에).

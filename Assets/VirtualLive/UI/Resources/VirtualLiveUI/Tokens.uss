@@ -4,6 +4,7 @@
  */
 :root {
     --vl-color-surface: rgba(8, 10, 22, 0.66);
+    --vl-color-surface-console: rgba(8, 10, 22, 0.76);
     --vl-color-border: rgba(120, 170, 255, 0.22);
     --vl-color-text: rgb(238, 241, 246);
     --vl-color-text-muted: rgb(146, 154, 170);

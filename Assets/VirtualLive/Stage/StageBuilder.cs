@@ -181,7 +181,7 @@ namespace VirtualLive.Stage
             tonemapping.mode.Override(TonemappingMode.ACES);
 
             var bloom = profile.Add<Bloom>(true);
-            bloom.threshold.Override(0.9f);
+            bloom.threshold.Override(1.0f);
             bloom.intensity.Override(1.0f);
             bloom.scatter.Override(0.75f);
 
