@@ -117,11 +117,16 @@ def panel(top, height, title, unit, groups, ticks, label, references, reference_
         gx = left + i * group_w
         span = len(values) * bar_w + (len(values) - 1) * 2
         x0 = gx + (group_w - span) / 2
+        ref_y = plot_bottom - references[i] * scale
         for j, v in enumerate(values):
             x = x0 + j * (bar_w + 2)
             h = v * scale
             bars.append(bar(x, plot_bottom - h, bar_w, h, SETTINGS[j][1]))
-            labels.append(label_box(x + bar_w / 2, plot_bottom - h - 6, label(v)))
+            # 수치 칸(기준선 위 12px, 아래 3px)이 점선에 걸리면 점선 바로 위로 올린다.
+            y = plot_bottom - h - 6
+            if y - 14 <= ref_y <= y + 5:
+                y = ref_y - 5
+            labels.append(label_box(x + bar_w / 2, y, label(v)))
         labels.append(text(gx + group_w / 2, plot_bottom + 24, fault, 16, TEXT, "middle", "bold"))
         if not shared:
             y = plot_bottom - references[i] * scale
