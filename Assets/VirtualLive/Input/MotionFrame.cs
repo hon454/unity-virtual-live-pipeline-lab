@@ -43,6 +43,13 @@ namespace VirtualLive.Input
         /// <summary>Face data. Placeholder until the webcam adapter fills it.</summary>
         public readonly FaceFrame Face = new FaceFrame();
 
+        /// <summary>
+        /// True when cleanup made this frame up while no new frame arrived (a dropout). It repeats
+        /// the last pose and the times of the last real frame, so it is not a latency sample.
+        /// Input adapters never set it.
+        /// </summary>
+        public bool IsFilled;
+
         public MotionFrame()
         {
             Clear();
@@ -56,6 +63,7 @@ namespace VirtualLive.Input
             SourceTime = 0;
             ReceiveTime = 0;
             HipsPosition = Vector3.zero;
+            IsFilled = false;
             for (var i = 0; i < BoneCount; i++)
             {
                 BoneRotations[i] = Quaternion.identity;
@@ -72,6 +80,7 @@ namespace VirtualLive.Input
             SourceTime = other.SourceTime;
             ReceiveTime = other.ReceiveTime;
             HipsPosition = other.HipsPosition;
+            IsFilled = other.IsFilled;
             Array.Copy(other.BoneRotations, BoneRotations, BoneCount);
             Array.Copy(other.BoneConfidence, BoneConfidence, BoneCount);
             Face.CopyFrom(other.Face);

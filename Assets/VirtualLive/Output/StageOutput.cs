@@ -16,7 +16,8 @@ namespace VirtualLive.Output
     /// (<see cref="RenderPipelineManager.endCameraRendering"/>, first time in a Unity frame): its
     /// render commands, including KlakSyphon's copy into the shared texture, have been submitted.
     /// When the retargeter applied a new frame in this Unity frame, t4 − t1 of that frame is one
-    /// sample. GPU execution, the Syphon publish at the end of the frame, OBS and the display are
+    /// sample. A frame cleanup filled in during a dropout is not a sample: it repeats the last pose
+    /// and the t1 of the last real frame. GPU execution, the Syphon publish at the end of the frame, OBS and the display are
     /// not in the sample (measurement.md).
     /// </para>
     /// <para>
@@ -96,7 +97,7 @@ namespace VirtualLive.Output
         /// <summary>t4 of the last Unity frame, on <see cref="MotionClock"/>.</summary>
         public double LastRenderTime { get; private set; } = double.NaN;
 
-        /// <summary>t4 − t1 (seconds) of the last Unity frame that applied a new motion frame.</summary>
+        /// <summary>t4 − t1 (seconds) of the last Unity frame that applied a new, not filled, motion frame.</summary>
         public double LastLatency { get; private set; } = double.NaN;
 
         /// <summary>Latency samples taken since this component started.</summary>
@@ -142,6 +143,7 @@ namespace VirtualLive.Output
             LastRenderTime = t4;
             if (_retargeter == null && !TryGetComponent(out _retargeter)) return;
             if (_retargeter.LastAppliedUnityFrame != unityFrame) return; // no new pose this frame
+            if (_retargeter.LastFrame.IsFilled) return; // cleanup filled a dropout: no new input
             var latency = t4 - _retargeter.LastFrame.ReceiveTime;
             LastLatency = latency;
             _latency.Add(t4, latency);

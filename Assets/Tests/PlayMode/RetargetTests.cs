@@ -249,7 +249,7 @@ namespace VirtualLive.Tests
             Assert.That(stats.Mean, Is.LessThan(MeanAngleTolerance), stats.Report());
         }
 
-        // 불변식 5: 입력이 끊기면(Stalled) 예외 없이 마지막 자세를 유지한다.
+        // 불변식 5: 입력이 끊기면(Stalled) 예외 없이 마지막 자세를 유지한다. 클린업을 켜든 끄든 같다.
         [UnityTest]
         public IEnumerator Retarget_InputStalls_HoldsLastPoseWithoutException()
         {
@@ -269,15 +269,25 @@ namespace VirtualLive.Tests
             var deadline = Time.realtimeSinceStartup + 2f;
             while (source.Status != MotionSourceStatus.Stalled && Time.realtimeSinceStartup < deadline) yield return null;
             Assert.That(source.Status, Is.EqualTo(MotionSourceStatus.Stalled));
-            var appliedCount = retargeter.AppliedFrameCount;
-            var lastT2 = retargeter.LastRetargetTime;
             var held = Snapshot(target);
             for (var i = 0; i < 10; i++) yield return null;
 
+            // 클린업(기본 켜짐)은 끊긴 동안 마지막 자세를 되풀이하는 메운 프레임을 낸다.
             Assert.That(retargeter.HasPose, Is.True);
+            Assert.That(retargeter.LastFrame.IsFilled, Is.True, "cleanup should fill the dropout");
+            Assert.That(retargeter.LastAppliedUnityFrame, Is.EqualTo(Time.frameCount));
+            var now = Snapshot(target);
+            for (var i = 0; i < held.Length; i++)
+                Assert.That(Quaternion.Angle(held[i], now[i]), Is.LessThan(0.01f), $"bone {i} moved while stalled");
+
+            // 클린업을 끄면 전과 같다: 새 프레임이 없으면 아무것도 입히지 않는다.
+            retargeter.Cleanup.Enabled = false;
+            var appliedCount = retargeter.AppliedFrameCount;
+            var lastT2 = retargeter.LastRetargetTime;
+            for (var i = 0; i < 10; i++) yield return null;
             Assert.That(retargeter.AppliedFrameCount, Is.EqualTo(appliedCount));
             Assert.That(retargeter.LastRetargetTime, Is.EqualTo(lastT2));
-            var now = Snapshot(target);
+            now = Snapshot(target);
             for (var i = 0; i < held.Length; i++)
                 Assert.That(Quaternion.Angle(held[i], now[i]), Is.LessThan(0.01f), $"bone {i} moved while stalled");
             Assert.That(Quaternion.Angle(held[(int)HumanBodyBones.LeftUpperArm], Quaternion.identity), Is.GreaterThan(5f),

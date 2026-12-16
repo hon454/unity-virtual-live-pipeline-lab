@@ -140,7 +140,7 @@ namespace VirtualLive.Tests
         public IEnumerator Latency_InputStops_OverlayShowsNoValueWithoutException()
         {
             var source = new FakeSource();
-            var (_, output, camera) = NewLatencyRig("OutputStallTest", source);
+            var (retargeter, output, camera) = NewLatencyRig("OutputStallTest", source);
             yield return Frames(10, camera);
             Assert.That(output.SampleCount, Is.GreaterThan(0));
 
@@ -152,6 +152,10 @@ namespace VirtualLive.Tests
             yield return Frames(1, camera);
 
             Assert.That(output.SampleCount, Is.EqualTo(samples), "no new frame, no new sample");
+            // 클린업이 끊긴 동안 메운 프레임을 입혀도 표본이 아니다.
+            Assert.That(retargeter.Cleanup.FilledFrameCount, Is.GreaterThan(0), "cleanup should fill the dropout");
+            Assert.That(retargeter.LastFrame.IsFilled, Is.True);
+            Assert.That(retargeter.LastAppliedUnityFrame, Is.EqualTo(Time.frameCount));
             Assert.That(output.Latency.TryGetStats(MotionClock.Seconds, out _, out _, out _), Is.False);
             Assert.That(output.Overlay.AverageText, Is.EqualTo(LatencyOverlay.NoValue));
             Assert.That(output.Overlay.MaxText, Is.EqualTo(LatencyOverlay.NoValue));
