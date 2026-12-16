@@ -7,7 +7,7 @@
 
 ## 맥락
 
-녹화 모캡 송신기(`Tools/`, Python)가 프레임을 UDP로 보내고 Unity가 받아 표준 모션 프레임으로 바꾼다. M4에는 Xsens MVN 형식 송신기와 웹캠 추적기가 같은 경로로 붙는다. 목표는 "새 입력 추가 = 어댑터 파일 1개, 공통 코드 변경 0줄"이다(불변식 1·2). 표준 프레임의 내용(휴머노이드 본 회전, ARKit 블렌드셰이프, 소스 ID, t0, t1, 신뢰도)은 ADR 이전에 정했다. 여기서 정할 것은 두 가지다.
+녹화 모캡 송신기(`Tools/`, Python)가 프레임을 UDP로 보내고 Unity가 받아 표준 모션 프레임으로 바꾼다. M3에는 Xsens MVN 형식 송신기와 웹캠 추적기가 같은 경로로 붙는다. 목표는 "새 입력 추가 = 어댑터 파일 1개, 공통 코드 변경 0줄"이다(불변식 1·2). 표준 프레임의 내용(휴머노이드 본 회전, ARKit 블렌드셰이프, 소스 ID, t0, t1, 신뢰도)은 ADR 이전에 정했다. 여기서 정할 것은 두 가지다.
 
 1. 뼈 매핑과 좌표계 변환을 어디서 하는가. 송신기가 BVH 원본 뼈를 그대로 보내고 Unity 어댑터가 매핑할지, 송신기가 표준 형식으로 바꿔 보낼지.
 2. 패킷을 무엇으로 만드는가. 직접 만든 바이너리인지, VMC 프로토콜(OSC)인지.
@@ -16,7 +16,7 @@
 
 ### 업계 관행
 
-장비 업체의 실시간 스트림은 대개 자기 뼈대를 보내고 받는 쪽이 매핑한다. Sony mocopi는 자기가 정의한 관절 27개를 보낸다([mocopi 기술 사양](https://xyn.sony.net/en/developer/technical/mocopi/techspec) "Skeleton Definition"). Rokoko는 Unity 플러그인에서 Humanoid와 `HumanBoneMapping`으로 잇는다([rokoko-studio-live-unity](https://github.com/Rokoko/rokoko-studio-live-unity)). OptiTrack NatNet은 뼈대 설명을 먼저 보내고 그 뒤에 쿼터니언 프레임을 보낸다([NatNet data types](https://docs.optitrack.com/developer-tools/natnet-sdk/natnet-data-types)). Unreal Live Link는 받는 쪽의 Remap 에셋이 뼈 이름을 다시 잇는다([ULiveLinkRemapAsset](https://dev.epicgames.com/documentation/unreal-engine/API/Runtime/LiveLinkAnimationCore/ULiveLinkRemapAsset)). 패킷은 업체마다 자기 형식이다(NatNet은 바이너리, Rokoko는 JSON v3). Xsens MVN 형식은 공개 명세 PDF 링크가 확인 시점(2026-12-16)에 404여서 여기서 단정하지 않고 M4 #20에서 명세를 확인한다. VMC는 버튜버 도구 사이의 사실상 표준이고, 보내는 쪽이 `HumanBodyBones`로 매핑한다([VMC Protocol](https://protocol.vmc.info/english)). 이 ADR의 결정은 장비 업체 쪽 관행을 따른다.
+장비 업체의 실시간 스트림은 대개 자기 뼈대를 보내고 받는 쪽이 매핑한다. Sony mocopi는 자기가 정의한 관절 27개를 보낸다([mocopi 기술 사양](https://xyn.sony.net/en/developer/technical/mocopi/techspec) "Skeleton Definition"). Rokoko는 Unity 플러그인에서 Humanoid와 `HumanBoneMapping`으로 잇는다([rokoko-studio-live-unity](https://github.com/Rokoko/rokoko-studio-live-unity)). OptiTrack NatNet은 뼈대 설명을 먼저 보내고 그 뒤에 쿼터니언 프레임을 보낸다([NatNet data types](https://docs.optitrack.com/developer-tools/natnet-sdk/natnet-data-types)). Unreal Live Link는 받는 쪽의 Remap 에셋이 뼈 이름을 다시 잇는다([ULiveLinkRemapAsset](https://dev.epicgames.com/documentation/unreal-engine/API/Runtime/LiveLinkAnimationCore/ULiveLinkRemapAsset)). 패킷은 업체마다 자기 형식이다(NatNet은 바이너리, Rokoko는 JSON v3). Xsens MVN 형식은 공개 명세 PDF 링크가 확인 시점(2026-12-16)에 404여서 여기서 단정하지 않고 M3 #20에서 명세를 확인한다. VMC는 버튜버 도구 사이의 사실상 표준이고, 보내는 쪽이 `HumanBodyBones`로 매핑한다([VMC Protocol](https://protocol.vmc.info/english)). 이 ADR의 결정은 장비 업체 쪽 관행을 따른다.
 
 ## 결정
 
@@ -26,7 +26,7 @@
 
 이유는 다음과 같다.
 
-- M4의 Xsens MVN 어댑터는 공개 명세의 패킷을 그대로 받아야 해서 어차피 Unity 어댑터가 장비 뼈를 매핑한다. BVH도 같은 모양이면 "장비 형식 → 어댑터 파일 하나 → 표준 프레임"이 M1부터 한 가지 길로 증명된다. #5의 "BVH 뼈 → Humanoid 매핑표가 어댑터 안에 있다"는 완료 기준과도 맞는다.
+- M3의 Xsens MVN 어댑터는 공개 명세의 패킷을 그대로 받아야 해서 어차피 Unity 어댑터가 장비 뼈를 매핑한다. BVH도 같은 모양이면 "장비 형식 → 어댑터 파일 하나 → 표준 프레임"이 M1부터 한 가지 길로 증명된다. #5의 "BVH 뼈 → Humanoid 매핑표가 어댑터 안에 있다"는 완료 기준과도 맞는다.
 - 좌표계와 기준 자세 변환은 틀리기 쉬운 수학이다. C#에 두면 EditMode 테스트로 확인하고 리타기팅과 같은 `Quaternion` 규약을 쓴다. Python에 두면 같은 수학을 두 언어로 따로 맞춰야 한다.
 - 표준 프레임을 고칠 때 송신기를 바꾸지 않아도 된다. 녹화 송신기는 결함 주입에만 집중한다.
 

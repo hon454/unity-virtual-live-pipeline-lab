@@ -38,6 +38,7 @@
 | `retarget` | Humanoid 리타기팅, 아바타별 보정 |
 | `ik` | IK 보정 |
 | `stage` | 무대, 아바타 배치, 카메라 |
+| `avatar` | 아바타 불러오기, 머티리얼과 셰이더(MToon 등) |
 | `output` | 송출(Syphon), 지연 표시 |
 | `network` | Photon 역할 세션, 포즈 패킷 |
 | `console` | 운영자 콘솔 |
