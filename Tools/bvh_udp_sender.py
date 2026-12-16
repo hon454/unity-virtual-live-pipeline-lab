@@ -6,9 +6,9 @@ BVH 원본 뼈대를 파일의 좌표계와 단위 그대로 보낸다. 오일�
 곱한 값)에 맞춰 매 프레임 보내고, 보내기 직전에 송신 시각 t0(이 기기 벽시계, 마이크로초)을
 싣는다. 클립 목록 끝에 닿으면 처음부터 다시 재생한다.
 
-바퀴가 돌거나 다음 클립으로 넘어갈 때 루트의 수평 위치(x, z)를 이어 붙인다. 새 클립의 첫 프레임은
-직전 프레임 자리에서 시작하고, 그 차이는 짧은 시간에 걸쳐 0으로 줄어 클립 본래 자리로 돌아간다
-(Playlist 참고). 높이(y)는 클립 값 그대로다.
+바퀴가 돌거나 다음 클립으로 넘어갈 때 루트의 수평 위치(x, z)와 몸의 수평 방향(Hips yaw)을 이어 붙인다.
+새 클립의 첫 프레임은 직전 프레임 자리와 방향에서 시작하고, 그 차이는 짧은 시간에 걸쳐 0으로 줄어 클립
+본래 자리와 방향으로 돌아간다(Playlist 참고). 높이(y)와 기울기(pitch, roll)는 클립 값 그대로다.
 
     python3 Tools/bvh_udp_sender.py                                   # 기본 두 클립, 127.0.0.1:39600
     python3 Tools/bvh_udp_sender.py --clip MotionData/BandaiNamco/dataset-1_dance-short_normal_001.bvh \\
@@ -24,6 +24,7 @@ BVH 원본 뼈대를 파일의 좌표계와 단위 그대로 보낸다. 오일�
 """
 
 import argparse
+import math
 import socket
 import sys
 import time
@@ -51,6 +52,12 @@ MAX_SPIN = 0.012  # 시계를 돌며 기다리는 margin의 상한
 # smoothstep의 가장 빠른 속도는 평균의 1.5배다. 이 속도가 ROOT_BLEND_SPEED를 넘지 않게 길이를 잡는다.
 ROOT_BLEND_SPEED = 60.0  # 클립 단위/초. 반다이남코 클립은 센티미터라 0.6 m/s
 ROOT_BLEND_MIN = 1.0  # 초
+# 바퀴 경계에서 이어 붙인 Hips 수평 방향(yaw) 차이를 클립 방향으로 되돌리는 보간. 위와 같은 smoothstep이고
+# 가장 빠른 각속도가 YAW_BLEND_SPEED를 넘지 않는다. 기본 클립에서 Hips가 스스로 도는 각속도의 중앙값
+# (17~37 °/s)보다 느리게 잡아, 되돌림이 춤 안의 작은 몸 돌림에 묻히게 한다. 180°를 되돌려도 9초다.
+YAW_BLEND_SPEED = 30.0  # 도/초
+YAW_BLEND_MIN = 1.0  # 초
+UP = (0.0, 1.0, 0.0)  # BVH 좌표계의 위(Y)
 
 
 class ClipStream:
@@ -84,6 +91,22 @@ class ClipStream:
         root = bvh_reader.world_position(self.clip, frame, self.motion_root)
         return root, rotations
 
+    def parent_rotation(self, rotations):
+        """이동 관절의 부모까지 쌓인 세계 회전. rotations는 pose()가 돌려준 로컬 회전이다."""
+        chain = []
+        i = self.clip.joints[self.motion_root].parent
+        while i >= 0:
+            chain.append(i)
+            i = self.clip.joints[i].parent
+        rotation = bvh_reader.IDENTITY
+        for i in reversed(chain):
+            rotation = bvh_reader.quat_mul(rotation, rotations[i])
+        return rotation
+
+    def root_rotation(self, rotations):
+        """이동 관절(Hips)의 세계 회전."""
+        return bvh_reader.quat_mul(self.parent_rotation(rotations), rotations[self.motion_root])
+
 
 def _position_moves(clip, index):
     joint = clip.joints[index]
@@ -91,6 +114,23 @@ def _position_moves(clip, index):
             if c in bvh_reader.POSITION_CHANNELS]
     first = clip.frames[0]
     return any(abs(frame[col] - first[col]) > 1e-3 for frame in clip.frames for col in cols)
+
+
+def _inverse(q):
+    return (-q[0], -q[1], -q[2], q[3])
+
+
+def yaw_degrees(q):
+    """회전 q의 수평 방향 성분(위 축 둘레 비틀림 각, 도). -180~180으로 감는다.
+
+    swing-twist 분해의 twist다. 거의 똑바로 선 두 자세 사이의 회전(a · b⁻¹)에 쓰면 몸이 수평으로
+    얼마나 돌았는지가 된다.
+    """
+    return _wrap(math.degrees(2.0 * math.atan2(q[1], q[3])))
+
+
+def _wrap(degrees):
+    return (degrees + 180.0) % 360.0 - 180.0
 
 
 def _smoothstep(t):
@@ -101,26 +141,43 @@ def _smoothstep(t):
 class Playlist:
     """클립을 순서대로 잇고 끝에 닿으면 처음으로 돌아간다.
 
-    경계(한 바퀴가 끝나거나 다음 클립으로 넘어갈 때)에서 루트의 수평 위치를 잇는다. 새 클립의
-    첫 프레임에 "직전에 보낸 루트 - 새 클립 첫 루트"만큼의 수평 오프셋을 더하고, 이 오프셋을
-    smoothstep으로 0까지 줄인다. 보간이 끝나면 클립 위치 그대로다. 그래서 루트는 늘 클립 본래
-    경로와 그 경로의 끝·처음 사이에만 있어서, 오래 돌려도 무대 밖으로 나가지 않는다.
+    경계(한 바퀴가 끝나거나 다음 클립으로 넘어갈 때)에서 루트의 수평 위치와 Hips의 수평 방향을 잇는다.
+
+    - 위치: 새 클립의 첫 프레임에 "직전에 보낸 루트 - 새 클립 첫 루트"만큼의 수평 오프셋을 더하고,
+      이 오프셋을 smoothstep으로 0까지 줄인다.
+    - 방향: "직전에 보낸 Hips 세계 회전 · 새 클립 첫 Hips 세계 회전⁻¹"의 yaw(ψ)만큼 Hips를 세계 위 축
+      둘레로 돌리고, ψ를 smoothstep으로 0까지 줄인다. 세계 쪽에서 yaw만 곱하므로 기울기는 클립 값이다.
+      되돌아가는 동안 루트 경로도 새 클립 첫 루트를 중심으로 같은 ψ만큼 돌려, 발 아래 경로가 몸 방향과
+      맞게 한다.
+
+    보간이 끝나면 클립 위치와 방향 그대로다. 그래서 루트는 늘 클립 본래 경로 근처에만 있어서, 오래
+    돌려도 무대 밖으로 나가지 않는다. 결함 단계는 pose() 뒤에서 프레임을 바꾸므로 이 상태에 닿지 않는다.
     """
 
-    def __init__(self, streams, blend_speed=ROOT_BLEND_SPEED, blend_min=ROOT_BLEND_MIN):
+    def __init__(self, streams, blend_speed=ROOT_BLEND_SPEED, blend_min=ROOT_BLEND_MIN,
+                 yaw_speed=YAW_BLEND_SPEED, yaw_min=YAW_BLEND_MIN):
         if not streams:
             raise ValueError("at least one clip")
         if blend_speed <= 0:
             raise ValueError("blend_speed must be positive")
+        if yaw_speed <= 0:
+            raise ValueError("yaw_speed must be positive")
         self.streams = streams
         self.clip_index = 0
         self.frame_index = 0
         self.blend_speed = blend_speed
         self.blend_min = blend_min
+        self.yaw_speed = yaw_speed
+        self.yaw_min = yaw_min
         self._offset = (0.0, 0.0)  # 보간을 시작할 때의 수평 오프셋(x, z)
         self._blend_frames = 0  # 보간 길이(프레임). 0이면 보간하지 않는다
         self._blend_index = 0
+        self._yaw = 0.0  # 보간을 시작할 때의 yaw 차이(도)
+        self._yaw_frames = 0
+        self._yaw_index = 0
+        self._pivot = (0.0, 0.0, 0.0)  # 루트 경로를 돌리는 중심(새 클립 첫 루트)
         self._last_root = None  # 직전에 pose()가 돌려준 루트 위치
+        self._last_rotation = None  # 직전에 pose()가 돌려준 Hips 세계 회전
 
     @property
     def current(self):
@@ -133,21 +190,43 @@ class Playlist:
         w = 1.0 - _smoothstep(self._blend_index / self._blend_frames)
         return self._offset[0] * w, self._offset[1] * w
 
+    def yaw_offset(self):
+        """지금 프레임에 Hips에 더하는 수평 회전(도, 위 축 둘레)."""
+        if self._yaw_index >= self._yaw_frames:
+            return 0.0
+        return self._yaw * (1.0 - _smoothstep(self._yaw_index / self._yaw_frames))
+
     def pose(self):
-        """지금 프레임의 (루트 위치, 관절별 로컬 회전). 루트에는 이어 붙인 오프셋이 들어 있다."""
-        root, rotations = self.current.pose(self.frame_index)
+        """지금 프레임의 (루트 위치, 관절별 로컬 회전). 이어 붙인 오프셋과 yaw가 들어 있다."""
+        stream = self.current
+        root, rotations = stream.pose(self.frame_index)
+        yaw = self.yaw_offset()
+        if yaw != 0.0:
+            turn = bvh_reader.quat_axis_angle(UP, yaw)
+            m = stream.motion_root
+            parent = stream.parent_rotation(rotations)
+            # 세계 회전 P·L 앞에 turn을 곱한다: 로컬은 P⁻¹·turn·P·L
+            world = bvh_reader.quat_mul(turn, bvh_reader.quat_mul(parent, rotations[m]))
+            rotations[m] = bvh_reader.quat_mul(_inverse(parent), world)
+            if stream.moves:
+                p = self._pivot
+                d = bvh_reader.quat_rotate(turn, (root[0] - p[0], 0.0, root[2] - p[2]))
+                root = (p[0] + d[0], root[1], p[2] + d[2])
         dx, dz = self.root_offset()
         root = (root[0] + dx, root[1], root[2] + dz)
         self._last_root = root
+        self._last_rotation = stream.root_rotation(rotations)
         return root, rotations
 
     def advance(self):
         self.frame_index += 1
         self._blend_index += 1
+        self._yaw_index += 1
         if self.frame_index >= self.current.frame_count:
             self.frame_index = 0
             self.clip_index = (self.clip_index + 1) % len(self.streams)
             self._start_blend()
+            self._start_yaw()
 
     def _start_blend(self):
         self._blend_frames = 0
@@ -165,6 +244,25 @@ class Playlist:
         self._offset = (dx, dz)
         # 한 바퀴 안에 끝나게 자른다. 그래야 다음 경계의 오프셋이 쌓이지 않는다
         self._blend_frames = min(stream.frame_count, max(1, round(seconds / stream.frame_time)))
+
+    def _start_yaw(self):
+        self._yaw_frames = 0
+        self._yaw_index = 0
+        stream = self.current
+        if self._last_rotation is None:
+            return
+        first_root, first_rotations = stream.pose(0)
+        first = stream.root_rotation(first_rotations)
+        yaw = yaw_degrees(bvh_reader.quat_mul(self._last_rotation, _inverse(first)))
+        if abs(yaw) < 1e-6:
+            return
+        self._yaw = yaw
+        self._pivot = first_root
+        # 바퀴보다 길어도 자르지 않는다. 다음 경계는 그때 보낸 방향에서 다시 재므로 차이는 쌓이지 않고
+        # 늘 -180~180도 안이다. 자르면 각속도 상한을 넘는다.
+        seconds = max(self.yaw_min, 1.5 * abs(yaw) / self.yaw_speed)
+        # 올림해야 각속도 상한을 넘지 않는다
+        self._yaw_frames = max(1, math.ceil(seconds / stream.frame_time - EPSILON))
 
 
 class PassThrough:
