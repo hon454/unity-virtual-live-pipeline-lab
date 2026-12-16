@@ -307,6 +307,24 @@ class LifecycleTests(unittest.TestCase):
         cmd = popen.call_args.args[0]
         self.assertFalse(any(a.startswith("--fault") or a == "--seed" for a in cmd))
 
+    def test_control_port_reaches_sender_with_fault_log(self):
+        demo = make_demo(FakeCli())
+        demo.control_port = 39671
+        popen = mock.Mock(return_value=FakeProcess())
+        demo.popen = popen
+        with tempfile.TemporaryDirectory() as tmp:
+            demo.start_sender(Path(tmp) / "sender.log")
+            demo.cleanup()
+        cmd = popen.call_args.args[0]
+        self.assertEqual(cmd[cmd.index("--control-port") + 1], "39671")
+        self.assertEqual(cmd[cmd.index("--fault-log") + 1], str(run_demo.FAULT_LOG))
+
+    def test_control_port_defaults_match_sender_and_console(self):
+        import sender_control
+        self.assertEqual(run_demo.DEFAULT_CONTROL_PORT, sender_control.DEFAULT_PORT)
+        console = (run_demo.ROOT / "Assets" / "VirtualLive" / "Console" / "SenderFaultControl.cs").read_text(encoding="utf-8")
+        self.assertIn(f"DefaultPort = {sender_control.DEFAULT_PORT};", console)
+
     def test_default_clip_is_short_dance(self):
         self.assertIn("dance-short", run_demo.DEFAULT_CLIP.name)
 

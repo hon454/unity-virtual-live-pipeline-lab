@@ -1,0 +1,177 @@
+using System.Globalization;
+using UnityEngine;
+using UnityEngine.UIElements;
+
+namespace VirtualLive.Console
+{
+    /// <summary>
+    /// Sender faults: one toggle per kind (끊김, 가림, 떨림) that turns the fault on or off in the running
+    /// sender through its control port (<see cref="SenderFaultControl"/>, Tools/sender_control.py). The
+    /// faults stay in the sender; the console only asks. Buttons show the state the sender last reported
+    /// (highlighted = on) and are disabled while the sender does not respond, which the section says.
+    /// </summary>
+    public sealed class FaultSection : ConsoleSection
+    {
+        public const int DefaultControlPort = SenderFaultControl.DefaultPort;
+        public const string LiveClass = CameraSection.LiveClass;
+
+        /// <summary>Kinds in button order.</summary>
+        public static readonly SenderFault[] Faults = { SenderFault.Dropout, SenderFault.Occlusion, SenderFault.Jitter };
+
+        static readonly string[] FaultText = { "끊김", "가림", "떨림" };
+
+        // 송신기 상태: 기다리는 중(아직 응답이 없고 제한 시간 전), 응답함, 응답 없음, 소켓을 못 엶
+        public const string WaitingText = "기다리는 중";
+        public const string RespondingText = "응답함";
+        public const string NotRespondingText = "응답 없음";
+        public const string NoSocketText = "제어 소켓 없음";
+        static readonly string[] StatusText = { WaitingText, RespondingText, NotRespondingText, NoSocketText };
+        static readonly string[] StatusClass =
+            { "vl-status--waiting", "vl-status--receiving", "vl-status--stalled", "vl-status--stopped" };
+        const int Waiting = 0, Responding = 1, NotResponding = 2, NoSocket = 3;
+
+        readonly Button[] _buttons = new Button[Faults.Length];
+        readonly bool[] _shownEnabled = new bool[Faults.Length];
+        readonly bool[] _shownLive = new bool[Faults.Length];
+        Label _status;
+        Label _port;
+        Label _hint;
+        SenderFaultControl _control;
+        int _controlPort = DefaultControlPort;
+        double _pollInterval = SenderFaultControl.DefaultPollInterval;
+        double _timeout = SenderFaultControl.DefaultTimeout;
+
+        int _shownStatus = -1;
+        int _shownReplies = -1;
+        int _shownPort = -1;
+
+        public override string Title => "결함 (송신기)";
+
+        /// <summary>The sender's control port on 127.0.0.1. Changing it reconnects.</summary>
+        public int ControlPort
+        {
+            get => _controlPort;
+            set
+            {
+                if (value == _controlPort) return;
+                _controlPort = value;
+                Reconnect();
+            }
+        }
+
+        /// <summary>Seconds between state requests (for tests).</summary>
+        public double PollInterval
+        {
+            get => _pollInterval;
+            set { _pollInterval = value; if (_control != null) _control.PollInterval = value; }
+        }
+
+        /// <summary>Seconds without a reply before the sender counts as not responding (for tests).</summary>
+        public double Timeout
+        {
+            get => _timeout;
+            set { _timeout = value; if (_control != null) _control.Timeout = value; }
+        }
+
+        /// <summary>The control client, or null before the section is built.</summary>
+        public SenderFaultControl Control => _control;
+
+        /// <summary>The sender state text shown now (for tests).</summary>
+        public string StatusLabel => _status?.text;
+
+        /// <summary>The button of <paramref name="fault"/>.</summary>
+        public Button ButtonOf(SenderFault fault) => _buttons[(int)fault];
+
+        static double Now => Time.realtimeSinceStartupAsDouble;
+
+        protected override void Build(VisualElement body)
+        {
+            _status = AddRow(body, "송신기", WaitingText);
+            _port = AddRow(body, "제어 포트", "");
+            var row = AddButtonRow(body);
+            for (var i = 0; i < Faults.Length; i++)
+            {
+                var fault = Faults[i];
+                var button = AddButton(row, FaultText[i], () => Toggle(fault));
+                button.name = "fault-" + fault;
+                button.SetEnabled(false);
+                _buttons[i] = button;
+            }
+            _hint = AddCaption(body, "");
+            _hint.style.whiteSpace = WhiteSpace.Normal; // 콘솔 폭에서 줄을 바꾼다
+            Reconnect();
+        }
+
+        void Reconnect()
+        {
+            _control?.Dispose();
+            _control = null;
+            if (_status == null) return; // 아직 만들지 않았다. Build에서 연다
+            _control = new SenderFaultControl(_controlPort) { PollInterval = _pollInterval, Timeout = _timeout };
+            if (!_control.IsOpen) Debug.LogWarning($"[Console] cannot open the fault control socket: {_control.OpenError}");
+            _shownReplies = -1; // 버튼을 새 연결의 상태로 다시 맞춘다. 상태 글은 바뀌면 Refresh가 클래스까지 바꾼다
+            Refresh();
+        }
+
+        /// <summary>
+        /// Asks the sender to flip <paramref name="fault"/> from its last reported state. False (no
+        /// exception) when the sender is not responding or has no such fault.
+        /// </summary>
+        public bool Toggle(SenderFault fault)
+        {
+            var control = _control;
+            var now = Now;
+            if (control == null || !control.IsResponding(now) || !control.IsAvailable(fault)) return false;
+            return control.Set(fault, !control.IsEnabled(fault), now);
+        }
+
+        public override void Refresh()
+        {
+            if (_status == null || _control == null) return;
+            var now = Now;
+            _control.Update(now);
+
+            var status = !_control.IsOpen ? NoSocket
+                : _control.IsResponding(now) ? Responding
+                : _control.IsWaiting(now) ? Waiting
+                : NotResponding;
+            if (status != _shownStatus)
+            {
+                if (_shownStatus >= 0) _status.RemoveFromClassList(StatusClass[_shownStatus]);
+                _status.text = StatusText[status];
+                _status.AddToClassList(StatusClass[status]);
+                // 응답하지 않으면 어떻게 띄우는지 적는다(포트가 바뀔 때만 문자열을 만든다)
+                var showHint = status != Responding;
+                _hint.style.display = showHint ? DisplayStyle.Flex : DisplayStyle.None;
+                _shownStatus = status;
+                _shownReplies = -1; // 버튼을 다시 맞춘다
+            }
+            if (_controlPort != _shownPort)
+            {
+                var port = _controlPort.ToString(CultureInfo.InvariantCulture);
+                _port.text = "UDP " + port;
+                _hint.text = $"송신기를 --control-port {port}로 띄우면 켜고 끌 수 있다. run_demo.py는 기본으로 연다";
+                _shownPort = _controlPort;
+            }
+            if (_control.ReplyCount == _shownReplies) return;
+            var responding = status == Responding;
+            for (var i = 0; i < Faults.Length; i++)
+            {
+                var fault = Faults[i];
+                var enabled = responding && _control.IsAvailable(fault);
+                var live = responding && _control.IsEnabled(fault);
+                if (enabled != _shownEnabled[i] || _shownReplies < 0) _buttons[i].SetEnabled(enabled);
+                if (live != _shownLive[i] || _shownReplies < 0) _buttons[i].EnableInClassList(LiveClass, live);
+                _shownEnabled[i] = enabled;
+                _shownLive[i] = live;
+            }
+            _shownReplies = _control.ReplyCount;
+        }
+
+        protected override void OnClose()
+        {
+            _control?.Dispose();
+            _control = null;
+        }
+    }
+}
