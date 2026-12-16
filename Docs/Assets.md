@@ -45,6 +45,7 @@ VRM1_Constraint_Twist_Sample은 크레딧이 필요 없지만(메타 `creditNota
 | [CMU 모션캡처 데이터베이스](https://mocap.cs.cmu.edu/resources.php)의 cgspeed BVH 변환본 | 보조 데이터. 거친 데이터라 클린업 시연 재료 | 변환자가 용도 제한 없음, 출처 표시 요청 | 넣지 않음. 받는 스크립트만 둔다 |
 | Mixamo 대기 애니메이션 | 입력이 끊겼을 때 넘어갈 대기 자세 | 상업 이용 가능, 원본 재배포 금지 | 넣지 않음. 사용자가 받는다(Adobe 로그인) |
 
+- 리타기팅 테스트 고정값 `Assets/Tests/PlayMode/Fixtures/retarget_short_clip.bytes`와 `retarget_short_clip_directions.txt`는 위 `dance-short` `normal` 클립(CC BY-NC 4.0)의 64프레임(1초마다)을 바꾼 파생물이다. 같은 출처와 라이선스를 따르고, [MotionData/BandaiNamco/](../MotionData/BandaiNamco/README.md)의 출처 표기가 이 파일에도 적용된다. `Tools/make_retarget_recording.py`로 다시 만든다.
 - 반다이남코 데이터는 노이즈 제거와 비율 정리를 거쳤다. 춤 클립은 약 158초와 63초라 30초 시연은 한 클립의 구간을 잘라 쓸 수 있다.
 - CMU 데이터의 [4TU FBX 변환본](https://data.4tu.nl/datasets/0448aab2-3332-449f-a8e2-d208cb58c7df)은 CC BY-NC 4.0이라 cgspeed 변환본과 섞지 않는다.
 - 쓰지 않는 것: Motorica Dance Dataset(연구용, 재배포와 상업 이용 금지), AIST++(SMPL 형식, 원본 영상과 SMPL 라이선스가 따로 있음).
