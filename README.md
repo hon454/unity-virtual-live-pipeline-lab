@@ -69,6 +69,14 @@ flowchart LR
 
 포즈 인식 모델 학습, 무대 모델링과 유료 에셋(조명, 포스트 프로세싱, 카메라 구도에만 시간을 정해 투자한다), 웹캠 전신 추적, 기능만 많은 UI.
 
+## 출처와 라이선스
+
+이 저장소와 시연에 쓰는 남의 데이터와 에셋이다. 전체 목록과 저장소에 넣는지 여부는 [Docs/Assets.md](Docs/Assets.md)에 있다.
+
+- **모션 데이터:** [Bandai-Namco-Research-Motiondataset](https://github.com/BandaiNamcoResearchInc/Bandai-Namco-Research-Motiondataset) © 2022 Bandai Namco Research Inc., [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). 춤 클립 두 개를 그대로 넣었고, 리타기팅 테스트 고정값은 그 파생물이다. 비상업 포트폴리오에만 쓴다. 자세한 출처는 [MotionData/BandaiNamco/](MotionData/BandaiNamco/README.md)에 있다.
+- **아바타:** Seed-san © VirtualCast, Inc. — [VRM Public License 1.0](https://vrm.dev/licenses/1.0/), VRM 사양 저장소 샘플. VRM1_Constraint_Twist_Sample (c) 2022 pixiv Inc. — VRM Public License 1.0, VRM 사양 저장소 샘플. 둘 다 저장소에 넣지 않고 `Tools/fetch_avatars.py`로 받는다.
+- **글꼴:** Noto Sans KR, [SIL Open Font License 1.1](Assets/VirtualLive/UI/Resources/VirtualLiveUI/Fonts/OFL.txt).
+
 ## 환경
 
 - macOS, Apple Silicon
