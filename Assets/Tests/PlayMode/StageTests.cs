@@ -131,19 +131,26 @@ namespace VirtualLive.Tests
             yield return BuildOrIgnore(bootstrap);
             var rig = bootstrap.Rig;
 
-            // 3점 조명과 림 라이트, 키 라이트 그림자
+            // 툰 기준 조명(#126): 디렉셔널 주광 하나가 명암과 그림자를 정하고, 필과 림은 그림자를 드리우지 않는다.
             var names = rig.Lights.Select(l => l.name).ToArray();
-            Assert.That(names, Does.Contain("KeyLight").And.Contain("FillLight").And.Contain("BackLight"));
-            Assert.That(names.Any(n => n.StartsWith("RimLight")), Is.True);
-            Assert.That(rig.Lights.Single(l => l.name == "KeyLight").shadows, Is.Not.EqualTo(LightShadows.None));
+            Assert.That(names, Does.Contain("KeyLight").And.Contain("FillLight"));
+            Assert.That(names.Count(n => n.StartsWith("RimLight")), Is.EqualTo(2));
+            var key = rig.Lights.Single(l => l.name == "KeyLight");
+            Assert.That(key.type, Is.EqualTo(LightType.Directional));
+            Assert.That(key.shadows, Is.Not.EqualTo(LightShadows.None));
+            Assert.That(RenderSettings.sun, Is.SameAs(key));
+            Assert.That(rig.Lights.Where(l => l.shadows != LightShadows.None), Is.EqualTo(new[] { key }));
+            Assert.That(rig.Lights.Count(l => l.type == LightType.Directional), Is.EqualTo(1));
             var urp = (UniversalRenderPipelineAsset)GraphicsSettings.currentRenderPipeline;
-            Assert.That(urp.supportsAdditionalLightShadows, Is.True, "spot key light needs additional light shadows");
+            Assert.That(urp.supportsMainLightShadows, Is.True, "directional key light needs main light shadows");
 
-            // URP 포스트 프로세싱
+            // URP 포스트 프로세싱: 톤매핑을 끄고, 블룸은 빛 막대(HDR 발광)에 걸린다.
             var profile = rig.PostProcessVolume.sharedProfile;
-            Assert.That(profile.TryGet(out Tonemapping tonemapping) && tonemapping.active && tonemapping.mode.value != TonemappingMode.None);
+            Assert.That(profile.TryGet(out Tonemapping tonemapping), Is.True);
+            Assert.That(tonemapping.mode.overrideState && tonemapping.mode.value == TonemappingMode.None, Is.True);
             Assert.That(profile.TryGet(out Bloom bloom) && bloom.active && bloom.intensity.value > 0f);
-            Assert.That(profile.TryGet(out ColorAdjustments color) && color.active);
+            var lightBar = StageLayout.LightBarColor * StageLayout.LightBarIntensity;
+            Assert.That(lightBar.maxColorComponent, Is.GreaterThan(Mathf.GammaToLinearSpace(bloom.threshold.value)));
             Assert.That(rig.Director.OutputCamera.GetUniversalAdditionalCameraData().renderPostProcessing, Is.True);
 
             // MToon 외곽선: 렌더러 패스가 있고, 아바타마다 외곽선 재질이 있다.

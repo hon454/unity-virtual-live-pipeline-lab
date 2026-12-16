@@ -30,6 +30,7 @@ namespace VirtualLive.Stage
     public readonly struct StageLightSpec
     {
         public readonly string Name;
+        public readonly LightType Type;
         public readonly Vector3 Position;
         public readonly Vector3 Target;
         public readonly Color Color;
@@ -38,10 +39,12 @@ namespace VirtualLive.Stage
         public readonly float SpotAngle;
         public readonly LightShadows Shadows;
 
-        public StageLightSpec(string name, Vector3 position, Vector3 target, Color color, float intensity,
+        // 디렉셔널 조명은 위치에서 목표로 가는 방향만 쓰고 range와 spotAngle은 무시한다.
+        public StageLightSpec(string name, LightType type, Vector3 position, Vector3 target, Color color, float intensity,
             float range, float spotAngle, LightShadows shadows)
         {
             Name = name;
+            Type = type;
             Position = position;
             Target = target;
             Color = color;
@@ -84,23 +87,29 @@ namespace VirtualLive.Stage
             new StageAvatarSpec("SampleC", "AvatarSample_C.vrm", 1.00f, 0.85f),
         };
 
-        // 3점 조명(키, 필, 백)과 림 라이트. 그림자는 키 라이트만 드리운다.
+        // 툰 캐릭터 기준 조명(#126). 캐릭터 주광(KeyLight) 하나가 얼굴과 몸의 명암을 정한다.
+        // - KeyLight: 오른쪽 앞 위에서 오는 디렉셔널 조명. 세기 1.0, 흰빛에 가까운 색이라 MToon 텍스처가
+        //   만든 색 그대로 밝은 면이 된다. 거리 감쇠와 원뿔 가장자리가 없어서 안무가 무대 뒤(중심에서 1.9 m,
+        //   짧은 클립 처음 약 9초)나 앞으로 옮겨 가도 같은 밝기다. 그림자는 이 조명만 드리운다(MToon의 그림자 단계).
+        // - FillLight: 왼쪽 앞의 약한 스폿. 주광 그림자 쪽에 푸른 기를 조금 얹는 만큼이다. 무대 뒤까지 닿게
+        //   멀리 두고 원뿔을 넓혔다.
+        // - RimLightLeft·Right: 뒤에서 어깨와 머리 윤곽만 세운다. 정면에는 거의 닿지 않는다.
+        // 이전의 BackLight(뒤 위)는 림 두 개와 겹쳐 머리와 어깨를 하얗게 날렸고, 키(스폿)는 무대 중심만
+        // 비춰 무대 뒤에 선 아바타가 거의 검게 보였다(M2 시연 obs.mp4 첫 몇 초).
         public static readonly StageLightSpec[] Lights =
         {
-            new StageLightSpec("KeyLight", new Vector3(3.4f, 3.2f, 2.8f), new Vector3(0f, 0.9f, 0f),
-                new Color(1.00f, 0.92f, 0.82f), 20f, 14f, 55f, LightShadows.Soft),
-            new StageLightSpec("FillLight", new Vector3(-3.2f, 1.8f, 3.4f), new Vector3(0f, 1.0f, 0f),
-                new Color(0.70f, 0.80f, 1.00f), 10f, 12f, 70f, LightShadows.None),
-            new StageLightSpec("BackLight", new Vector3(0f, 4.2f, -3.0f), new Vector3(0f, 1.2f, 0.3f),
-                new Color(1.00f, 0.82f, 0.62f), 30f, 12f, 55f, LightShadows.None),
-            new StageLightSpec("RimLightLeft", new Vector3(3.0f, 2.4f, -2.4f), new Vector3(0.85f, 1.2f, 0f),
-                new Color(0.45f, 0.75f, 1.00f), 44f, 10f, 32f, LightShadows.None),
-            new StageLightSpec("RimLightRight", new Vector3(-3.0f, 2.4f, -2.4f), new Vector3(-0.85f, 1.2f, 0f),
-                new Color(1.00f, 0.62f, 0.88f), 24f, 10f, 32f, LightShadows.None),
+            new StageLightSpec("KeyLight", LightType.Directional, new Vector3(2.0f, 4.0f, 4.5f), new Vector3(0f, 1.0f, 0f),
+                new Color(1.00f, 0.97f, 0.93f), 1.0f, 0f, 0f, LightShadows.Soft),
+            new StageLightSpec("FillLight", LightType.Spot, new Vector3(-3.6f, 2.0f, 5.0f), new Vector3(0f, 1.0f, -0.8f),
+                new Color(0.70f, 0.80f, 1.00f), 3f, 16f, 80f, LightShadows.None),
+            new StageLightSpec("RimLightLeft", LightType.Spot, new Vector3(3.0f, 3.0f, -4.0f), new Vector3(0.85f, 1.3f, -0.8f),
+                new Color(0.45f, 0.75f, 1.00f), 10f, 12f, 50f, LightShadows.None),
+            new StageLightSpec("RimLightRight", LightType.Spot, new Vector3(-3.0f, 3.0f, -4.0f), new Vector3(-0.85f, 1.3f, -0.8f),
+                new Color(1.00f, 0.70f, 0.90f), 7f, 12f, 50f, LightShadows.None),
         };
 
-        // 배경 벽을 비추는 색 조명. 3점 조명과 따로 두고 그림자는 없다.
-        public static readonly StageLightSpec BackdropWash = new StageLightSpec("BackdropWash",
+        // 배경 벽을 비추는 색 조명. 캐릭터 조명과 따로 두고 그림자는 없다.
+        public static readonly StageLightSpec BackdropWash = new StageLightSpec("BackdropWash", LightType.Spot,
             new Vector3(0f, 0.2f, -2.2f), new Vector3(0f, 3.2f, -4.4f),
             new Color(0.35f, 0.22f, 1.00f), 40f, 8f, 110f, LightShadows.None);
 
@@ -115,11 +124,16 @@ namespace VirtualLive.Stage
 
         public static readonly Color AmbientColor = new Color(0.11f, 0.11f, 0.13f);
         public static readonly Color BackgroundColor = new Color(0.015f, 0.015f, 0.025f);
-        public static readonly Color FloorColor = new Color(0.07f, 0.07f, 0.08f);
-        public static readonly Color PlatformColor = new Color(0.22f, 0.22f, 0.24f);
-        public static readonly Color BackdropColor = new Color(0.05f, 0.05f, 0.08f);
+        // 디렉셔널 주광은 무대 전체를 고르게 비추므로 바닥, 단, 배경 벽을 어둡게 둔다. 바닥은 아바타 그림자를 받는다.
+        public static readonly Color FloorColor = new Color(0.020f, 0.020f, 0.025f);
+        public static readonly Color PlatformColor = new Color(0.050f, 0.050f, 0.060f);
+        public static readonly Color BackdropColor = new Color(0.010f, 0.010f, 0.018f);
         public static readonly Color LightBarColor = new Color(0.10f, 0.30f, 1.0f);
-        public const float LightBarIntensity = 1.8f; // HDR 배수. 블룸이 걸리는 밝기다.
+        public const float LightBarIntensity = 3.0f; // HDR 배수. 블룸이 걸리는 밝기다.
+
+        // 블룸 임계(URP는 감마 값으로 받는다. 1.3은 선형 약 1.81). 주광 아래 아바타의 가장 밝은 픽셀(선형 약 1.0)보다
+        // 높고 빛 막대(파랑 채널 선형 3.0)보다 낮다. StageTests가 아바타 픽셀이 임계 밑인지 본다.
+        public const float BloomThreshold = 1.3f;
 
         // 원래 외곽선이 없는 MToon 재질에만 거는 기준선 외곽선(월드 단위, 미터).
         public const float OutlineWidth = 0.0015f;

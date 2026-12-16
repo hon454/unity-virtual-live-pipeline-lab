@@ -429,9 +429,6 @@ namespace VirtualLive.Tests
             Directory.CreateDirectory(PolishDir);
             var path = Path.Combine(PolishDir, "DanceStart_Wide.png");
             PlayModeTestSupport.SaveCameraPng(camera, path, 1920, 1080);
-            foreach (var a in bootstrap.Rig.Avatars)
-                Debug.Log($"[RetargetTest] dance start {a.Spec.Name}: body center " +
-                          $"{a.Instance.GetComponentsInChildren<SkinnedMeshRenderer>().First().bounds.center}");
             Debug.Log($"[RetargetTest] dance start evidence: frame {sequence} in {path}");
         }
 
