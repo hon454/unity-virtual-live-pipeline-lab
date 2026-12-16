@@ -69,16 +69,21 @@ flowchart LR
 
 ### 리타기팅 방향 오차
 
-- **결과:** 평균 2.2°, 최대 11.4°
+- **결과:** 평균 2.2°, 최대 11.4°. M1 무대(VRM1_Constraint_Twist_Sample, Seed-san 0.85배)에서는 평균 2.3°, 최대 14.2°였다.
 - **조건:** 짧은 춤 클립(`dataset-1_dance-short_normal_001.bvh`) 64프레임(1초마다). 무대의 두 아바타(VRoid AvatarSample_A, AvatarSample_C)에서 주요 뼈 9개(엉덩이→목, 위·아래팔, 허벅지, 정강이)의 방향을 BVH 원본 관절 위치로 계산한 방향과 비교했다. 표본 1152개. 최대는 AvatarSample_A의 엉덩이→목이다.
-- **M1 무대:** VRM1_Constraint_Twist_Sample, Seed-san 0.85배에서는 평균 2.3°, 최대 14.2°였다.
 - **재현:** PlayMode 테스트 `RetargetTests.Retarget_RecordedClip_BothStageAvatarsFollowSourceBoneDirections`
 
 ### 클린업 전후, 섞인 결함
 
 - **결과:** 끊김·가림에서 돌아온 뒤 0.5초 안의 최대 튐이 133.6°/프레임에서 29.7°로 줄었다(같은 틱 원본 39.6°). 떨림 RMS는 8308에서 3460 °/s²로 줄었다(원본 3239). 대신 기본 필터의 지연으로 원본과의 자세 오차 평균이 3.71°에서 8.01°로 늘었다.
-- **조건:** 짧은 춤 클립 송신기 출력 26.7초(시퀀스 2450\~3249)에 시드 24의 끊김(1초)·왼팔 가림(1.5초)·떨림(RMS 3°, 2초)을 넣었다. 클린업 끔과 메우기+One Euro filter 기본값(1 Hz, β 0.01)을 프레임 단위로 재생해 비교했다. 무대 두 아바타의 주요 뼈 9개, 발 고정 끔.
+- **조건:** 짧은 춤 클립 송신기 출력 26.7초(시퀀스 2450\~3249)에 시드 24의 끊김(1초)·왼팔 가림(1.5초)·떨림(RMS 3°, 2초)을 넣었다. 클린업 끔과 메우기+One Euro filter 기본값(1 Hz, β 0.01)을 프레임 단위로 재생해 비교했다. 무대 두 아바타의 주요 뼈 9개를 쟀고 발 고정은 껐다.
 - **재현:** `python3 Tools/compare_cleanup.py`, 실행 라벨 `78-cleanup-compare-1`. 다른 설정과 결함별 줄은 [비교 표](Docs/Evidence/2026-12-16-cleanup-compare/results.md)에 있다.
+
+### 클린업 지연
+
+- **결과:** 받은 프레임이 아바타에 입혀지기까지(t1→t2) 섞인 결함에서 클린업을 끄면 평균 8.31 ms(p95 15.92 ms), 메우기+필터 기본값이면 평균 8.07 ms(p95 15.96 ms)였다. 결함 5종과 설정 3가지의 15조합 모두 평균 8.07\~9.23 ms, p95 15.88\~16.37 ms라 클린업이 더하는 시간은 보이지 않았다. 값의 대부분은 다음 Unity 프레임(60 fps, 16.7 ms)을 기다리는 시간이다.
+- **조건:** 위 클린업 비교와 같은 클립, 구간, 시드 24의 결함을 실시간 송신기로 보내 main 체크아웃에서 쟀다. 렌더가 없는 batch 모드 PlayMode 테스트에서 `Application.targetFrameRate`를 60으로 두었고, 기기는 Apple M1 Pro(macOS 27.2.1)다. 끊긴 동안 클린업이 메운 프레임은 표본에서 뺐다.
+- **재현:** `python3 Tools/measure_cleanup_latency.py`, 실행 라벨 `m2-cleanup-latency-1`. 결함별 줄은 [지연 표](Docs/Evidence/2026-12-16-cleanup-compare/latency.md)에 있다.
 
 ## 범위
 
