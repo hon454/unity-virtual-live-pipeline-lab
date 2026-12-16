@@ -54,7 +54,7 @@
   - **재생:** batch 모드 PlayMode 테스트 `CleanupLatency_LiveSender_RecordsSamples`가 무대(두 아바타, 발 고정 기본 켜짐)를 만들고, 조합마다 `--port`(기본 39600)에서 UDP 입력을 새로 연 뒤(클린업도 처음부터) 실시간 송신기(`bvh_udp_sender.py`)를 띄운다. 송신기는 구간 앞 2초(`--warmup`)부터 보내고, 그 프레임은 재지 않는다(뼈대를 처음 읽는 비용이 섞이지 않게). `Application.targetFrameRate`는 60(`--target-fps`, 0이면 제한 없음)이다. 다음 `Update`까지 기다리는 시간이 t1 → t2에 들어가므로 프레임 레이트가 값을 바꾼다. 표에 조합마다 실제 Unity fps를 적는다.
   - **값:** 조합마다 평균, 95번째 백분위(선형 보간), 최대, 표본 수, 구간 안의 메운 프레임 수. 표 머리에 실행 라벨, 기기(CPU와 OS, `--device`로 바꿈), 모드, 입력과 구간, 결함 옵션, 실행 시간을 붙인다.
   - **한계:** batch 모드는 카메라를 그리지 않아 Unity 프레임이 창이 있는 에디터나 빌드보다 가볍다. t2까지라 렌더는 값에 들지 않지만, 프레임 간격(다음 `Update`까지 기다림)은 모드에 따라 다르다. 측정 중 표본은 미리 잡아 둔 배열에 넣고 프레임마다 할당하지 않는다(불변식 5). 워크트리에서 돈 값은 도구가 끝까지 도는지 보는 데만 쓰고 기록하지 않는다.
-- 첫 결과: [클린업 설정 비교 표](../Evidence/2026-12-16-cleanup-compare/results.md).
+- 첫 결과: [클린업 설정 비교 표](../Evidence/2026-12-16-cleanup-compare/results.md), 지연은 [클린업 지연](../Evidence/2026-12-16-cleanup-compare/latency.md).
 
 ## 보정 비교
 

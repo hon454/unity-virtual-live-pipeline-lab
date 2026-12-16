@@ -1,0 +1,16 @@
+label,fault,setting,mean_ms,p95_ms,max_ms,samples,filled_frames,unity_fps
+m2-cleanup-latency-1,none,off,8.6227,15.8850,18.1340,800,0,59.39
+m2-cleanup-latency-1,none,fill,8.4882,16.0711,22.3300,800,0,59.44
+m2-cleanup-latency-1,none,filter,8.6331,16.2336,19.1480,800,0,59.51
+m2-cleanup-latency-1,dropout,off,8.9461,16.2607,20.0011,770,0,59.47
+m2-cleanup-latency-1,dropout,fill,8.8447,15.9353,18.7315,770,55,59.45
+m2-cleanup-latency-1,dropout,filter,8.4133,16.1151,19.0219,770,56,59.49
+m2-cleanup-latency-1,occlusion,off,8.8172,16.0999,19.9663,800,0,59.39
+m2-cleanup-latency-1,occlusion,fill,8.3226,16.2359,18.4300,800,0,59.51
+m2-cleanup-latency-1,occlusion,filter,9.2252,16.3738,22.4781,800,0,59.36
+m2-cleanup-latency-1,jitter,off,8.4403,15.9505,17.9265,800,0,59.47
+m2-cleanup-latency-1,jitter,fill,8.7239,16.1452,18.6526,800,0,59.46
+m2-cleanup-latency-1,jitter,filter,8.5929,16.2783,25.1928,800,0,59.42
+m2-cleanup-latency-1,mixed,off,8.3098,15.9221,17.8334,770,0,59.44
+m2-cleanup-latency-1,mixed,fill,8.5821,16.0363,17.9316,770,55,59.48
+m2-cleanup-latency-1,mixed,filter,8.0709,15.9562,17.7889,770,54,59.49
