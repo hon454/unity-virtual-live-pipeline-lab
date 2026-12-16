@@ -1,0 +1,126 @@
+using System;
+using UnityEngine;
+
+namespace VirtualLive.Input
+{
+    /// <summary>
+    /// The standard motion frame every input adapter emits (ARCHITECTURE.md "표준 모션 프레임").
+    /// Body rotations are normalized humanoid local rotations: at the rest T-pose (facing +Z,
+    /// Unity left-handed, Y up, meters) every bone is identity, and each rotation is expressed in
+    /// its humanoid parent's normalized frame. Device bone names and coordinate systems never
+    /// appear here (invariant 2).
+    /// The frame is a reusable buffer: allocate once, then <see cref="CopyFrom"/> or overwrite.
+    /// </summary>
+    public sealed class MotionFrame
+    {
+        /// <summary>Number of humanoid body bones, indexed by <see cref="HumanBodyBones"/>.</summary>
+        public const int BoneCount = (int)HumanBodyBones.LastBone;
+
+        /// <summary>Which input produced the frame, for example "bvh-recorded".</summary>
+        public string SourceId = string.Empty;
+
+        /// <summary>Sender frame counter. Wraps around; compare with unsigned subtraction.</summary>
+        public uint Sequence;
+
+        /// <summary>t0: seconds on the sender's clock when the frame was sent.</summary>
+        public double SourceTime;
+
+        /// <summary>t1: seconds on the stage machine's clock when the frame was received.</summary>
+        public double ReceiveTime;
+
+        /// <summary>Hips position in meters, relative to the stage origin of the performer.</summary>
+        public Vector3 HipsPosition;
+
+        /// <summary>Normalized local rotation per bone, indexed by <see cref="HumanBodyBones"/>.</summary>
+        public readonly Quaternion[] BoneRotations = new Quaternion[BoneCount];
+
+        /// <summary>
+        /// Confidence per bone in [0, 1]. Zero means the bone has no data in this frame
+        /// (not tracked by the source, or occluded) and its rotation must be ignored.
+        /// </summary>
+        public readonly float[] BoneConfidence = new float[BoneCount];
+
+        /// <summary>Face data. Placeholder until the webcam adapter fills it.</summary>
+        public readonly FaceFrame Face = new FaceFrame();
+
+        public MotionFrame()
+        {
+            Clear();
+        }
+
+        /// <summary>Resets to "no data": identity rotations, zero confidence, no face.</summary>
+        public void Clear()
+        {
+            SourceId = string.Empty;
+            Sequence = 0;
+            SourceTime = 0;
+            ReceiveTime = 0;
+            HipsPosition = Vector3.zero;
+            for (var i = 0; i < BoneCount; i++)
+            {
+                BoneRotations[i] = Quaternion.identity;
+                BoneConfidence[i] = 0f;
+            }
+            Face.Clear();
+        }
+
+        public void CopyFrom(MotionFrame other)
+        {
+            if (other == null) throw new ArgumentNullException(nameof(other));
+            SourceId = other.SourceId;
+            Sequence = other.Sequence;
+            SourceTime = other.SourceTime;
+            ReceiveTime = other.ReceiveTime;
+            HipsPosition = other.HipsPosition;
+            Array.Copy(other.BoneRotations, BoneRotations, BoneCount);
+            Array.Copy(other.BoneConfidence, BoneConfidence, BoneCount);
+            Face.CopyFrom(other.Face);
+        }
+
+        public Quaternion GetRotation(HumanBodyBones bone) => BoneRotations[(int)bone];
+
+        public float GetConfidence(HumanBodyBones bone) => BoneConfidence[(int)bone];
+
+        public void SetBone(HumanBodyBones bone, Quaternion rotation, float confidence)
+        {
+            BoneRotations[(int)bone] = rotation;
+            BoneConfidence[(int)bone] = Mathf.Clamp01(confidence);
+        }
+    }
+
+    /// <summary>
+    /// Face part of the standard frame. Only the slots exist for now; the webcam adapter (M3)
+    /// defines the blend shape order (ARKit names, 52 values in [0, 1]) when it fills them.
+    /// </summary>
+    public sealed class FaceFrame
+    {
+        public const int BlendShapeCount = 52;
+
+        /// <summary>False until a source provides face data in this frame.</summary>
+        public bool HasData;
+
+        public readonly float[] BlendShapes = new float[BlendShapeCount];
+
+        public Quaternion HeadRotation = Quaternion.identity;
+
+        /// <summary>Gaze direction in head space, unit vector.</summary>
+        public Vector3 Gaze = Vector3.forward;
+
+        public void Clear()
+        {
+            HasData = false;
+            Array.Clear(BlendShapes, 0, BlendShapeCount);
+            HeadRotation = Quaternion.identity;
+            Gaze = Vector3.forward;
+        }
+
+        public void CopyFrom(FaceFrame other)
+        {
+            if (other == null) throw new ArgumentNullException(nameof(other));
+            HasData = other.HasData;
+            Array.Copy(other.BlendShapes, BlendShapes, BlendShapeCount);
+            HeadRotation = other.HeadRotation;
+            Gaze = other.Gaze;
+        }
+    }
+}
