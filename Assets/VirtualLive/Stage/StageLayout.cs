@@ -131,7 +131,7 @@ namespace VirtualLive.Stage
         public static readonly Color LightBarColor = new Color(0.10f, 0.30f, 1.0f);
         public const float LightBarIntensity = 3.0f; // HDR 배수. 블룸이 걸리는 밝기다.
 
-        // 블룸 임계(URP는 감마 값으로 받는다. 1.3은 선형 약 1.81). 주광 아래 아바타의 가장 밝은 픽셀(선형 약 1.0)보다
+        // 블룸 임계(URP는 감마 값으로 받는다. 1.3은 선형 약 1.78). 주광 아래 아바타의 가장 밝은 픽셀(선형 약 1.2)보다
         // 높고 빛 막대(파랑 채널 선형 3.0)보다 낮다. StageTests가 아바타 픽셀이 임계 밑인지 본다.
         public const float BloomThreshold = 1.3f;
 

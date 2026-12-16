@@ -169,7 +169,7 @@ namespace VirtualLive.Stage
         // URP 포스트 프로세싱(#126, 툰 캐릭터 기준): 톤매핑 없음, 빛 막대에만 걸리는 블룸, 약한 비네트.
         // MToon은 세기 1의 흰 주광 아래에서 텍스처 색이 그대로 화면 색이 되도록 그린 재질이다. 톤매핑(ACES)과
         // 대비·채도·색온도 보정은 그 색과 명암 단계를 바꾸므로 끈다. 아바타의 가장 밝은 픽셀(얼굴, 흰 옷)은
-        // 선형 약 1.0이고, 블룸 임계는 그보다 높게, 빛 막대(LightBarIntensity)보다 낮게 둔다.
+        // 선형 약 1.2(StageTests 측정, p99.9 약 1.18)이고, 블룸 임계는 그보다 높게, 빛 막대(LightBarIntensity)보다 낮게 둔다.
         static Volume BuildVolume(Transform root, StageRuntimeAssets assets)
         {
             var go = new GameObject("PostProcess");
