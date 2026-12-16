@@ -41,7 +41,7 @@ flowchart LR
 | `Assets/Avatars/` | 아바타. `Downloaded/`는 받는 샘플(커밋 안 함) | 있음 |
 | `Assets/Photon/` | Photon Fusion SDK(커밋 안 함, 설정 파일만 커밋) | 있음 |
 | `MotionData/` | 커밋하는 모캡 클립과 출처 | 있음 |
-| `Tools/` | Python 송신기와 추적기, 받는 스크립트, SDK 가져오기. 테스트는 `Tools/tests/` | BVH 송신기와 결함 단계(`sender_faults.py`), 데모 실행기(`run_demo.py`), 수신 확인 스크립트, 받는 스크립트, 테스트용 녹화 묶음 스크립트, 결함 비교 녹화와 비교 표 실행기(`make_fault_recordings.py`, `compare_cleanup.py`) 있음. 추적기 (계획) |
+| `Tools/` | Python 송신기와 추적기, 받는 스크립트, SDK 가져오기. 테스트는 `Tools/tests/` | BVH 송신기와 결함 단계(`sender_faults.py`), 데모 실행기(`run_demo.py`), 수신 확인 스크립트, 받는 스크립트, 테스트용 녹화 묶음 스크립트, 결함 비교 녹화와 비교 표 실행기(`make_fault_recordings.py`, `compare_cleanup.py`), 클린업 지연 측정기(`measure_cleanup_latency.py`) 있음. 추적기 (계획) |
 | `Docs/` | 문서. 지도는 [AGENTS.md](../AGENTS.md) | 있음 |
 
 어셈블리는 `VirtualLive.<영역>`으로 이름 짓고 영역은 [writing.md](Guides/writing.md) "scope"를 따른다. 표준 데이터 형식을 담는 `VirtualLive.Input` 어셈블리는 다른 영역 어셈블리를 참조하지 않는다. `VirtualLive.Cleanup`은 `VirtualLive.Input`만 참조한다. `VirtualLive.Retarget`은 `VirtualLive.Input`과 `VirtualLive.Cleanup`만 참조하고 UniVRM을 모른다. `VirtualLive.Stage`가 셋을 참조해 무대에서 잇는다. `VirtualLive.Output`은 `Input`, `Retarget`, `Stage`와 KlakSyphon을 참조하고, 무대 코드는 송출을 모른다. `VirtualLive.Console`은 `Input`, `Stage`, `Output`과 Input System을 참조하고, 무대와 송출 코드는 콘솔을 모른다.
@@ -200,7 +200,7 @@ BVH 송신기(`Tools/bvh_udp_sender.py`)가 채우는 값:
 - 나머지 관절의 위치 채널은 보내지 않는다. 반다이남코 클립에서는 `OFFSET`과 0.5 cm 안으로 같다.
 - 신뢰도는 녹화 데이터라 모두 1(255)이다. 가림 결함 구간에서만 그 관절이 0이다(아래). t0은 송신 기기 벽시계(`time.time_ns()`)다.
 - 시퀀스는 결함 단계 앞에서 매긴다. M2의 결함 단계(`Sender`의 `stages`. 프레임 하나를 받아 0개 이상을 돌려준다)가 프레임을 버리면 받는 쪽에서 시퀀스 빈칸으로 보인다.
-- 결함 단계(`Tools/sender_faults.py`)는 기본으로 꺼져 있다. 끊김(`--fault-dropout RATE:SECONDS`)은 구간 동안 프레임을 보내지 않고, 가림(`--fault-occlusion GROUP:RATE:SECONDS`)은 구간 동안 관절 묶음의 신뢰도를 0으로 보낸다. 가린 관절의 회전 값은 그대로 실린다. 떨림(`--fault-jitter GROUP:DEGREES[:RATE:SECONDS]`)은 관절 묶음(`all`이면 모든 관절)의 로컬 회전마다 프레임마다 새로 뽑은 작은 무작위 회전을 오른쪽에 곱한다. 무작위 회전은 성분이 독립 정규 분포인 회전 벡터로, 회전각의 RMS가 DEGREES도다. 신뢰도는 그대로 1이다. RATE:SECONDS가 없으면 실행 내내 떨린다. 구간은 프레임마다 정해진 확률로 시작하고 정해진 길이만큼 이어져, 결함 프레임의 비율이 평균 RATE가 된다. 단계마다 `--seed`에서 나눈 난수열을 프레임마다 한 번 뽑아서, 같은 시드와 옵션이면 같은 시퀀스와 관절에 결함이 든다(떨림의 잡음은 구간과 다른 난수열이라 같은 시드면 같은 잡음이 나온다). 떨림, 가림, 끊김 순서로 건다.
+- 결함 단계(`Tools/sender_faults.py`)는 기본으로 꺼져 있다. 끊김(`--fault-dropout RATE:SECONDS`)은 구간 동안 프레임을 보내지 않고, 가림(`--fault-occlusion GROUP:RATE:SECONDS`)은 구간 동안 관절 묶음의 신뢰도를 0으로 보낸다. 가린 관절의 회전 값은 그대로 실린다. 떨림(`--fault-jitter GROUP:DEGREES[:RATE:SECONDS]`)은 관절 묶음(`all`이면 모든 관절)의 로컬 회전마다 프레임마다 새로 뽑은 작은 무작위 회전을 오른쪽에 곱한다. 무작위 회전은 성분이 독립 정규 분포인 회전 벡터로, 회전각의 RMS가 DEGREES도다. 신뢰도는 그대로 1이다. RATE:SECONDS가 없으면 실행 내내 떨린다. 구간은 프레임마다 정해진 확률로 시작하고 정해진 길이만큼 이어져, 결함 프레임의 비율이 평균 RATE가 된다. 단계마다 `--seed`에서 나눈 난수열을 프레임마다 한 번 뽑아서, 같은 시드와 옵션이면 같은 시퀀스와 관절에 결함이 든다(떨림의 잡음은 구간과 다른 난수열이라 같은 시드면 같은 잡음이 나온다). 떨림, 가림, 끊김 순서로 건다. `--start N`은 시퀀스 0..N-1을 보내지 않고 결함 단계까지 돌려 버린 뒤 N부터 보내므로, 같은 시드와 옵션이면 처음부터 보낸 것과 시퀀스마다 프레임과 결함이 같다(클린업 지연 측정이 비교표와 같은 구간을 실시간으로 보낼 때 쓴다).
 - 결함 구간은 끝날 때마다 JSON 한 줄로 남는다(표준 출력에 `fault ` 머리, `--fault-log` 파일). 첫 줄은 시드와 결함 설정이고, 구간 줄은 종류, 관절(떨림이면 세기 `degrees`도), 첫·마지막 시퀀스(양 끝 포함), 프레임 수, 첫·마지막 프레임을 처리한 송신 기기 벽시계(t0과 같은 시계, 마이크로초)다. 결함 비교 표([measurement.md](Guides/measurement.md) "결함 비교")가 이 로그를 쓴다.
 
 ## BVH 어댑터

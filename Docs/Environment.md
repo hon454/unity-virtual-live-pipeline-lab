@@ -56,12 +56,13 @@
 | 받는 아바타 샘플 받기 | `python3 Tools/fetch_avatars.py` |
 | Python 테스트 | `python3 -m unittest discover -s Tools` |
 | 데모 띄우기(송신기 + 에디터에서 Stage 장면 Play, Ctrl+C로 끝냄) | `python3 Tools/run_demo.py [--batchmode] [--duration S] [--capture DIR] [--seed N] [--fault-dropout R:S] [--fault-occlusion G:R:S ...] [--fault-jitter G:D[:R:S] ...]` |
-| BVH를 UDP로 보내기(기본 두 클립 반복, 127.0.0.1:39600) | `python3 Tools/bvh_udp_sender.py [--host H] [--port P] [--clip BVH ...] [--speed X] [--duration S] [--seed N] [--fault-dropout R:S] [--fault-occlusion G:R:S ...] [--fault-jitter G:D[:R:S] ...] [--fault-log PATH]` |
+| BVH를 UDP로 보내기(기본 두 클립 반복, 127.0.0.1:39600) | `python3 Tools/bvh_udp_sender.py [--host H] [--port P] [--clip BVH ...] [--speed X] [--duration S] [--start N] [--frames N] [--seed N] [--fault-dropout R:S] [--fault-occlusion G:R:S ...] [--fault-jitter G:D[:R:S] ...] [--fault-log PATH]` |
 | 받은 프레임 수와 간격 통계 | `python3 Tools/joint_stream_receive.py --duration 10` |
 | C# 테스트용 패킷 고정값 다시 만들기 | `python3 Tools/make_joint_stream_fixture.py` |
 | 리타기팅 테스트용 녹화 고정값 다시 만들기 | `python3 Tools/make_retarget_recording.py` |
 | 리타기팅 Evidence 프레임 찍기(녹화를 `Logs/`에 만든 뒤) | `python3 Tools/make_retarget_recording.py --start 360 --count 90 --step 2 --out Logs/retarget-evidence/recording.bytes`, 그다음 `unity test --mode PlayMode --filter Evidence_FirstDance_RendersWideShotFrames -o Logs/evidence-results.xml .` |
 | 클린업 설정 비교 표(결함 녹화를 쓰고 batch 모드로 재생, 에디터가 닫혀 있을 때) | `python3 Tools/compare_cleanup.py --label <실행 라벨>` |
+| 클린업 지연(t1 → t2) 표(실시간 송신기 15조합, batch 모드, 에디터가 닫혀 있을 때, 기록은 main 체크아웃에서만) | `python3 Tools/measure_cleanup_latency.py --label <실행 라벨> [--port P] [--target-fps N] [--kinds ...] [--settings off fill filter] [--count N]` |
 | 발 고정 전후 비교 표와 그림(에디터가 닫혀 있을 때) | `python3 Tools/make_fault_recordings.py --seed 12 --start 3700 --count 800 --kinds none mixed --out-dir Logs/foot-lock --label <실행 라벨>`, 그다음 `unity test --mode PlayMode --filter FootLockComparison_SameRecording_WritesTable -o Logs/foot-lock/results.xml .`(그림은 `--filter Evidence_FootLock_RendersOffAndOnFrames`) |
 | 콘솔 스위치 튐 표와 그림(에디터가 닫혀 있을 때) | `python3 Tools/make_fault_recordings.py --seed 12 --start 3800 --count 360 --kinds mixed --out-dir Logs/console-toggles --label <실행 라벨>`, 그다음 `unity test --mode PlayMode --filter ConsoleToggles_SameRecording_DoNotPop -o Logs/console-toggles/results.xml .`(그림은 `--filter Evidence_ConsoleToggles_RendersFrames`) |
 | Photon Fusion SDK 넣기(에디터가 닫혀 있을 때) | `Tools/import_photon_fusion.sh <받은 .unitypackage>` |
