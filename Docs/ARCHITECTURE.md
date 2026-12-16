@@ -36,7 +36,7 @@ flowchart LR
 | `Assets/Tests/PlayMode/` | 패키지 스모크 테스트, 런타임 테스트 | 있음 |
 | `Assets/Avatars/` | 아바타. `Downloaded/`는 받는 샘플(커밋 안 함) | 있음 |
 | `Assets/Photon/` | Photon Fusion SDK(커밋 안 함, 설정 파일만 커밋) | 있음 |
-| `MotionData/` | 커밋하는 모캡 클립과 출처 | (계획) |
+| `MotionData/` | 커밋하는 모캡 클립과 출처 | 있음 |
 | `Tools/` | Python 송신기와 추적기, 받는 스크립트, SDK 가져오기 | 받는 스크립트만 있음 |
 | `Docs/` | 문서. 지도는 [AGENTS.md](../AGENTS.md) | 있음 |
 
