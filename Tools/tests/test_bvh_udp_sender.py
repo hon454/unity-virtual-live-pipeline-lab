@@ -7,6 +7,7 @@ from unittest import mock
 import bvh_reader
 import bvh_udp_sender as sender_mod
 import joint_stream
+import sender_faults
 
 TINY = """HIERARCHY
 ROOT Root
@@ -262,6 +263,200 @@ class RootContinuityTests(unittest.TestCase):
             self.assertLess(steps[boundary], 1.0, boundary)  # 1 cm 미만
         # 경계 뒤 보간 중에도 클립 안에서 가장 빠른 한 프레임 이동을 넘지 않는다
         self.assertLessEqual(max(steps), clip_max + 1e-3)
+
+
+def tiny_turn(frames, turn=1.0, tilt=10.0, step=1.0, frame_time=0.1, suffix=""):
+    """프레임마다 turn도씩 왼쪽으로 돌며 몸 앞(로컬 +x)으로 step씩 걷는 클립. X축으로 tilt도 기울어 있다.
+
+    회전 채널은 Zrotation Xrotation Yrotation이라 R = Rx(tilt) · Ry(yaw)다. 마지막과 첫 프레임의
+    방향 차이는 (frames - 1) × turn이다.
+    """
+    rows, x, z = [], 0.0, 0.0
+    for i in range(frames):
+        yaw = i * turn
+        rows.append(f"{x} 90 {z} 0 {tilt} {yaw} 0 0 0")
+        x += step * math.cos(math.radians(yaw + turn))
+        z -= step * math.sin(math.radians(yaw + turn))
+    text = TINY.format(suffix=suffix, length=10, frames=frames, frame_time=frame_time,
+                       rows="\n".join(rows))
+    return bvh_reader.parse(text, f"turn{suffix}")
+
+
+def facings(playlist, count):
+    """(루트 위치, Hips 세계 회전)을 count 프레임 모은다."""
+    out = []
+    for _ in range(count):
+        root, rotations = playlist.pose()
+        out.append((root, playlist.current.root_rotation(rotations)))
+        playlist.advance()
+    return out
+
+
+def yaw_step(a, b):
+    """회전 a에서 b로 갈 때 수평으로 돈 각(도, 절댓값)."""
+    return abs(sender_mod.yaw_degrees(bvh_reader.quat_mul(b, sender_mod._inverse(a))))
+
+
+def tilt_of(q):
+    up = bvh_reader.quat_rotate(q, (0.0, 1.0, 0.0))
+    return math.degrees(math.acos(max(-1.0, min(1.0, up[1]))))
+
+
+def heading_of(v):
+    return math.degrees(math.atan2(-v[2], v[0]))
+
+
+class FacingContinuityTests(unittest.TestCase):
+    def test_lap_boundary_yaw_is_one_frame_turn(self):
+        clip = tiny_turn(frames=100)  # 끝과 처음 방향 차이 99도
+        playlist = sender_mod.Playlist([sender_mod.ClipStream(clip, "t")])
+        path = facings(playlist, 300)
+        steps = [yaw_step(a[1], b[1]) for a, b in zip(path, path[1:])]
+        # 클립 안에서는 프레임마다 1도 돈다. 이어 붙이지 않으면 경계에서 99도 돈다
+        self.assertLessEqual(steps[99], 1.0 + 1e-6)
+        self.assertLessEqual(steps[199], 1.0 + 1e-6)
+
+    def test_tilt_keeps_clip_value(self):
+        clip = tiny_turn(frames=100)
+        stream = sender_mod.ClipStream(clip, "t")
+        playlist = sender_mod.Playlist([stream])
+        path = facings(playlist, 250)
+        for i, (_, rotation) in enumerate(path):
+            want = stream.root_rotation(stream.pose(i % 100)[1])
+            self.assertAlmostEqual(tilt_of(rotation), tilt_of(want), places=6)
+            self.assertAlmostEqual(tilt_of(rotation), 10.0, places=6)
+
+    def test_yaw_offset_returns_within_speed_limit(self):
+        clip = tiny_turn(frames=100)
+        stream = sender_mod.ClipStream(clip, "t")
+        playlist = sender_mod.Playlist([stream], yaw_speed=30.0, yaw_min=1.0)
+        offsets = []
+        for _ in range(250):
+            offsets.append(playlist.yaw_offset())
+            playlist.pose()
+            playlist.advance()
+        self.assertAlmostEqual(abs(offsets[100]), 99.0, delta=1.5)  # 기울기 때문에 twist가 조금 다르다
+        blend = offsets[100:200]  # 경계 프레임(100)부터 다음 경계 전까지
+        rates = [abs(b - a) / clip.frame_time for a, b in zip(blend, blend[1:])]
+        self.assertLessEqual(max(rates), 30.0 + 1e-6)
+        # 99도 → 1.5 × 99 / 30 ≈ 5초 = 50프레임 뒤에는 0이고, 그 뒤로는 클립 방향 그대로다
+        self.assertEqual(offsets[150:200], [0.0] * 50)
+        path = facings(sender_mod.Playlist([stream]), 200)
+        for i in range(150, 200):
+            want = stream.root_rotation(stream.pose(i - 100)[1])
+            self.assertLess(yaw_step(path[i][1], want), 1e-6)
+
+    def test_root_path_turns_with_body(self):
+        # 클립은 몸 앞으로 걷는다. 경계 뒤 yaw를 되돌리는 동안에도 걷는 방향이 몸 방향을 따라야 한다.
+        # 위치 오프셋이 줄며 생기는 이동은 #63의 몫이라 빼고 본다
+        clip = tiny_turn(frames=100)
+        stream = sender_mod.ClipStream(clip, "t")
+        playlist = sender_mod.Playlist([stream])
+        path = []
+        for _ in range(160):
+            dx, dz = playlist.root_offset()
+            root, rotations = playlist.pose()
+            path.append(((root[0] - dx, root[1], root[2] - dz), stream.root_rotation(rotations),
+                         playlist.yaw_offset()))
+            playlist.advance()
+        self.assertGreater(abs(path[100][2]), 90.0)
+        pivot = stream.pose(0)[0]
+        for i in range(100, 160):
+            # 루트 = 새 클립 첫 루트 + yaw만큼 돌린 클립 이동 (+ 위치 오프셋)
+            clip_root = stream.pose(i - 100)[0]
+            turn = bvh_reader.quat_axis_angle((0.0, 1.0, 0.0), path[i][2])
+            d = bvh_reader.quat_rotate(turn, (clip_root[0] - pivot[0], 0.0, clip_root[2] - pivot[2]))
+            for got, want in zip(path[i][0], (pivot[0] + d[0], clip_root[1], pivot[2] + d[2])):
+                self.assertAlmostEqual(got, want, places=6)
+        # 되돌림 초반(각속도가 아직 작을 때) 걷는 방향이 몸 방향을 따른다. 경로를 돌리지 않으면 99도 어긋난다
+        for i in range(100, 105):
+            (a, rotation, _), (b, _, _) = path[i], path[i + 1]
+            travel = heading_of((b[0] - a[0], 0.0, b[2] - a[2]))
+            facing = heading_of(bvh_reader.quat_rotate(rotation, (1.0, 0.0, 0.0)))
+            self.assertLess(abs((travel - facing + 180.0) % 360.0 - 180.0), 5.0, i)
+
+    def test_chained_clips_follow_same_rule(self):
+        a = tiny_turn(frames=50, turn=2.0, suffix="A")
+        b = tiny_turn(frames=40, turn=-3.0, tilt=0.0, suffix="B")
+        playlist = sender_mod.Playlist([sender_mod.ClipStream(a, "t"), sender_mod.ClipStream(b, "t")])
+        path = facings(playlist, 200)
+        steps = [yaw_step(x[1], y[1]) for x, y in zip(path, path[1:])]
+        for boundary in (49, 89, 139, 179):
+            self.assertLessEqual(steps[boundary], 3.0 + 1e-6, boundary)
+
+    def test_default_clips_have_no_turn_jump(self):
+        streams = [sender_mod.ClipStream(bvh_reader.load(p), "t") for p in sender_mod.DEFAULT_CLIPS]
+        total = sum(s.frame_count for s in streams)
+        clip_max = 0.0
+        for stream in streams:
+            rots = [stream.root_rotation(stream.pose(i)[1]) for i in range(stream.frame_count)]
+            clip_max = max(clip_max, max(yaw_step(a, b) for a, b in zip(rots, rots[1:])))
+        path = facings(sender_mod.Playlist(streams), 2 * total + 1)
+        steps = [yaw_step(a[1], b[1]) for a, b in zip(path, path[1:])]
+        first = streams[0].frame_count
+        for boundary in (first - 1, total - 1, total + first - 1, 2 * total - 1):
+            # 이어 붙이지 않으면 15~22도 돈다. 클립 안 한 프레임 회전의 중앙값(1~2도) 수준이다
+            self.assertLess(steps[boundary], 3.0, (boundary, steps[boundary]))
+        # 되돌리는 동안에도 클립 안에서 가장 빠른 한 프레임 회전을 넘지 않는다
+        self.assertLessEqual(max(steps), clip_max + 1.0)
+
+    def test_short_clip_alone(self):
+        stream = sender_mod.ClipStream(bvh_reader.load(sender_mod.DEFAULT_CLIPS[0]), "t")
+        n = stream.frame_count
+        path = facings(sender_mod.Playlist([stream]), 2 * n + 1)
+        for boundary in (n - 1, 2 * n - 1):
+            self.assertLess(yaw_step(path[boundary][1], path[boundary + 1][1]), 3.0)
+            self.assertLess(horizontal_step(path[boundary][0], path[boundary + 1][0]), 1.0)
+
+
+def hips_of(frame, stream):
+    return stream.root_rotation(list(frame.rotations))
+
+
+class FacingWithFaultsTests(unittest.TestCase):
+    """결함 단계는 Playlist 뒤에 있어 이어 붙이기를 흐트리지 않는다."""
+
+    def run_sender(self, clip, stages_for):
+        stream = sender_mod.ClipStream(clip, "t")
+        playlist = sender_mod.Playlist([stream])
+        skeletons = {stream.skeleton.skeleton_id: [j.name for j in clip.joints]}
+        packets = []
+        clock = FakeClock()
+        s = sender_mod.Sender(playlist, packets.append, clock=clock, sleep=clock.sleep,
+                              t0_clock=lambda: int(clock.now * 1e6), spin=0.0,
+                              stages=stages_for(clip.frame_time, skeletons))
+        s.run(max_frames=300)
+        return stream, {f.sequence: f for f in frames_of(packets)}
+
+    def test_dropout_and_occlusion_keep_boundary_continuous(self):
+        clip = tiny_turn(frames=100)
+        stream, clean = self.run_sender(clip, lambda dt, sk: None)
+        _, faulty = self.run_sender(clip, lambda dt, sk: sender_faults.build_stages(
+            (0.3, 0.5), [("child", ("Child",), 0.5, 1.0)], 7, dt, sk))
+        self.assertLess(len(faulty), len(clean))  # 끊김이 실제로 들었다
+        self.assertTrue(any(0.0 in f.confidences for f in faulty.values()))  # 가림도 들었다
+        for seq, frame in faulty.items():
+            want = clean[seq]
+            for got, w in zip(frame.root_position, want.root_position):
+                self.assertAlmostEqual(got, w, places=4)
+            self.assertLess(yaw_step(hips_of(frame, stream), hips_of(want, stream)), 1e-3)
+        # 결함이 없을 때 경계는 한 프레임 회전량 수준이다
+        self.assertLessEqual(yaw_step(hips_of(clean[99], stream), hips_of(clean[100], stream)), 1.0 + 1e-3)
+
+    def test_jitter_does_not_feed_back_into_blend(self):
+        clip = tiny_turn(frames=100)
+        stream, clean = self.run_sender(clip, lambda dt, sk: None)
+        _, jittered = self.run_sender(clip, lambda dt, sk: sender_faults.build_stages(
+            None, [], 7, dt, sk, jitters=[("all", ("all",), 3.0, None, None)]))
+        self.assertEqual(sorted(jittered), sorted(clean))
+        diffs = []
+        for seq, frame in jittered.items():
+            self.assertEqual(frame.root_position, clean[seq].root_position)
+            diffs.append(yaw_step(hips_of(frame, stream), hips_of(clean[seq], stream)))
+        # 떨림은 프레임마다 따로 든다. 경계 뒤로 갈수록 쌓이지 않는다
+        self.assertGreater(max(diffs), 0.1)
+        self.assertLess(max(diffs[150:]), 15.0)
+        self.assertLess(sum(diffs[150:]) / len(diffs[150:]), sum(diffs) / len(diffs) * 1.5)
 
 
 class StageTests(unittest.TestCase):
