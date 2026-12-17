@@ -235,6 +235,21 @@ namespace VirtualLive.Tests
             }
         }
 
+        [TestCase(-1)]
+        [TestCase(65536)]
+        public void PortOutOfRange_ReportsStoppedWithoutThrowing(int port)
+        {
+            LogAssert.Expect(LogType.Warning, new System.Text.RegularExpressions.Regex("cannot listen on UDP"));
+            BvhUdpMotionSource source = null;
+            Assert.DoesNotThrow(() => source = new BvhUdpMotionSource(port));
+            using (source)
+            {
+                Assert.That(source.Status, Is.EqualTo(MotionSourceStatus.Stopped));
+                Assert.That(source.Port, Is.EqualTo(0));
+                Assert.That(source.TryReadLatest(new MotionFrame()), Is.False);
+            }
+        }
+
         [Test]
         public void Dispose_ReportsStopped()
         {

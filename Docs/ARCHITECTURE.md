@@ -207,13 +207,21 @@ BVH 송신기(`Tools/bvh_udp_sender.py`)가 채우는 값:
 - 결함 구간은 끝날 때마다 JSON 한 줄로 남는다(표준 출력에 `fault ` 머리, `--fault-log` 파일). 첫 줄은 시드와 결함 설정이고, 구간 줄은 종류, 관절(떨림이면 세기 `degrees`도), 첫·마지막 시퀀스(양 끝 포함), 프레임 수, 첫·마지막 프레임을 처리한 송신 기기 벽시계(t0과 같은 시계, 마이크로초)다. 결함 비교 표([measurement.md](Guides/measurement.md) "결함 비교")가 이 로그를 쓴다.
 - 결함 켜기·끄기(#94): `--control-port P`를 주면 송신기가 127.0.0.1:P(UDP)에서 제어 명령을 받는다(`Tools/sender_control.py`). 데이터그램 하나가 ASCII 명령 한 줄이다: `vlfc1 status`, `vlfc1 set KIND 0|1`(KIND는 `dropout`, `occlusion`, `jitter`). 응답은 보낸 주소로 `vlfc1 state dropout=1 occlusion=0 jitter=1 seq=N`(N은 다음에 만들 프레임의 시퀀스)이나 `vlfc1 error …` 한 줄이다. 송신기는 프레임을 만들기 직전에만 블록하지 않고 읽으므로(`Sender.control.poll`) 켜고 끄기는 늘 프레임 경계에서 일어나고 프레임 일정을 흔들지 않는다. `--start`로 건너뛰는 동안은 읽지 않는다. 제어 입력을 켜면 명령줄에서 주지 않은 종류도 기본 세기(끊김 `0.05:1.0`, 가림 `left-arm:0.15:1.5`, 떨림 `all:3:0.3:2.0`, 결함 비교와 같다)로 만들어 꺼 둔 채 시작하고, 명령줄에서 준 종류는 그 세기로 켜 둔다. 꺼진 단계도 난수를 켜졌을 때와 똑같이 뽑고 결과만 싣지 않는다. 그래서 결함 위치는 켜고 끈 이력과 상관없이 프레임 순번으로 정해지고, 같은 시드에서 같은 시퀀스에 켜고 끄면 출력이 바이트까지 같다. 끈 동안의 프레임은 그 결함이 없는 출력, 켠 동안은 늘 켠 출력과 같다(`test_sender_control.py`). 결함 로그의 설정 줄에 `control`(포트와 시작 상태)이 붙고, 바꿀 때마다 `{"type": "control", "kind", "enabled", "sequence", "micros"}` 줄이 남는다. `--control-port`가 없으면 결함 단계와 출력은 이전과 같다.
 
+## UDP 수신 공통
+
+UDP로 받는 어댑터는 `VirtualLive.Input.Udp`의 `UdpFrameReceiver<TFrame>`(`Udp/UdpFrameReceiver.cs`) 위에 패킷 해석만 더한다. 이 타입은 패킷 형식을 모른다(#59). 새 UDP 어댑터는 이 파일을 고치지 않고 처리기와 변환만 쓴다.
+
+- 백그라운드 스레드가 UDP(기본 루프백)를 받고 패킷마다 t1을 찍은 뒤 어댑터의 처리기(`UdpPacketHandler<TFrame>`)를 부른다. 처리기는 수신 스레드에서 패킷을 뒤 버퍼에 해석하고 결과를 돌려준다: `Ignored`(버린다), `Frame`(최신 프레임이 되지만 아직 쓸 수 없다. 예: 뼈대를 모르는 프레임), `UsableFrame`(최신 프레임이 되고 받은 것으로 센다).
+- 최신 프레임 교환: 버퍼 셋(뒤, 최신, 앞)을 잠금 안에서 바꾸기만 하고 복사하지 않는다. 메인 스레드의 `TryTakeLatest`가 지난번 뒤로 온 가장 새 프레임과 그 t1을 내준다. 사이에 여러 프레임이 오면 가장 새 것만 남는다.
+- 끊김 판정(`Status`): `UsableFrame`이 아직 없으면 `Waiting`, 마지막 `UsableFrame` 뒤 `StallTimeout`이 지나면 `Stalled`, 포트를 열지 못했거나(이미 쓰는 포트, 0\~65535 밖의 번호) `Dispose`했으면 `Stopped`다. 포트 문제는 경고만 찍고 예외를 던지지 않는다. 처리기가 예외를 던지면 그 패킷만 버리고 스레드는 계속 돈다(불변식 5).
+- t1 시계는 `Stopwatch`(단조, 스레드 안전)의 초다(`VirtualLive.Input.MotionClock.Seconds`, BVH 어댑터의 `ClockSeconds`도 같은 값). t2\~t4도 같은 시계로 찍어야 t1에서 뺄 수 있다.
+
 ## BVH 어댑터
 
 `VirtualLive.Input.Bvh`의 파일 하나(`Bvh/BvhUdpMotionSource.cs`)가 BVH 송신기의 패킷을 표준 모션 프레임으로 바꾼다. BVH 뼈대에 관한 지식은 이 파일 밖으로 나가지 않는다(불변식 2).
 
-- `BvhUdpMotionSource`(`IMotionSource`): 백그라운드 스레드가 UDP(기본 루프백 39600)를 받는다. 패킷이 도착하면 t1을 찍고 최신 프레임 하나만 남긴다. 변환은 메인 스레드의 `TryReadLatest`에서 한다. 사이에 여러 프레임이 오면 가장 새 것만 읽힌다. 소스 ID가 다른 패킷, 아직 받지 못한 뼈대 ID의 프레임, 깨진 패킷은 버린다.
-- t1 시계는 `Stopwatch`(단조, 스레드 안전)의 초다(`VirtualLive.Input.MotionClock.Seconds`, 어댑터의 `ClockSeconds`도 같은 값). t2\~t4도 같은 시계로 찍어야 t1에서 뺄 수 있다.
-- 상태: 쓸 수 있는 프레임(뼈대를 아는 프레임)이 아직 없으면 `Waiting`, 마지막 프레임 뒤 0.25초가 지나면 `Stalled`, 포트를 열지 못했거나 `Dispose`했으면 `Stopped`다. 0.25초는 30 fps에서 약 7프레임이다. 건강한 로컬 송신기의 흔들림보다 길고(송신기도 0.25초 밀리면 일정을 다시 잡는다), 운영자가 끊김을 바로 볼 만큼 짧다. 한두 프레임 빠지는 것은 끊김이 아니고, 부르는 쪽이 자세를 유지한다.
+- `BvhUdpMotionSource`(`IMotionSource`): 위 공통 수신기를 하나 들고(기본 포트 39600, 끊김 0.25초) joint stream 패킷 처리기만 더한다. 뼈대 패킷은 수신 스레드에서 뼈대 ID가 바뀔 때만 해석해 넘기고, 프레임 패킷은 뼈대를 아는 프레임만 `UsableFrame`으로 낸다. 변환은 메인 스레드의 `TryReadLatest`에서 한다. 소스 ID가 다른 패킷, 아직 받지 못한 뼈대 ID의 프레임, 깨진 패킷은 버린다.
+- 상태는 공통 수신기의 판정 그대로다. 쓸 수 있는 프레임은 뼈대를 아는 프레임이다. 0.25초는 30 fps에서 약 7프레임이다. 건강한 로컬 송신기의 흔들림보다 길고(송신기도 0.25초 밀리면 일정을 다시 잡는다), 운영자가 끊김을 바로 볼 만큼 짧다. 한두 프레임 빠지는 것은 끊김이 아니고, 부르는 쪽이 자세를 유지한다.
 - `BvhJointStreamConverter`: 매핑표(`BoneMap`), 좌표계 변환, 정규화를 한다. EditMode에서 따로 테스트한다.
 
 **매핑표:** 클립의 관절 21개를 같은 이름의 `HumanBodyBones`에 잇는다(`Hips`, `Spine`, `Chest`, `Neck`, `Head`, `Shoulder_L` → `LeftShoulder`, `UpperArm_L` → `LeftUpperArm`, `LowerArm_L` → `LeftLowerArm`, `Hand_L` → `LeftHand`, `UpperLeg_L` → `LeftUpperLeg`, `LowerLeg_L` → `LeftLowerLeg`, `Foot_L` → `LeftFoot`, `Toes_L` → `LeftToes`, 오른쪽도 같다). 원점에 고정된 `joint_Root`는 잇지 않는다. 클립에 없는 뼈(`UpperChest`, 손가락, 눈, 턱)는 identity와 신뢰도 0이다.
