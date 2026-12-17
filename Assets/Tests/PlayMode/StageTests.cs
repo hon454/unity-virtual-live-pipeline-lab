@@ -205,7 +205,110 @@ namespace VirtualLive.Tests
                 var materialBinds = a.Instance.Vrm.Expression.Clips
                     .Sum(c => c.Clip.MaterialColorBindings.Length + c.Clip.MaterialUVBindings.Length);
                 Assert.That(materialBinds, Is.Zero, $"{a.Spec.Name}: expressions bind MToon material values; map them to UTS names");
-                Debug.Log($"[StageTest] {a.Spec.Name}: toon {a.ToonMaterials}, outlined {a.OutlinedMaterials}, other {a.OtherMaterials}");
+                Debug.Log($"[StageTest] {a.Spec.Name}: toon {a.ToonMaterials}, outlined {a.OutlinedMaterials}, other {a.OtherMaterials}, " +
+                          $"back-face submeshes {a.BackFaceSubmeshes}");
+
+                // 양면 재질의 뒷면(#31): 림을 켠 양면 재질이 남지 않고, 뒷면 서브메시는 앞면 재질의 림 없는 복사본으로 그린다.
+                Assert.That(a.BackFaceSubmeshes, Is.GreaterThan(0), $"{a.Spec.Name}: VRoid samples have double-sided rim materials");
+                var backFaces = 0;
+                foreach (var r in a.Instance.GetComponentsInChildren<Renderer>(true))
+                {
+                    var materials = r.sharedMaterials;
+                    foreach (var m in materials)
+                        Assert.That(ToonBackFaces.NeedsSplit(m), Is.False, $"{a.Spec.Name}/{r.name}/{m.name}: back faces still take the rim");
+                    foreach (var m in materials.Where(ToonBackFaces.IsBackFaceMaterial))
+                    {
+                        backFaces++;
+                        Assert.That(m.GetFloat("_RimLight"), Is.Zero, $"{m.name} rim");
+                        Assert.That(m.GetFloat("_CullMode"), Is.EqualTo((float)CullMode.Back), $"{m.name} cull");
+                        Assert.That(m.GetShaderPassEnabled(ToonMaterialConverter.OutlinePass), Is.False, $"{m.name} outline");
+                    }
+                }
+                Assert.That(backFaces, Is.EqualTo(a.BackFaceSubmeshes), a.Spec.Name);
+            }
+        }
+
+        // 구도(#31): 팔을 위나 옆으로 뻗어도 TwoShot과 Wide에서 손끝이 화면 안에 남는다. 발은 재기만 한다. 앞으로 걸어
+        // 나오면 투샷은 정강이 아래를 자른다(두 클립 전체에서 #31 전 24.8%, 후 15.7%. Wide도 1.9%).
+        // 고정값 녹화(짧은 클립, 30프레임마다)의 모든 프레임을 하나씩 HoldFrame으로 세운다(클린업과 발 고정을 거친다). 손끝은 끝마디 뼈를 가운데 마디에서
+        // 끝마디로 가는 방향으로 그 길이의 1.2배만큼 늘린 점, 발은 Soles의 점이다. 화면 비율은 송출과 같은 16:9로 둔다.
+        const float FrameMargin = 0.02f;
+        static readonly StageShot[] FullBodyShots = { StageShot.Wide, StageShot.TwoShot };
+
+        [UnityTest]
+        public IEnumerator Stage_FullBodyShots_KeepFingertipsInFrame()
+        {
+            var source = new PlayModeTestSupport.SteppedSource("stage-test");
+            var bootstrap = NewBootstrap(source);
+            yield return BuildOrIgnore(bootstrap);
+            var rig = bootstrap.Rig;
+            var camera = rig.Director.OutputCamera;
+            var frameCount = PlayModeTestSupport.LoadRecordingFrames(PlayModeTestSupport.RetargetRecordingPath).Count;
+            var worst = FullBodyShots.ToDictionary(s => s, s => (top: float.MinValue, left: float.MaxValue, right: float.MinValue, feet: float.MaxValue));
+
+            for (var index = 0; index < frameCount; index++)
+            {
+                yield return HoldFrame(source, index);
+                foreach (var shot in FullBodyShots)
+                {
+                    rig.Director.Cut(shot);
+                    for (var i = 0; i < 2; i++) yield return null; // 같은 자세로 컷이 LateUpdate에 반영되기를 기다린다
+                    camera.aspect = 16f / 9f;
+                    var w = worst[shot];
+                    foreach (var a in rig.Avatars)
+                    {
+                        var animator = a.Instance.GetComponent<Animator>();
+                        foreach (var tip in Fingertips(animator))
+                        {
+                            var v = camera.WorldToViewportPoint(tip);
+                            w = (Mathf.Max(w.top, v.y), Mathf.Min(w.left, v.x), Mathf.Max(w.right, v.x), w.feet);
+                            Assert.That(v.y, Is.LessThan(1f - FrameMargin), $"{shot} frame index {index} {a.Spec.Name}: fingertip above the frame");
+                            Assert.That(v.x, Is.InRange(FrameMargin, 1f - FrameMargin), $"{shot} frame index {index} {a.Spec.Name}: fingertip off the side");
+                        }
+                        var feet = Soles(animator).Min(p => camera.WorldToViewportPoint(p).y);
+                        w = (w.top, w.left, w.right, Mathf.Min(w.feet, feet));
+                    }
+                    worst[shot] = w;
+                    camera.ResetAspect();
+                }
+            }
+            foreach (var shot in FullBodyShots)
+                Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                    "[StageTest] {0} over {1} frames: fingertips up to {2:0.000} of the height, x {3:0.000}..{4:0.000}; feet down to {5:0.000}",
+                    shot, frameCount, worst[shot].top, worst[shot].left, worst[shot].right, worst[shot].feet));
+            rig.Director.Cut(StageLayout.FirstShot);
+        }
+
+        static readonly (HumanBodyBones middle, HumanBodyBones distal)[] FingerBones =
+        {
+            (HumanBodyBones.LeftThumbIntermediate, HumanBodyBones.LeftThumbDistal),
+            (HumanBodyBones.LeftIndexIntermediate, HumanBodyBones.LeftIndexDistal),
+            (HumanBodyBones.LeftMiddleIntermediate, HumanBodyBones.LeftMiddleDistal),
+            (HumanBodyBones.LeftRingIntermediate, HumanBodyBones.LeftRingDistal),
+            (HumanBodyBones.LeftLittleIntermediate, HumanBodyBones.LeftLittleDistal),
+            (HumanBodyBones.RightThumbIntermediate, HumanBodyBones.RightThumbDistal),
+            (HumanBodyBones.RightIndexIntermediate, HumanBodyBones.RightIndexDistal),
+            (HumanBodyBones.RightMiddleIntermediate, HumanBodyBones.RightMiddleDistal),
+            (HumanBodyBones.RightRingIntermediate, HumanBodyBones.RightRingDistal),
+            (HumanBodyBones.RightLittleIntermediate, HumanBodyBones.RightLittleDistal),
+        };
+
+        // 발바닥 점: 발목 뼈에서 8 cm 아래, 발가락 뼈에서 3 cm 아래. 스킨 메시 bounds는 자세를 따라가지 않아 쓰지 않는다.
+        static System.Collections.Generic.IEnumerable<Vector3> Soles(Animator animator)
+        {
+            yield return animator.GetBoneTransform(HumanBodyBones.LeftFoot).position + Vector3.down * 0.08f;
+            yield return animator.GetBoneTransform(HumanBodyBones.RightFoot).position + Vector3.down * 0.08f;
+            yield return animator.GetBoneTransform(HumanBodyBones.LeftToes).position + Vector3.down * 0.03f;
+            yield return animator.GetBoneTransform(HumanBodyBones.RightToes).position + Vector3.down * 0.03f;
+        }
+
+        static System.Collections.Generic.IEnumerable<Vector3> Fingertips(Animator animator)
+        {
+            foreach (var (middle, distal) in FingerBones)
+            {
+                var m = animator.GetBoneTransform(middle).position;
+                var d = animator.GetBoneTransform(distal).position;
+                yield return d + (d - m) * 1.2f;
             }
         }
 
@@ -261,6 +364,11 @@ namespace VirtualLive.Tests
             Assert.That(share, Is.GreaterThan(0.05f), "evidence render clips HDR before bloom");
         }
 
+        // 하얗게 날아간 아바타 화소(세 채널 모두 1.0 이상)의 상한(#31). 톤매핑이 없어 화면에서 1.0이 잘리는 경계다.
+        // #31 전후에 잰 값은 구도와 자세마다 0.45~0.71%로 눈에 띄지 않는다. 조명이나 림을 바꿔 두 배를 넘으면 실패한다.
+        // 한 채널만 넘는 화소(피부와 흰 옷의 빨강, 약 10~15%)는 색이 조금 바뀔 뿐이라 기록만 한다.
+        const float MaxClippedWhite = 0.015f;
+
         // 블룸은 톤매핑 전 HDR 색에서 임계를 넘는 픽셀만 번지게 한다(URP는 임계를 감마 값으로 받아 선형으로 바꾼다).
         // 아바타만 포스트 프로세싱 없이 HDR로 그려, 얼굴과 흰 옷을 포함한 아바타 픽셀이 임계 밑에 있는지 본다.
         [UnityTest]
@@ -280,6 +388,7 @@ namespace VirtualLive.Tests
                 var stats = AvatarHdr(rig);
                 Debug.Log($"[StageTest] {spec.Shot} avatar HDR max channel: {stats}, bloom threshold (linear) {threshold:0.000}");
                 Assert.That(stats.P999, Is.LessThan(threshold), $"{spec.Shot}: avatar pixels reach bloom");
+                Assert.That(stats.ClippedWhite, Is.LessThan(MaxClippedWhite), $"{spec.Shot}: avatar pixels clip to white");
             }
             rig.Director.Cut(StageLayout.FirstShot);
         }
@@ -374,6 +483,7 @@ namespace VirtualLive.Tests
                 var stats = AvatarHdr(rig);
                 Debug.Log($"[StageTest] dance start {spec.Shot} avatar HDR max channel: {stats}, bloom threshold (linear) {threshold:0.000}");
                 Assert.That(stats.Max, Is.LessThan(threshold), $"{spec.Shot}: avatar pixels at the back of the stage reach bloom");
+                Assert.That(stats.ClippedWhite, Is.LessThan(MaxClippedWhite), $"{spec.Shot}: avatar pixels at the back of the stage clip to white");
             }
             rig.Director.Cut(StageLayout.FirstShot);
         }
@@ -417,10 +527,15 @@ namespace VirtualLive.Tests
         {
             public readonly int Pixels;
             public readonly float Mean, P99, P999, Max;
+            // 톤매핑이 없어 화면에서 1.0을 넘는 값은 잘린다(#31). White는 세 채널이 모두 1.0 이상이라 하얗게 날아간
+            // 화소의 몫, AnyChannel은 한 채널이라도 1.0을 넘어 그 채널이 잘린(색이 조금 바뀐) 화소의 몫이다.
+            public readonly float ClippedWhite, ClippedAnyChannel;
 
-            public HdrStats(int pixels, float mean, float p99, float p999, float max)
+            public HdrStats(int pixels, float mean, float p99, float p999, float max, float clippedWhite, float clippedAnyChannel)
             {
                 Pixels = pixels;
+                ClippedWhite = clippedWhite;
+                ClippedAnyChannel = clippedAnyChannel;
                 Mean = mean;
                 P99 = p99;
                 P999 = p999;
@@ -430,7 +545,8 @@ namespace VirtualLive.Tests
             public float Total => Mean * Pixels;
 
             public override string ToString() => string.Format(CultureInfo.InvariantCulture,
-                "pixels {0}, mean {1:0.000}, p99 {2:0.000}, p99.9 {3:0.000}, max {4:0.000}", Pixels, Mean, P99, P999, Max);
+                "pixels {0}, mean {1:0.000}, p99 {2:0.000}, p99.9 {3:0.000}, max {4:0.000}, clipped white {5:0.00%}, any channel {6:0.00%}",
+                Pixels, Mean, P99, P999, Max, ClippedWhite, ClippedAnyChannel);
         }
 
         // 출력 카메라로 아바타만 그린 HDR 픽셀의 최대 채널 값(조명 결과, 포스트 프로세싱 전) 분포.
@@ -469,12 +585,14 @@ namespace VirtualLive.Tests
             data.renderPostProcessing = post;
             camera.backgroundColor = background;
 
-            var values = tex.GetPixels().Select(c => Mathf.Max(c.r, Mathf.Max(c.g, c.b))).Where(v => v > 0.002f)
-                .OrderBy(v => v).ToArray();
+            var pixels = tex.GetPixels().Where(c => Mathf.Max(c.r, Mathf.Max(c.g, c.b)) > 0.002f).ToArray();
+            var values = pixels.Select(c => Mathf.Max(c.r, Mathf.Max(c.g, c.b))).OrderBy(v => v).ToArray();
             Object.Destroy(tex);
             Assert.That(values.Length, Is.GreaterThan(1000), avatarsOnly ? "avatars not in view" : "set not in view");
             float At(float q) => values[Mathf.Min(values.Length - 1, (int)(q * values.Length))];
-            return new HdrStats(values.Length, values.Average(), At(0.99f), At(0.999f), values[values.Length - 1]);
+            var white = (float)pixels.Count(c => Mathf.Min(c.r, Mathf.Min(c.g, c.b)) >= 1f) / pixels.Length;
+            var anyChannel = (float)values.Count(v => v > 1f) / values.Length;
+            return new HdrStats(values.Length, values.Average(), At(0.99f), At(0.999f), values[values.Length - 1], white, anyChannel);
         }
 
         // 구도마다 한 번씩 그려 셰이더 컴파일을 일으키고, 끝나기를 기다린다.

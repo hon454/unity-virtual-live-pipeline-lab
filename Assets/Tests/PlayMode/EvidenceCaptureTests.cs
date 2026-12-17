@@ -104,7 +104,7 @@ namespace VirtualLive.Tests
                       $"{StageLayout.Shots.Length} shots and a close-up in {PolishDir}");
         }
 
-        // 투샷 근접(#134): 투샷 카메라 자리에서 화각만 좁혀 화면 왼쪽 아바타(SampleC, 짧은 검은 머리)의 머리와 어깨를 그린다.
+        // 투샷 근접(#134): 근접 카메라 자리(CloseUpPosition)에서 화각만 좁혀 화면 왼쪽 아바타(SampleC, 짧은 검은 머리)의 머리와 어깨를 그린다.
         // 림 조명이 머리 가장자리에 닿는지 본다. 카메라 값은 그린 뒤 되돌린다(다음 LateUpdate에 감독이 다시 잡는다).
         public const float CloseUpFieldOfView = 12f;
         const string CloseUpAvatar = "SampleC";
@@ -113,16 +113,64 @@ namespace VirtualLive.Tests
         {
             var avatar = rig.Avatars.Single(a => a.Spec.Name == CloseUpAvatar);
             var head = avatar.Instance.GetComponent<Animator>().GetBoneTransform(HumanBodyBones.Head);
-            var target = head.position + new Vector3(0f, 0.02f, 0f);
+            SaveCloseUp(camera, head.position + new Vector3(0f, 0.02f, 0f), path);
+        }
+
+        // 근접 카메라 자리. 투샷 구도를 옮긴 #31 전의 투샷 카메라 자리에 고정해, 구도가 바뀌어도 근접 크기가 같다.
+        static readonly Vector3 CloseUpPosition = new Vector3(0f, 1.3f, 3.0f);
+
+        static void SaveCloseUp(Camera camera, Vector3 target, string path)
+        {
             Debug.Log($"[Evidence] close-up target {target}");
-            var (rotation, fov) = (camera.transform.rotation, camera.fieldOfView);
-            camera.transform.rotation = Quaternion.LookRotation(target - camera.transform.position);
+            var (position, rotation, fov) = (camera.transform.position, camera.transform.rotation, camera.fieldOfView);
+            camera.transform.position = CloseUpPosition;
+            camera.transform.rotation = Quaternion.LookRotation(target - CloseUpPosition);
             camera.fieldOfView = CloseUpFieldOfView;
             camera.aspect = 16f / 9f;
             PlayModeTestSupport.SaveCameraPng(camera, path, 1920, 1080);
             camera.ResetAspect();
+            camera.transform.position = position;
             camera.transform.rotation = rotation;
             camera.fieldOfView = fov;
+        }
+
+        // M4 다듬기(#31). 다듬기 전후를 같은 프레임, 같은 카메라로 남긴다.
+        // - 팔을 위로 뻗은 프레임(고정값 녹화 15번째, 시퀀스 420)을 투샷으로: 손끝이 화면 안에 남는지.
+        // - 안무 첫머리 프레임을 투샷으로, 그리고 SampleA의 반바지 근접: 양면 재질 뒷면의 연보라 림 조각.
+        //   투샷 근접(TwoShotClose)의 후드 안쪽도 같은 조각이다.
+        // 근접은 SaveCloseUp의 고정 자리에서 그린다.
+        public const int ArmsUpFrameIndex = 14;
+        const string ShortsAvatar = "SampleA";
+
+        [UnityTest, Explicit("Evidence capture"), Category("Evidence")]
+        public IEnumerator Evidence_M4Polish_RendersArmsUpAndBackFaces()
+        {
+            var recording = PlayModeTestSupport.Recording.Load(PlayModeTestSupport.RetargetRecordingPath);
+            UdpStage stage = null;
+            yield return BuildUdpStage(s => stage = s);
+            var camera = stage.Camera;
+            stage.Bootstrap.Director.Cut(StageShot.TwoShot);
+            yield return stage.Send(recording, ArmsUpFrameIndex);
+            yield return PlayModeTestSupport.WaitForShaders(() => PlayModeTestSupport.RenderScratch(camera));
+
+            Directory.CreateDirectory(PolishDir);
+            yield return Settle(stage, recording, ArmsUpFrameIndex);
+            PlayModeTestSupport.SaveCameraPng(camera, Path.Combine(PolishDir, "TwoShot_ArmsUp.png"), 1920, 1080);
+
+            yield return Settle(stage, recording, DanceStartFrameIndex);
+            PlayModeTestSupport.SaveCameraPng(camera, Path.Combine(PolishDir, "DanceStart_TwoShot.png"), 1920, 1080);
+            var shorts = stage.Bootstrap.Rig.Avatars.Single(a => a.Spec.Name == ShortsAvatar).Instance.GetComponent<Animator>();
+            SaveCloseUp(camera, shorts.GetBoneTransform(HumanBodyBones.Hips).position + new Vector3(0f, -0.1f, 0f),
+                Path.Combine(PolishDir, "DanceStart_ShortsClose.png"));
+            Debug.Log($"[Evidence] m4 polish: arms up frame {recording.Frames[ArmsUpFrameIndex].Sequence}, " +
+                      $"dance start frame {recording.Frames[DanceStartFrameIndex].Sequence} in {PolishDir}");
+        }
+
+        // 같은 프레임을 몇 번 다시 보내 머리카락 흔들림을 가라앉히고, 컷이 LateUpdate에 반영되기를 기다린다.
+        static IEnumerator Settle(UdpStage stage, PlayModeTestSupport.Recording recording, int index)
+        {
+            for (var i = 0; i < 10; i++) yield return stage.Send(recording, index);
+            for (var i = 0; i < 3; i++) yield return null;
         }
 
         // 안무 첫머리(#126). 짧은 클립은 처음 약 9초 동안 무대 중심보다 1.9 m 뒤에 서 있다.
