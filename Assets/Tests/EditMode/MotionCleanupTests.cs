@@ -220,19 +220,7 @@ namespace VirtualLive.Tests
             }
         }
 
-        [Test]
-        public void SwitchingSource_ForgetsTheHeldPose()
-        {
-            var cleanup = new MotionCleanup();
-            var output = new MotionFrame();
-            Assert.That(cleanup.TryRead(new ScriptedSource { Next = InputFrame(0) }, 0.0, output), Is.True);
-            var other = new ScriptedSource();
-            Assert.That(cleanup.TryRead(other, 1.0, output), Is.False, "a new source has no pose to fill");
-            other.Next = InputFrame(30);
-            Assert.That(cleanup.TryRead(other, 1.1, output), Is.True);
-            Assert.That(Quaternion.Angle(output.GetRotation(Arm), InputFrame(30).GetRotation(Arm)), Is.LessThan(0.01f),
-                "a new source's first frame passes through without a blend");
-        }
+        // 소스를 바꾸면 붙잡은 자세에서 섞는다(#181): MotionCleanupSourceSwitchTests.
 
         // 불변식 5: 어떤 입력에도 예외가 없다.
         [Test]

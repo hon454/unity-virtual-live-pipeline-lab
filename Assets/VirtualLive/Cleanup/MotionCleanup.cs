@@ -25,6 +25,14 @@ namespace VirtualLive.Cleanup
     /// <see cref="BlendSeconds"/>.
     /// </para>
     /// <para>
+    /// Source switch: when reads move to another <see cref="IMotionSource"/> instance, the pose
+    /// already output stays held. Until the new source's first frame the read is a dropout (filled
+    /// frames after <see cref="GapSeconds"/>); that first frame is treated as a return from dropout,
+    /// blending every bone and the hips position from the last output pose over
+    /// <see cref="BlendSeconds"/> with the filter restarted. A bone the new source never trusts keeps
+    /// its held rotation. Every bone needs the threshold plus the hysteresis again (#181).
+    /// </para>
+    /// <para>
     /// Jitter: with <see cref="Smoothing"/> on, every trusted bone rotation goes through a One Euro
     /// filter (<see cref="OneEuroSettings"/>) before the hold and blend above. The cutoff rises with
     /// the bone's filtered angular speed, so a still bone is smoothed hard and a fast one follows with
@@ -109,6 +117,8 @@ namespace VirtualLive.Cleanup
         double _lastSourceTime = double.NaN;
         bool _hasOutput;
         bool _filling;
+        // Reads moved to another source: the next real frame is a return from dropout (#181).
+        bool _switched;
         // Switched on from fully off: the next real frame is a return from dropout if the last one
         // shown is older than GapSeconds, even when no filled frame came in between.
         bool _resumed;
@@ -248,12 +258,16 @@ namespace VirtualLive.Cleanup
         /// <summary>Filled frames returned since this cleanup started.</summary>
         public int FilledFrameCount { get; private set; }
 
-        /// <summary>Forgets the held pose and any blend. The next real frame passes through.</summary>
+        /// <summary>
+        /// Forgets the held pose and any blend. The next real frame passes through. A source switch
+        /// does not call this while cleanup is on: it blends from the held pose instead (#181).
+        /// </summary>
         public void Reset()
         {
             _hasOutput = false;
             _filling = false;
             _resumed = false;
+            _switched = false;
             _source = null;
             _hipsBlendStart = double.NaN;
             _cleanFading = false;
@@ -390,9 +404,20 @@ namespace VirtualLive.Cleanup
             }
             if (source != _source)
             {
-                Reset(); // off and fading out: nothing left to fade from, so the read passes through
-                _source = source;
-                if (!_enabled) return TryRead(source, now, destination);
+                if (_enabled && _hasOutput)
+                {
+                    // 소스가 바뀌었다: 내보낸 자세를 붙잡고, 새 소스의 첫 실제 프레임을 끊김 복귀처럼 섞는다(#181).
+                    // 그 전까지는 끊김과 같다. 믿었는지는 소스마다 따로라 새 소스의 뼈는 문턱 + 히스테리시스가 필요하다.
+                    _source = source;
+                    _switched = true;
+                    for (var i = 0; i < BoneCount; i++) _trusted[i] = false;
+                }
+                else
+                {
+                    Reset(); // nothing shown yet, or off and fading out: the read passes through
+                    _source = source;
+                    if (!_enabled) return TryRead(source, now, destination);
+                }
             }
             if (!IsFinite(now)) now = _lastRealTime;
 
@@ -424,9 +449,11 @@ namespace VirtualLive.Cleanup
 
         void Clean(double now)
         {
-            var recovering = _filling || (_resumed && _hasOutput && now - _lastRealTime > _gapSeconds);
+            var recovering = _filling || (_switched && _hasOutput)
+                || (_resumed && _hasOutput && now - _lastRealTime > _gapSeconds);
             _filling = false;
             _resumed = false;
+            _switched = false;
             var step = FilterStep(now);
             // After a dropout, or when the sender's clock jumped ahead (frames lost or skipped), the
             // frames are not consecutive: the filter restarts instead of smoothing across the gap.
