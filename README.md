@@ -97,10 +97,10 @@ flowchart TB
 
 | 입력 | 전송 | 담는 칸 | 어댑터 파일 | 공통 코드 변경 | 결함을 넣는 자리 |
 | --- | --- | --- | --- | --- | --- |
-| 녹화(BVH) | UDP joint stream, 39600. 송신기가 BVH 클립을 원래 속도로 보낸다 | 몸(Humanoid 뼈 회전, 엉덩이 위치), 신뢰도(녹화라 1, 가린 관절만 0) | [`BvhUdpMotionSource.cs`](Assets/VirtualLive/Input/Bvh/BvhUdpMotionSource.cs) | 0줄(PR #43. 표준 프레임과 `IMotionSource`는 그 앞의 PR #34가 만들었다) | 송신기의 결함 단계(`Tools/sender_faults.py`): 끊김, 관절 묶음 가림, 떨림. 콘솔이 UDP로 켜고 끈다 |
-| Xsens MVN 형식 | UDP MVN 실시간 스트림 자세 메시지 02, 9763 | 몸, 신뢰도(형식에 칸이 없어 실린 분절 1, 빠진 분절 0) | [`MvnUdpMotionSource.cs`](Assets/VirtualLive/Input/Mvn/MvnUdpMotionSource.cs) | 0줄(PR #156) | 같은 결함 단계를 거친 프레임을 이 형식으로 바꾼다. 가린 분절은 빼고 보낸다 |
+| 녹화(BVH) | UDP joint stream, 39600 | 몸(Humanoid 뼈 회전, 엉덩이 위치), 신뢰도(녹화라 1, 가린 관절만 0) | [`BvhUdpMotionSource.cs`](Assets/VirtualLive/Input/Bvh/BvhUdpMotionSource.cs) | 0줄(PR #43. 표준 프레임과 `IMotionSource`는 그 앞의 PR #34가 만들었다) | 송신기의 결함 단계(`Tools/sender_faults.py`): 끊김, 관절 묶음 가림, 떨림. 콘솔이 UDP로 켜고 끈다 |
+| Xsens MVN 형식 | UDP MVN 실시간 스트림, 9763 | 몸, 신뢰도(형식에 칸이 없어 실린 분절 1, 빠진 분절 0) | [`MvnUdpMotionSource.cs`](Assets/VirtualLive/Input/Mvn/MvnUdpMotionSource.cs) | 0줄(PR #156) | 같은 결함 단계를 거친 프레임을 이 형식으로 바꾼다. 가린 분절은 빼고 보낸다 |
 | VMC | OSC 1.0 over UDP, 39539 | 몸, 신뢰도(칸이 없어 0.1초 안에 받은 뼈 1, 아니면 0) | [`VmcOsc.cs`](Assets/VirtualLive/Input/Vmc/VmcOsc.cs), [`VmcUdpMotionSource.cs`](Assets/VirtualLive/Input/Vmc/VmcUdpMotionSource.cs) | 0줄(PR #164) | 같은 결함 단계를 거친 프레임을 이 형식으로 바꾼다. 가린 뼈는 빼고 보낸다 |
-| 웹캠 | UDP webcam stream, 39700. 추적기가 카메라 영상에서 점을 찾아 보낸다 | 상체, 얼굴(블렌드셰이프 52개, 머리 회전, 시선), 신뢰도(점의 visibility와 presence). 다리는 신뢰도 0 | [`WebcamUdpMotionSource.cs`](Assets/VirtualLive/Input/Webcam/WebcamUdpMotionSource.cs) | 주석 +4 −3줄, 코드 0줄(PR #175. `MotionFrame.cs`의 얼굴 칸 설명) | 없음. 실제 입력이라 결함 옵션이 없다 |
+| 웹캠 | UDP webcam stream, 39700 | 상체, 얼굴(블렌드셰이프 52개, 머리 회전, 시선), 신뢰도(점의 visibility와 presence). 다리는 신뢰도 0 | [`WebcamUdpMotionSource.cs`](Assets/VirtualLive/Input/Webcam/WebcamUdpMotionSource.cs) | 주석 +4 −3줄, 코드 0줄(PR #175. `MotionFrame.cs`의 얼굴 칸 설명) | 없음. 실제 입력이라 결함 옵션이 없다 |
 
 ## 잰 것
 
