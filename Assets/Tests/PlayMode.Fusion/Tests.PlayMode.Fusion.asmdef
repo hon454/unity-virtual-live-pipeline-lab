@@ -11,7 +11,10 @@
     "VirtualLive.Input",
     "VirtualLive.Retarget",
     "VirtualLive.Stage",
-    "VirtualLive.Console"
+    "VirtualLive.Console",
+    "VirtualLive.Output",
+    "Unity.InputSystem",
+    "Unity.Cinemachine"
   ],
   "includePlatforms": [],
   "excludePlatforms": [],
