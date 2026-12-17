@@ -4,7 +4,8 @@
   "references": [
     "UnityEngine.TestRunner",
     "UnityEditor.TestRunner",
-    "Fusion.Unity"
+    "Fusion.Unity",
+    "Photon.Realtime"
   ],
   "includePlatforms": [],
   "excludePlatforms": [],
@@ -13,6 +14,7 @@
   "precompiledReferences": [
     "nunit.framework.dll",
     "Fusion.Runtime.dll",
+    "Fusion.Realtime.dll",
     "Fusion.Common.dll",
     "Fusion.Log.dll",
     "Fusion.Sockets.dll"
