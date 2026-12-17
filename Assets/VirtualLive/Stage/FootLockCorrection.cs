@@ -48,7 +48,10 @@ namespace VirtualLive.Stage
             return avatar?.Instance != null && _locks.TryGetValue(avatar.Instance, out footLock) && footLock != null;
         }
 
-        /// <summary>Forget every lock point and speed; the next frame starts unlocked.</summary>
+        /// <summary>
+        /// Forget every lock point and speed; the next frame starts unlocked. The stage calls it at a
+        /// clip boundary (#205), so a foot planted at the old place does not pull the legs there.
+        /// </summary>
         public void ResetState()
         {
             foreach (var l in _locks.Values) l?.ResetState();

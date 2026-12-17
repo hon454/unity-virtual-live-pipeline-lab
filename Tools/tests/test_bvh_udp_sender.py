@@ -132,10 +132,10 @@ class PlaylistTests(unittest.TestCase):
         self.assertEqual(len(ids), 2)
         order = "".join(ids[f.skeleton_id] for f in frames)
         self.assertEqual(order, "AAABBAAABBA")
-        # 루트 위치는 프레임 번호(Xposition)를 따라가되, 경계에서는 직전 자리에서 이어진다
+        # 루트 위치는 프레임 번호(Xposition)를 따라가고, 경계에서 잇지 않는다(#205)
         xs = [f.root_position[0] for f in frames]
         self.assertEqual(xs[:3], [0, 1, 2])
-        self.assertAlmostEqual(xs[3], 2, places=5)  # B의 첫 프레임은 A의 마지막 자리
+        self.assertAlmostEqual(xs[3], 0, places=5)  # B의 첫 프레임은 B 자기 자리
         self.assertEqual([f.sequence for f in frames], list(range(11)))
 
     def test_skeleton_sent_first_on_change_and_every_second(self):
@@ -192,10 +192,64 @@ def roots(playlist, count):
     return out
 
 
+class RootSnapTests(unittest.TestCase):
+    """기본(#205): 경계에서 루트 수평 위치를 잇지 않는다. 새 클립 첫 프레임은 그 클립 자기 자리다."""
+
+    def test_first_frame_after_lap_is_clip_first_root(self):
+        clip = tiny_walk(frames=100)
+        stream = sender_mod.ClipStream(clip, "t")
+        path = roots(sender_mod.Playlist([stream]), 300)
+        for boundary in (100, 200):
+            self.assertEqual(path[boundary], stream.pose(0)[0], boundary)
+        self.assertEqual(path[:100], [stream.pose(i)[0] for i in range(100)])
+
+    def test_chained_clips_start_at_their_own_root(self):
+        a = tiny_walk(frames=50, suffix="A")
+        b = tiny_walk(frames=40, step=-2.0, suffix="B")
+        sa, sb = sender_mod.ClipStream(a, "t"), sender_mod.ClipStream(b, "t")
+        playlist = sender_mod.Playlist([sa, sb])
+        self.assertEqual(playlist.root_offset(), (0.0, 0.0))
+        path = roots(playlist, 200)
+        for boundary, stream in ((50, sb), (90, sa), (140, sb), (180, sa)):
+            self.assertEqual(path[boundary], stream.pose(0)[0], boundary)
+
+    def test_default_clips_first_frame_after_boundary_is_clip_first_root(self):
+        # 기본 두 클립을 두 바퀴 돌린다. 경계(짧은 → 긴, 긴 → 짧은) 다음 첫 프레임의 루트 수평 위치는 새 클립 첫
+        # 프레임 그대로다. 몸 방향 잇기(#68)는 새 클립 첫 루트를 중심으로 경로를 돌리므로 첫 프레임을 옮기지 않고,
+        # 자세 잇기(#75)는 루트 위치를 건드리지 않는다.
+        streams = [sender_mod.ClipStream(bvh_reader.load(p), "t") for p in sender_mod.DEFAULT_CLIPS]
+        total = sum(s.frame_count for s in streams)
+        first = streams[0].frame_count
+        path = roots(sender_mod.Playlist(streams), 2 * total + 1)
+        boundaries = ((first, streams[1]), (total, streams[0]), (total + first, streams[1]), (2 * total, streams[0]))
+        jumps = []
+        for index, stream in boundaries:
+            want = stream.pose(0)[0]
+            for got, w in zip(path[index], want):
+                self.assertAlmostEqual(got, w, places=6)
+            jumps.append(horizontal_step(path[index - 1], path[index]))
+        # 긴 클립 끝 → 짧은 클립 처음은 2.7 m 뛴다(무대가 이 점프에서 컷한다). 짧은 → 긴 쪽은 0.2 m 남짓이다
+        self.assertGreater(jumps[1], 250.0, jumps)
+        self.assertLess(jumps[0], 25.0, jumps)
+
+    def test_yaw_and_pose_blend_still_run(self):
+        # 위치만 잇지 않는다. 방향(#68)과 자세(#75) 잇기는 그대로 돈다
+        clip = tiny_dance(frames=100)
+        playlist = sender_mod.Playlist([sender_mod.ClipStream(clip, "t")])
+        for _ in range(100):
+            playlist.pose()
+            playlist.advance()
+        self.assertNotEqual(playlist.yaw_offset(), 0.0)
+        self.assertGreater(playlist.pose_weight(), 0.0)
+        self.assertEqual(playlist.root_offset(), (0.0, 0.0))
+
+
 class RootContinuityTests(unittest.TestCase):
+    """--root-blend(#205 전 기본, #63): 경계에서 루트 수평 위치를 잇고 천천히 클립 자리로 되돌린다."""
+
     def test_lap_boundary_continues_from_previous_frame(self):
         clip = tiny_walk(frames=100)  # 10초, 한 프레임 1 이동, 끝과 처음 차이 99
-        playlist = sender_mod.Playlist([sender_mod.ClipStream(clip, "t")])
+        playlist = sender_mod.Playlist([sender_mod.ClipStream(clip, "t")], root_blend=True)
         path = roots(playlist, 300)
         steps = [horizontal_step(a, b) for a, b in zip(path, path[1:])]
         # 경계에서 한 프레임 이동량(1) 수준을 넘지 않는다. 이어 붙이지 않으면 경계에서 99·√2 튄다
@@ -214,7 +268,7 @@ class RootContinuityTests(unittest.TestCase):
     def test_returns_to_clip_position_after_blend(self):
         clip = tiny_walk(frames=100)
         stream = sender_mod.ClipStream(clip, "t")
-        playlist = sender_mod.Playlist([stream], blend_speed=60.0, blend_min=1.0)
+        playlist = sender_mod.Playlist([stream], blend_speed=60.0, blend_min=1.0, root_blend=True)
         path = roots(playlist, 200)
         # 거리 99·√2 ≈ 140 → 1.5 × 140 / 60 ≈ 3.5초 = 35프레임 뒤에는 클립 위치 그대로다
         for i in range(140, 200):
@@ -225,7 +279,8 @@ class RootContinuityTests(unittest.TestCase):
     def test_chained_clips_follow_same_rule(self):
         a = tiny_walk(frames=50, suffix="A")
         b = tiny_walk(frames=40, step=-2.0, suffix="B")
-        playlist = sender_mod.Playlist([sender_mod.ClipStream(a, "t"), sender_mod.ClipStream(b, "t")])
+        playlist = sender_mod.Playlist([sender_mod.ClipStream(a, "t"), sender_mod.ClipStream(b, "t")],
+                                      root_blend=True)
         path = roots(playlist, 200)
         steps = [horizontal_step(x, y) for x, y in zip(path, path[1:])]
         for boundary in (49, 89, 139, 179):  # A→B, B→A, A→B, B→A
@@ -234,7 +289,7 @@ class RootContinuityTests(unittest.TestCase):
     def test_stays_on_stage_over_many_laps(self):
         # 보간이 클립보다 길어도 오프셋이 바퀴마다 쌓이지 않는다
         clip = tiny_walk(frames=5)
-        playlist = sender_mod.Playlist([sender_mod.ClipStream(clip, "t")], blend_speed=1.0)
+        playlist = sender_mod.Playlist([sender_mod.ClipStream(clip, "t")], blend_speed=1.0, root_blend=True)
         path = roots(playlist, 500)
         self.assertLess(max(math.hypot(r[0], r[2]) for r in path), 10.0)
 
@@ -243,7 +298,7 @@ class RootContinuityTests(unittest.TestCase):
         rows = "\n".join("0 0 0 0 0 0 0 0 0" for _ in range(10))  # 위치 채널이 늘 0
         static = bvh_reader.parse(TINY.format(suffix="B", length=10, frames=10, frame_time=0.1, rows=rows))
         playlist = sender_mod.Playlist([sender_mod.ClipStream(moving, "t"),
-                                        sender_mod.ClipStream(static, "t")])
+                                        sender_mod.ClipStream(static, "t")], root_blend=True)
         path = roots(playlist, 20)
         self.assertEqual([r[0] for r in path[10:]], [0.0] * 10)
 
@@ -256,7 +311,7 @@ class RootContinuityTests(unittest.TestCase):
         for stream in streams:
             clip_path = [stream.pose(i)[0] for i in range(stream.frame_count)]
             clip_max = max(clip_max, max(horizontal_step(a, b) for a, b in zip(clip_path, clip_path[1:])))
-        path = roots(sender_mod.Playlist(streams), 2 * total + 1)
+        path = roots(sender_mod.Playlist(streams, root_blend=True), 2 * total + 1)
         steps = [horizontal_step(a, b) for a, b in zip(path, path[1:])]
         first = streams[0].frame_count
         for boundary in (first - 1, total - 1, total + first - 1, 2 * total - 1):
@@ -420,9 +475,12 @@ class FacingContinuityTests(unittest.TestCase):
         stream = sender_mod.ClipStream(bvh_reader.load(sender_mod.DEFAULT_CLIPS[0]), "t")
         n = stream.frame_count
         path = facings(sender_mod.Playlist([stream]), 2 * n + 1)
+        blended = facings(sender_mod.Playlist([stream], root_blend=True), 2 * n + 1)
         for boundary in (n - 1, 2 * n - 1):
             self.assertLess(yaw_step(path[boundary][1], path[boundary + 1][1]), 3.0)
-            self.assertLess(horizontal_step(path[boundary][0], path[boundary + 1][0]), 1.0)
+            # 기본은 클립 첫 자리로 1.7 m 뛰고(#205), --root-blend면 잇는다
+            self.assertEqual(path[boundary + 1][0], stream.pose(0)[0])
+            self.assertLess(horizontal_step(blended[boundary][0], blended[boundary + 1][0]), 1.0)
 
 
 def tiny_dance(frames, arm=1.0, turn=1.0, tilt=10.0, frame_time=0.1, suffix=""):
@@ -651,6 +709,24 @@ class CliTests(unittest.TestCase):
                              "--clip", str(clip), "--speed", "0.5", "--duration", "2"])
         transport.assert_called_once_with("10.0.0.2", 40000)
         run.assert_called_once_with(duration=2.0, max_frames=None)
+
+    def test_root_blend_option_reaches_playlist(self):
+        clip = sender_mod.DEFAULT_CLIPS[0]
+        seen = []
+        real = sender_mod.build_playlist
+
+        def spy(paths, source_id, root_blend=False):
+            playlist = real(paths, source_id, root_blend=root_blend)
+            seen.append(playlist.root_blend)
+            return playlist
+
+        for argv, want in (([], False), (["--root-blend"], True)):
+            with mock.patch.object(sender_mod, "UdpTransport"), \
+                 mock.patch.object(sender_mod.Sender, "run"), \
+                 mock.patch.object(sender_mod, "build_playlist", spy), \
+                 mock.patch("builtins.print"):
+                sender_mod.main(["--clip", str(clip), "--duration", "1"] + argv)
+            self.assertEqual(seen[-1], want, argv)
 
     def test_rejects_non_positive_speed(self):
         with self.assertRaises(SystemExit):

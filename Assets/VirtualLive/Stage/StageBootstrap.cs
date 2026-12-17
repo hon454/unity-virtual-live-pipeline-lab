@@ -110,8 +110,39 @@ namespace VirtualLive.Stage
         /// It only marks who cuts: <see cref="StageCameraDirector.Cut"/> still works, and whoever
         /// set it calls it. Lives on the stage, not on <see cref="Director"/>, so it survives a
         /// rebuild. The stage never sets it itself; off by default and not saved with the scene.
+        /// While it is set the stage also does not cut by itself at a clip boundary (#205,
+        /// <see cref="StageLateUpdate"/>).
         /// </summary>
-        public bool CutsLocked { get; set; }
+        public bool CutsLocked
+        {
+            get => _cutsLocked;
+            set
+            {
+                _cutsLocked = value;
+                if (Rig?.LateStep != null) Rig.LateStep.CutsLocked = value;
+            }
+        }
+
+        bool _cutsLocked;
+
+        /// <summary>
+        /// Whether the stage cuts by itself at a clip boundary (#205, <see cref="StageLateUpdate"/>).
+        /// On by default. The remote camera director's role session turns it off on the director's
+        /// stage: a person holds the cuts there, so no shot nobody chose may go out (PR #209
+        /// decision). Unlike <see cref="CutsLocked"/> it leaves the console's camera buttons on. The
+        /// foot lock still restarts at a boundary. Not saved with the scene.
+        /// </summary>
+        public bool BoundaryCuts
+        {
+            get => _boundaryCuts;
+            set
+            {
+                _boundaryCuts = value;
+                if (Rig?.LateStep != null) Rig.LateStep.BoundaryCuts = value;
+            }
+        }
+
+        bool _boundaryCuts = true;
 
         /// <summary>
         /// True while the stage dances to another client's poses (#188: the remote camera director,
@@ -301,6 +332,8 @@ namespace VirtualLive.Stage
 
             Rig = StageBuilder.BuildEnvironment(transform);
             Rig.LateStep.Retargeter = Retargeter; // 첫 프레임 전에는 불러온 아바타를 숨기고 보정을 돌리지 않는다(#204)
+            Rig.LateStep.CutsLocked = _cutsLocked; // 디렉터가 컷을 쥐면 클립 경계에서 스스로 컷하지 않는다(#205)
+            Rig.LateStep.BoundaryCuts = _boundaryCuts; // 디렉터 무대도 스스로 컷하지 않는다(#205, PR #209 결정)
             var avatarRoot = Rig.Root.transform.Find("Avatars");
 
             foreach (var spec in StageLayout.Avatars)

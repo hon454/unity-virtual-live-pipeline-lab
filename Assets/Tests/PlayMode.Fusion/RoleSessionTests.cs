@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Text.RegularExpressions;
@@ -283,6 +284,50 @@ namespace VirtualLive.Tests
             Assert.That(stage2.MotionSource, Is.SameAs(session2.RemoteInput), "the director still dances to the remote input");
         }
 
+        // 클립 경계(#205, PR #209 결정): 디렉터 무대에서는 사람이 컷을 쥔다. 원격 포즈의 엉덩이가 뛰어도 무대는 발 고정만
+        // 처음부터 시작하고 스스로 컷하지 않는다. 그 컷이 오퍼레이터에게 가면 아무도 고르지 않은 구도가 송출에 나간다.
+        // 콘솔의 카메라 칸은 켜진 채다(CutsLocked가 아니다). 세션이 끝나면 무대는 다시 경계에서 컷한다.
+        [UnityTest]
+        public IEnumerator Attach_Director_StageDoesNotCutAtAClipBoundary()
+        {
+            var go = new GameObject("RoleSessionTest boundary stage");
+            _objects.Add(go);
+            var stage = go.AddComponent<StageBootstrap>();
+            stage.BuildOnStart = false;
+            if (StageLayout.Avatars.Any(a => !System.IO.File.Exists(System.IO.Path.Combine(stage.AvatarDirectory, a.FileName))))
+                Assert.Ignore($"stage avatars missing: run `{StageLayout.FetchCommand}`");
+            var session = RoleSession.Attach(stage, new RoleSessionRequest(SessionRole.Director, "attach-test", "test"));
+            session.enabled = false; // Start가 Photon에 붙지 않게
+            Assert.That(stage.BoundaryCuts, Is.False, "a person holds the cuts on the director's stage");
+            Assert.That(stage.CutsLocked, Is.False, "the director's console still cuts");
+            yield return stage.Build();
+            Assert.That(stage.Status, Is.EqualTo(StageStatus.Ready));
+
+            // 원격 입력에는 패킷이 없다. 리타기터에 바로 넣어 2.7 m 뛰는 두 자세를 차례로 입힌다.
+            MotionFrame Standing(Vector3 hips)
+            {
+                var f = new MotionFrame { SourceId = "remote", HipsPosition = hips };
+                for (var i = 0; i < MotionFrame.BoneCount; i++) f.SetBone((HumanBodyBones)i, Quaternion.identity, 1f);
+                return f;
+            }
+            var late = stage.Rig.LateStep;
+            var shot = stage.Director.CurrentShot;
+            for (var i = 0; i < 5; i++)
+            {
+                stage.Retargeter.Apply(Standing(new Vector3(1.2f, 0.86f, -0.6f)));
+                yield return null;
+            }
+            stage.Retargeter.Apply(Standing(new Vector3(-1.1f, 0.86f, 0.8f)));
+            yield return null;
+            Assert.That(late.BoundaryCount, Is.EqualTo(1), "the jump is seen and the foot lock restarts");
+            Assert.That(late.BoundaryCutCount, Is.Zero);
+            Assert.That(stage.Director.CurrentShot, Is.EqualTo(shot), "no shot nobody chose");
+
+            Object.Destroy(session);
+            yield return null;
+            Assert.That(stage.BoundaryCuts, Is.True, "without the director role the stage cuts at boundaries again");
+        }
+
         // 오퍼레이터는 무대의 입력을 그대로 둔다.
         [UnityTest]
         public IEnumerator Attach_Operator_KeepsTheStageInput()
@@ -299,6 +344,7 @@ namespace VirtualLive.Tests
             Assert.That(session.Retargeter, Is.SameAs(stage.Retargeter));
             Assert.That(session.RemoteInput, Is.Null);
             Assert.That(stage.MotionIsRemote, Is.False, "the operator console keeps its fault section and reopen hint");
+            Assert.That(stage.BoundaryCuts, Is.True, "the operator's stage cuts at boundaries unless the director holds the cuts");
         }
     }
 }

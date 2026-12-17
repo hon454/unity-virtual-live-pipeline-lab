@@ -6,9 +6,11 @@ BVH 원본 뼈대를 파일의 좌표계와 단위 그대로 보낸다. 오일�
 곱한 값)에 맞춰 매 프레임 보내고, 보내기 직전에 송신 시각 t0(이 기기 벽시계, 마이크로초)을
 싣는다. 클립 목록 끝에 닿으면 처음부터 다시 재생한다.
 
-바퀴가 돌거나 다음 클립으로 넘어갈 때 루트의 수평 위치(x, z)와 몸의 수평 방향(Hips yaw)을 이어 붙인다.
-새 클립의 첫 프레임은 직전 프레임 자리와 방향에서 시작하고, 그 차이는 짧은 시간에 걸쳐 0으로 줄어 클립
-본래 자리와 방향으로 돌아간다(Playlist 참고). 높이(y)는 클립 값 그대로다. 관절 회전(자세)도 같은 방식으로
+바퀴가 돌거나 다음 클립으로 넘어갈 때 루트 위치는 잇지 않는다. 새 클립의 첫 프레임은 클립 본래 자리에서
+시작해, 받는 무대가 그 한 프레임의 엉덩이 점프를 보고 카메라를 컷한다(#205). 몸의 수평 방향(Hips yaw)은
+잇는다: 새 클립의 첫 프레임은 직전 프레임 방향에서 시작하고, 그 차이는 짧은 시간에 걸쳐 0으로 줄어 클립
+본래 방향으로 돌아간다(Playlist 참고). --root-blend를 주면 #205 전처럼 루트 수평 위치(x, z)도 직전 자리에서
+이어 천천히 클립 자리로 되돌린다. 높이(y)는 늘 클립 값 그대로다. 관절 회전(자세)도 같은 방식으로
 잇는다: 새 클립 첫 프레임은 직전에 보낸 자세 그대로이고, 관절마다의 차이가 짧은 시간에 걸쳐 0으로 줄어
 클립 자세로 돌아간다.
 
@@ -61,7 +63,8 @@ MAX_LAG = 0.25  # 이만큼 넘게 밀리면 몰아 보내지 않고 일정을 �
 # 시계를 돌며 기다린다. margin은 최근에 잰 sleep 지연을 따라가고 SPIN~MAX_SPIN 안에 있다.
 SPIN = 0.001
 MAX_SPIN = 0.012  # 시계를 돌며 기다리는 margin의 상한
-# 바퀴 경계에서 이어 붙인 수평 위치 차이를 클립 본래 자리로 되돌리는 보간.
+# 바퀴 경계에서 이어 붙인 수평 위치 차이를 클립 본래 자리로 되돌리는 보간. root_blend(--root-blend)를 켤 때만
+# 쓴다. 기본은 잇지 않는다(#205): 긴 클립 끝에서 짧은 클립 처음으로 넘어갈 때 2.7 m를 6.8초 동안 미끄러졌다.
 # smoothstep의 가장 빠른 속도는 평균의 1.5배다. 이 속도가 ROOT_BLEND_SPEED를 넘지 않게 길이를 잡는다.
 ROOT_BLEND_SPEED = 60.0  # 클립 단위/초. 반다이남코 클립은 센티미터라 0.6 m/s
 ROOT_BLEND_MIN = 1.0  # 초
@@ -178,10 +181,11 @@ def _smoothstep(t):
 class Playlist:
     """클립을 순서대로 잇고 끝에 닿으면 처음으로 돌아간다.
 
-    경계(한 바퀴가 끝나거나 다음 클립으로 넘어갈 때)에서 루트의 수평 위치와 Hips의 수평 방향을 잇는다.
+    경계(한 바퀴가 끝나거나 다음 클립으로 넘어갈 때)에서 Hips의 수평 방향과 자세를 잇는다. 루트 위치는 기본으로
+    잇지 않아, 새 클립의 첫 프레임 루트는 클립 값 그대로다(#205, 받는 무대가 그 점프에서 카메라를 컷한다).
 
-    - 위치: 새 클립의 첫 프레임에 "직전에 보낸 루트 - 새 클립 첫 루트"만큼의 수평 오프셋을 더하고,
-      이 오프셋을 smoothstep으로 0까지 줄인다.
+    - 위치(root_blend=True일 때만, #205 전 동작): 새 클립의 첫 프레임에 "직전에 보낸 루트 - 새 클립 첫 루트"만큼의
+      수평 오프셋을 더하고, 이 오프셋을 smoothstep으로 0까지 줄인다.
     - 방향: "직전에 보낸 Hips 세계 회전 · 새 클립 첫 Hips 세계 회전⁻¹"의 yaw(ψ)만큼 Hips를 세계 위 축
       둘레로 돌리고, ψ를 smoothstep으로 0까지 줄인다. 세계 쪽에서 yaw만 곱하므로 기울기는 클립 값이다.
       되돌아가는 동안 루트 경로도 새 클립 첫 루트를 중심으로 같은 ψ만큼 돌려, 발 아래 경로가 몸 방향과
@@ -198,7 +202,7 @@ class Playlist:
 
     def __init__(self, streams, blend_speed=ROOT_BLEND_SPEED, blend_min=ROOT_BLEND_MIN,
                  yaw_speed=YAW_BLEND_SPEED, yaw_min=YAW_BLEND_MIN,
-                 pose_speed=POSE_BLEND_SPEED, pose_min=POSE_BLEND_MIN, pose_blend=True):
+                 pose_speed=POSE_BLEND_SPEED, pose_min=POSE_BLEND_MIN, pose_blend=True, root_blend=False):
         if not streams:
             raise ValueError("at least one clip")
         if blend_speed <= 0:
@@ -212,6 +216,7 @@ class Playlist:
         self.frame_index = 0
         self.blend_speed = blend_speed
         self.blend_min = blend_min
+        self.root_blend = root_blend  # True면 루트 수평 위치를 잇는다(#205 전 동작, 비교용)
         self.yaw_speed = yaw_speed
         self.yaw_min = yaw_min
         self._offset = (0.0, 0.0)  # 보간을 시작할 때의 수평 오프셋(x, z)
@@ -304,7 +309,7 @@ class Playlist:
         self._blend_frames = 0
         self._blend_index = 0
         stream = self.current
-        if self._last_root is None or not stream.moves:
+        if not self.root_blend or self._last_root is None or not stream.moves:
             return
         first = stream.pose(0)[0]
         dx = self._last_root[0] - first[0]
@@ -546,8 +551,8 @@ class UdpTransport:
         self.sock.close()
 
 
-def build_playlist(paths, source_id):
-    return Playlist([ClipStream(bvh_reader.load(p), source_id) for p in paths])
+def build_playlist(paths, source_id, root_blend=False):
+    return Playlist([ClipStream(bvh_reader.load(p), source_id) for p in paths], root_blend=root_blend)
 
 
 def joint_stream_encoders(playlist):
@@ -579,6 +584,9 @@ def run_cli(argv, doc, default_port, make_encoders, source_id_option=True):
     parser.add_argument("--speed", type=float, default=1.0, help="재생 속도 배율 (기본 1.0)")
     if source_id_option:
         parser.add_argument("--source-id", default=DEFAULT_SOURCE_ID, help="소스 ID")
+    parser.add_argument("--root-blend", action="store_true",
+                        help="클립 경계에서 루트 수평 위치를 직전 자리에서 이어 클립 자리로 천천히 되돌린다(#205 전 동작). "
+                             "기본은 새 클립 자기 자리에서 바로 시작한다")
     parser.add_argument("--duration", type=float, help="이 초만큼 보내고 끝낸다 (기본: 계속)")
     parser.add_argument("--start", type=int, default=0, metavar="N",
                         help="시퀀스 0..N-1을 보내지 않고 건너뛴 뒤 N부터 보낸다(결함 위치는 처음부터 보낸 것과 같다)")
@@ -618,7 +626,7 @@ def run_cli(argv, doc, default_port, make_encoders, source_id_option=True):
         dropout, occlusions, jitters, initially_on = sender_control.with_defaults(dropout, occlusions, jitters)
 
     paths = [Path(p) for p in args.clips] if args.clips else DEFAULT_CLIPS
-    playlist = build_playlist(paths, getattr(args, "source_id", DEFAULT_SOURCE_ID))
+    playlist = build_playlist(paths, getattr(args, "source_id", DEFAULT_SOURCE_ID), root_blend=args.root_blend)
     for stream in playlist.streams:
         clip = stream.clip
         print(
