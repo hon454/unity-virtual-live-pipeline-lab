@@ -5,6 +5,7 @@
     "UnityEngine.TestRunner",
     "UnityEditor.TestRunner",
     "VirtualLive.Input",
+    "VirtualLive.Network",
     "VirtualLive.Cleanup",
     "VirtualLive.Retarget",
     "VirtualLive.Output",

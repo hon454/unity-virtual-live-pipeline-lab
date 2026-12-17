@@ -1,0 +1,16 @@
+{
+  "name": "VirtualLive.Network",
+  "rootNamespace": "VirtualLive.Network",
+  "references": [
+    "VirtualLive.Input"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": true,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}
