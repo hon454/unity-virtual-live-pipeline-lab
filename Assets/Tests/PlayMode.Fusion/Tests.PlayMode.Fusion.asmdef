@@ -5,7 +5,8 @@
     "UnityEngine.TestRunner",
     "UnityEditor.TestRunner",
     "Fusion.Unity",
-    "Photon.Realtime"
+    "Photon.Realtime",
+    "VirtualLive.Network"
   ],
   "includePlatforms": [],
   "excludePlatforms": [],

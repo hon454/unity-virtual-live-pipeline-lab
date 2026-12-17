@@ -38,19 +38,19 @@ flowchart LR
 
 | 위치 | 하는 일 | 상태 |
 | --- | --- | --- |
-| `Assets/VirtualLive/` | 이 프로젝트의 코드. 영역마다 어셈블리(asmdef) 하나 | `Input/`, `Cleanup/`, `Retarget/`, `Stage/`, `Output/`, `Console/`, `Editor/` 있음 |
+| `Assets/VirtualLive/` | 이 프로젝트의 코드. 영역마다 어셈블리(asmdef) 하나 | `Input/`, `Cleanup/`, `Retarget/`, `Stage/`, `Output/`, `Console/`, `Network/`, `Editor/` 있음 |
 | `Assets/VirtualLive/UI/` | 운영자 화면(지연 표시, M2 운영자 콘솔)이 같이 쓰는 UI Toolkit 테마, USS, 폰트. 코드는 없다 | 있음 |
 | `Assets/Scenes/Stage.unity` | `StageBootstrap`, `StageOutput`, `OperatorConsole`, `MotionInputSelector`가 붙은 GameObject 하나만 있는 장면. 에디터 스크립트가 만든다 | 있음 |
 | `Assets/Tests/EditMode/` | 순수 로직 테스트 | 있음 |
 | `Assets/Tests/PlayMode/` | 패키지 스모크 테스트, 런타임 테스트. Photon SDK 없이 컴파일된다 | 있음 |
-| `Assets/Tests/PlayMode.Fusion/` | Photon Fusion 스모크 테스트. SDK가 있을 때만 컴파일된다(`FusionTestsGate`) | 있음 |
+| `Assets/Tests/PlayMode.Fusion/` | Photon Fusion 스모크 테스트와 포즈 패킷 RPC 한도 테스트. SDK가 있을 때만 컴파일된다(`FusionTestsGate`) | 있음 |
 | `Assets/Avatars/` | 아바타. `Downloaded/`는 받는 샘플(커밋 안 함) | 있음 |
 | `Assets/Photon/` | Photon Fusion SDK(커밋 안 함, 설정 파일만 커밋) | 있음 |
 | `MotionData/` | 커밋하는 모캡 클립과 출처 | 있음 |
 | `Tools/` | Python 송신기와 추적기, 받는 스크립트, SDK 가져오기. 테스트는 `Tools/tests/` | BVH 송신기와 결함 단계(`sender_faults.py`), 같은 클립을 MVN 형식과 VMC 형식으로 보내는 송신기(`mvn_udp_sender.py`, `vmc_udp_sender.py`, T자세 표는 `humanoid_pose.py` 한곳), 결함 켜기·끄기 제어 입력(`sender_control.py`), 데모 실행기(`run_demo.py`), 수신 확인 스크립트, 받는 스크립트, 테스트용 녹화 묶음 스크립트, 결함 비교 녹화와 비교 표 실행기(`make_fault_recordings.py`, `compare_cleanup.py`), 클린업 지연 측정기(`measure_cleanup_latency.py`), 웹캠 추적기(`webcam_tracker.py`, 코덱 `webcam_stream.py`, 모델 받기 `fetch_webcam_models.py`, 전용 가상 환경 `webcam/`) 있음 |
 | `Docs/` | 문서. 지도는 [AGENTS.md](../AGENTS.md) | 있음 |
 
-어셈블리는 `VirtualLive.<영역>`으로 이름 짓고 영역은 [writing.md](Guides/writing.md) "scope"를 따른다. 표준 데이터 형식을 담는 `VirtualLive.Input` 어셈블리는 다른 영역 어셈블리를 참조하지 않는다. `VirtualLive.Cleanup`은 `VirtualLive.Input`만 참조한다. `VirtualLive.Retarget`은 `VirtualLive.Input`과 `VirtualLive.Cleanup`만 참조하고 UniVRM을 모른다. `VirtualLive.Stage`가 셋을 참조해 무대에서 잇는다. `VirtualLive.Output`은 `Input`, `Retarget`, `Stage`와 KlakSyphon을 참조하고, 무대 코드는 송출을 모른다. `VirtualLive.Console`은 `Input`, `Stage`, `Output`과 Input System을 참조하고, 무대와 송출 코드는 콘솔을 모른다.
+어셈블리는 `VirtualLive.<영역>`으로 이름 짓고 영역은 [writing.md](Guides/writing.md) "scope"를 따른다. 표준 데이터 형식을 담는 `VirtualLive.Input` 어셈블리는 다른 영역 어셈블리를 참조하지 않는다. `VirtualLive.Cleanup`은 `VirtualLive.Input`만 참조한다. `VirtualLive.Retarget`은 `VirtualLive.Input`과 `VirtualLive.Cleanup`만 참조하고 UniVRM을 모른다. `VirtualLive.Stage`가 셋을 참조해 무대에서 잇는다. `VirtualLive.Output`은 `Input`, `Retarget`, `Stage`와 KlakSyphon을 참조하고, 무대 코드는 송출을 모른다. `VirtualLive.Console`은 `Input`, `Stage`, `Output`과 Input System을 참조하고, 무대와 송출 코드는 콘솔을 모른다. `VirtualLive.Network`는 `VirtualLive.Input`만 참조하고 Fusion을 참조하지 않는다(`overrideReferences`로 미리 컴파일된 DLL도 받지 않는다). 그래서 SDK 없는 체크아웃에서도 컴파일된다.
 
 ## 무대
 
@@ -405,6 +405,47 @@ UDP로 받는 어댑터는 `VirtualLive.Input.Udp`의 `UdpFrameReceiver<TFrame>`
 
 **나쁜 값:** 표의 뼈를 세울 점이 없거나(몸 없음, 얼굴 없음), 좌표·visibility·presence가 유한하지 않거나, 두 점이 거의 겹치거나(0.1 mm 안) 방향 둘이 거의 나란해 회전을 세울 수 없거나, 얼굴 행렬이 유한하지 않거나 크기가 거의 0이면, 그 뼈는 마지막 정상 로컬 회전과 신뢰도 0이다. 정상 값이 아직 없었으면 identity다. 그 뼈의 세계 회전은 부모 세계 회전 × 지킨 로컬 회전으로 다시 세워, 자식 뼈는 그 기준으로 계산해 그대로 신뢰도를 가진다. 유한하지 않은 블렌드셰이프는 그 자리의 마지막 정상 값을 지킨다. 어떤 경우에도 예외와 프레임마다의 할당이 없다(불변식 5).
 
+## 포즈 패킷
+
+역할 세션에서 오퍼레이터가 디렉터에게 보내는 형식이다(pose packet, 버전 1). [ADR-0004](Decisions/0004-pose-packet.md)대로 리타기터가 입힌 프레임(`HumanoidRetargeter.LastFrame`)을 비신뢰 RPC 한 번에 싣는다. 코덱은 `VirtualLive.Network.PosePacketCodec`(`Assets/VirtualLive/Network/`)이고 Fusion을 모른다. 보내기와 받기, 지터 버퍼는 이 코덱을 쓴다(이슈 #185, #186, 계획). 모든 값은 리틀 엔디언이다.
+
+| 바이트 | 형식 | 값 |
+| --- | --- | --- |
+| 4 | ASCII | 매직 `VLPP` |
+| 1 | uint8 | 버전 `1`. 다르면 버린다 |
+| 1 | uint8 | 표시: `0x01` 클린업이 메운 프레임(`IsFilled`), `0x02` 얼굴 있음. 다른 비트가 켜져 있으면 버린다 |
+| 1 | uint8 | 오퍼레이터 입력의 소스 상태(`MotionSourceStatus`: 0 `Waiting`, 1 `Receiving`, 2 `Stalled`, 3 `Stopped`). 그 밖이면 버린다 |
+| 1 + n | 문자열 | 소스 ID 길이 n(0\~16)과 출력 가능한 ASCII(0x20\~0x7E) n바이트 |
+| 4 | uint32 | 시퀀스. 오퍼레이터가 보낼 때마다 1씩 늘린다. 입력의 `Sequence`는 싣지 않는다 |
+| 8 | int64 | t0, 입력의 `SourceTime`을 마이크로초로(입력 기기 시계) |
+| 8 | int64 | t1, 오퍼레이터가 받은 시각 `ReceiveTime`을 마이크로초로(`MotionClock`) |
+| 2 × 3 | int16 × 3 | 엉덩이 위치 x, y, z. 1 mm 단위, ±32.767 m에서 자른다. 유한하지 않으면 (0, 0, 0) |
+| 7 | 비트 56개 | 뼈마다 "보냄" 비트. 비트 i(바이트 i/8의 비트 i%8)가 `HumanBodyBones` i다. 55번 이후 비트는 0이어야 한다 |
+| 실린 뼈마다 4 | uint32 | 회전 smallest-three(아래) |
+| 실린 뼈마다 1 | uint8 | 신뢰도 1\~255를 0\~1로 |
+| 얼굴이 있으면 52 | uint8 × 52 | 블렌드셰이프(`FaceFrame.BlendShapes` 순서) 0\~255를 0\~1로 |
+| 얼굴이 있으면 4 | uint32 | 머리 회전 smallest-three. 유한하지 않으면 identity |
+| 얼굴이 있으면 2 × 2 | int16 × 2 | 시선 방위각 atan2(x, z)를 ±180°, 앙각 asin(y)를 ±90°로. 0이거나 유한하지 않은 벡터는 정면(+Z) |
+
+- **smallest-three(32비트):** 비트 31\~30이 가장 큰 성분의 번호(x, y, z, w = 0\~3), 비트 29\~20, 19\~10, 9\~0이 나머지 셋을 번호 순으로. 쓰기 전에 정규화하고, 가장 큰 성분이 양수가 되게 부호를 뒤집어 q와 −q가 같은 비트가 된다. 나머지 셋은 ±1/√2를 −511\~511 격자(간격 1/√2 ÷ 511)로 반올림해 0\~1022로 적는다. 0이 정확히 표현돼 identity가 그대로 돌아온다. 읽을 때 가장 큰 성분은 √(1 − 셋의 제곱합)이고 결과를 다시 정규화한다(깨진 바이트도 단위 쿼터니언이 된다).
+- **싣는 뼈:** 신뢰도가 0보다 크고(유한) 회전이 유한하며 0 쿼터니언이 아닌 뼈만 싣는다. 나머지는 "보냄" 비트를 끄고, 받는 쪽에서 identity와 신뢰도 0이 된다. 실린 뼈의 신뢰도는 반올림해 0이 되면 1(1/255)로 적어 실린 뼈가 신뢰도 0으로 돌아오지 않는다.
+- **받은 프레임:** `Sequence`는 패킷 시퀀스, `SourceTime`과 `ReceiveTime`은 오퍼레이터의 t0과 t1이다. 같은 맥에서 `MotionClock`이 같으므로 디렉터가 t1을 그대로 두면 지연 표시(t1 → t4)가 "오퍼레이터 수신 → 디렉터 렌더"를 잰다. 얼굴 표시가 꺼져 있으면 얼굴 칸을 비운다(`FaceFrame.Clear`).
+- **버리는 바이트:** 길이(남는 바이트 포함), 매직, 버전, 모르는 표시 비트, 소스 상태, 소스 ID(길이 16 초과, 출력할 수 없는 바이트), 마스크의 55번 이후 비트, 실린 뼈의 신뢰도 0 중 하나라도 틀리면 `TryRead`가 false를 돌려주고 받는 프레임을 건드리지 않는다. 예외를 던지지 않는다(불변식 5). 쓰기(`TryWrite`)는 버퍼가 작거나 소스 ID가 위 규칙에 맞지 않으면 false다.
+- **할당:** 쓰기와 읽기 모두 호출하는 쪽의 버퍼(`Span<byte>`)와 `MotionFrame`만 쓰고 할당하지 않는다. 읽기는 소스 ID가 받는 프레임의 것과 다를 때만 문자열 하나를 만든다(`PosePacketCodecTests.WriteAndRead_DoNotAllocate`).
+
+**크기:** 머리 41바이트 + 소스 ID, 실린 뼈마다 5바이트, 얼굴 60바이트다.
+
+| 경우 | 바이트 |
+| --- | --- |
+| 모든 뼈(55) + 얼굴, 소스 ID `bvh-recorded` | 388 |
+| 모든 뼈, 얼굴 없음, 소스 ID `bvh-recorded` | 328 |
+| 가장 큰 패킷: 소스 ID 16바이트, 모든 뼈, 얼굴(`MaxPacketSize`) | 392 |
+| RPC 한도(Photon Fusion 2.1.4 `RpcAttribute.MaxPayloadSize`, `Fusion.Runtime.dll` 상수) | 512 |
+
+SDK가 있으면 `Tests.PlayMode.Fusion`의 `PosePacketPayloadTests`가 SDK의 실제 상수와 비교한다. SDK 없이 도는 EditMode 테스트는 512를 옮겨 둔 값과 비교한다.
+
+**오차:** 회전은 균일 무작위 쿼터니언 10만 개(시드 184)에서 최대 0.227°(기준 0.5°)다. 블렌드셰이프와 신뢰도는 0.5/255 이하, 엉덩이 위치는 0.5 mm 이하, 시선은 0.01° 아래, t0·t1은 1 µs 이하다(`PosePacketCodecTests`).
+
 ## 불변식
 
 PR 검증과 마일스톤 검토의 기준이다. 어기는 PR은 반려한다.
@@ -428,4 +469,4 @@ PR 검증과 마일스톤 검토의 기준이다. 어기는 PR은 반려한다.
 | 운영자 콘솔 → 녹화 모캡 송신기 | 결함 제어. 루프백 UDP(기본 39601, `--control-port`)에 ASCII 명령 한 줄, 응답 한 줄(위 "UDP 패킷"의 결함 켜기·끄기, "운영자 콘솔"의 결함 칸) | `SenderFaultControl`, `Tools/sender_control.py` 있음 |
 | Unity → OBS | Syphon(KlakSyphon), 무대 카메라만(아래 "송출") | `StageOutput` 있음. 같은 프로세스의 Syphon 클라이언트로 받는 테스트 있음 |
 | Unity → VMC 받는 도구 | OSC 1.0 over UDP(기본 127.0.0.1:39539, 기본 꺼짐). 리타기터가 입힌 Unity 프레임마다 `/VMC/Ext/OK 1`, `/VMC/Ext/T`, `/VMC/Ext/Root/Pos`, 신뢰도가 있는 뼈마다 `/VMC/Ext/Bone/Pos`(`HumanBodyBones` 이름, 정규화 로컬 회전)를 1500바이트 이하 번들 여러 개로 보낸다(위 "송출"의 "VMC 출력") | `VmcMotionOutput` 있음. VMC 어댑터로 되받아 같은 자세인지 보는 테스트 있음. 장면에는 없음 |
-| 무대 클라이언트 ↔ 원격 클라이언트(같은 맥, Photon 클라우드 경유) | Photon Fusion 2, 포즈 패킷 직접 설계 | (계획) |
+| 무대 클라이언트 ↔ 원격 클라이언트(같은 맥, Photon 클라우드 경유) | Photon Fusion 2 Shared 모드. 오퍼레이터가 리타기터가 입힌 프레임을 포즈 패킷(`VLPP`, 버전 1, 위 "포즈 패킷", 모든 뼈와 얼굴 388바이트)으로 비신뢰 RPC(`RpcChannel.Unreliable`, 한도 512바이트)에 싣는다. 메운 프레임은 보내지 않는다. [ADR-0004](Decisions/0004-pose-packet.md) | 코덱 `PosePacketCodec`(`VirtualLive.Network`, Fusion 참조 없음) 있음. 지터 버퍼와 보간(이슈 #185), 보내기와 받기(이슈 #186), 컷 권한(이슈 #187) (계획) |
