@@ -21,7 +21,7 @@ namespace VirtualLive.Editor
             CreateStageScene();
         }
 
-        // StageBootstrap, 송출(StageOutput), 운영자 콘솔(OperatorConsole)이 붙은 GameObject 하나만 있는 장면. 무대 내용은 Play할 때 코드가 만든다.
+        // StageBootstrap, 송출(StageOutput), 운영자 콘솔(OperatorConsole), 입력 고르기(MotionInputSelector)가 붙은 GameObject 하나만 있는 장면. 무대 내용은 Play할 때 코드가 만든다.
         // StageOutput에는 패키지의 SyphonResources를 넣는다. 빌드에 Syphon 블릿 셰이더가 들어가게 하려는 것이다.
         [MenuItem("VirtualLive/Stage/Create Stage Scene")]
         public static void CreateStageScene()
@@ -33,6 +33,7 @@ namespace VirtualLive.Editor
             output.SyphonResources = AssetDatabase.LoadAssetAtPath<SyphonResources>(SyphonResourcesPath);
             if (output.SyphonResources == null) Debug.LogError($"[StageSetup] {SyphonResourcesPath} not found");
             go.AddComponent<OperatorConsole>();
+            go.AddComponent<MotionInputSelector>();
             EditorSceneManager.SaveScene(scene, ScenePath);
             Debug.Log($"[StageSetup] wrote {ScenePath}");
         }

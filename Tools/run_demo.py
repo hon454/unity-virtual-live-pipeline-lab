@@ -1,7 +1,8 @@
-"""명령 하나로 데모를 띄운다: BVH 송신기를 백그라운드로 켜고, 이 프로젝트를 연 Unity 에디터에서
-데모 장면(Assets/Scenes/Stage.unity)을 열어 Play 모드로 들어간다.
+"""명령 하나로 데모를 띄운다: 송신기(BVH 또는 MVN 형식)를 백그라운드로 켜고, 이 프로젝트를 연 Unity
+에디터에서 데모 장면(Assets/Scenes/Stage.unity)을 열어 Play 모드로 들어간다.
 
     python3 Tools/run_demo.py                  # Ctrl+C로 끝낸다
+    python3 Tools/run_demo.py --input mvn      # MVN 형식 송신기(UDP 9763)와 무대의 MVN 입력
     python3 Tools/run_demo.py --duration 30 --capture Logs/demo
     python3 Tools/run_demo.py --seed 7 --fault-dropout 0.05:0.5 --fault-occlusion left-arm:0.1:1.0
 
@@ -18,8 +19,14 @@
 - 아바타 파일이나 BVH 클립이 없으면 준비 명령을 알려 주고 아무것도 띄우지 않는다.
   Photon SDK는 데모에 필요 없다(Fusion 테스트만 SDK가 있을 때 컴파일된다).
 
-무대는 MotionSource가 비어 있으면 UDP 39600에서 BVH 소스를 직접 연다(StageBootstrap).
-그래서 이 명령은 무대 코드를 바꾸지 않고 송신기와 에디터만 다룬다.
+- --input은 송신기와 무대의 입력을 함께 고른다(bvh: Tools/bvh_udp_sender.py와 UDP 39600, mvn:
+  Tools/mvn_udp_sender.py와 UDP 9763). Play 전에 고른 입력과 포트를 Logs/demo-input.json에 쓰고, 끝나면 지운다.
+  장면의 입력 고르기(MotionInputSelector, 콘솔 어셈블리)가 그 파일을 읽어 Build 전에 무대에 입력을 넣는다.
+  결함 제어 포트도 같은 파일에 실어, 콘솔의 결함 칸이 --control-port로 띄운 송신기에 묻는다.
+  파일이 없으면(이 명령 없이 Play) 인스펙터 값(기본 bvh)을 쓴다.
+
+무대는 MotionSource가 비어 있으면 BVH 소스를 직접 연다(StageBootstrap). 다른 입력은 무대 밖의 입력 고르기가
+넣는다. 그래서 이 명령은 무대 코드를 바꾸지 않고 송신기, 요청 파일, 에디터만 다룬다.
 """
 
 import argparse
@@ -36,6 +43,22 @@ ROOT = Path(__file__).resolve().parent.parent
 SCENE = "Scenes/Stage"  # Assets/ 기준, unity command scene open의 --path 형식
 DEFAULT_CLIP = ROOT / "MotionData" / "BandaiNamco" / "dataset-1_dance-short_normal_001.bvh"
 SENDER = ROOT / "Tools" / "bvh_udp_sender.py"
+INPUT_REQUEST = ROOT / "Logs" / "demo-input.json"  # MotionInputSelector.RequestFileName
+
+
+class InputKind:
+    def __init__(self, name, sender, port):
+        self.name = name
+        self.sender = sender
+        self.port = port
+
+
+# 고를 수 있는 입력: 송신기와 기본 포트. 이름과 포트는 MotionInputSelector.Inputs와 같다(테스트가 맞춰 본다).
+INPUTS = {
+    "bvh": InputKind("bvh", SENDER, 39600),  # BvhUdpMotionSource.DefaultPort
+    "mvn": InputKind("mvn", ROOT / "Tools" / "mvn_udp_sender.py", 9763),  # MvnUdpMotionSource.DefaultPort
+}
+DEFAULT_INPUT = "bvh"
 FAULT_LOG = ROOT / "Logs" / "demo-faults.jsonl"
 DEFAULT_CONTROL_PORT = 39601  # sender_control.DEFAULT_PORT, FaultSection.DefaultControlPort와 같다
 
@@ -234,8 +257,11 @@ class UnityCli:
 
 class Demo:
     def __init__(self, cli, root, clip, port, batchmode, out=print, clock=time.monotonic,
-                 sleep=time.sleep, popen=subprocess.Popen, fault_args=(), control_port=0):
+                 sleep=time.sleep, popen=subprocess.Popen, fault_args=(), control_port=0,
+                 input_kind=None, request_path=INPUT_REQUEST):
         self.cli = cli
+        self.input = input_kind or INPUTS[DEFAULT_INPUT]
+        self.request_path = Path(request_path)
         self.root = Path(root)
         self.clip = Path(clip)
         self.port = port
@@ -269,7 +295,7 @@ class Demo:
     def start_sender(self, log_path):
         log_path.parent.mkdir(parents=True, exist_ok=True)
         self.sender_log = open(log_path, "w", encoding="utf-8")
-        cmd = [sys.executable, "-u", str(SENDER), "--clip", str(self.clip), "--port", str(self.port)]
+        cmd = [sys.executable, "-u", str(self.input.sender), "--clip", str(self.clip), "--port", str(self.port)]
         if self.control_port:
             cmd += ["--control-port", str(self.control_port)]
         if self.fault_args or self.control_port:
@@ -277,9 +303,25 @@ class Demo:
         # 새 프로세스 그룹: 터미널의 Ctrl+C는 이 명령이 받고, 송신기는 정리할 때 따로 멈춘다.
         self.sender = self.popen(cmd, cwd=str(self.root), stdout=self.sender_log,
                                  stderr=subprocess.STDOUT, start_new_session=True)
-        self.out(f"송신기 시작: pid {self.sender.pid}, {self.clip.name} → 127.0.0.1:{self.port} (로그 {log_path})")
+        self.out(f"송신기 시작({self.input.name}): pid {self.sender.pid}, {self.clip.name} → 127.0.0.1:{self.port} "
+                 f"(로그 {log_path})")
         if self.control_port:
             self.out(f"결함 제어: 127.0.0.1:{self.control_port} (운영자 콘솔의 결함 칸)")
+
+    def write_input_request(self):
+        """무대의 입력 고르기가 Play 때 읽을 요청 파일을 쓴다. cleanup이 지운다."""
+        self.request_path.parent.mkdir(parents=True, exist_ok=True)
+        request = {"input": self.input.name, "port": self.port}
+        if self.control_port:
+            request["controlPort"] = self.control_port  # 콘솔의 결함 칸이 이 포트에 묻는다
+        self.request_path.write_text(json.dumps(request) + "\n", encoding="utf-8")
+        self.out(f"무대 입력: {self.input.name}, UDP {self.port} ({self.request_path})")
+
+    def remove_input_request(self):
+        try:
+            self.request_path.unlink()
+        except FileNotFoundError:
+            pass
 
     def enter_play(self):
         status = self.cli.editor_status()
@@ -379,6 +421,7 @@ class Demo:
         if self.sender_log is not None:
             self.sender_log.close()
             self.sender_log = None
+        self.remove_input_request()
         if self.started_play:
             try:
                 self.cli.command("editor.playmode", "stop")
@@ -410,7 +453,10 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--clip", default=str(DEFAULT_CLIP),
                         help="보낼 BVH (기본: 짧은 춤 클립 dataset-1_dance-short_normal_001)")
-    parser.add_argument("--port", type=int, default=39600, help="송신 포트 (기본 39600, 무대의 기본 입력)")
+    parser.add_argument("--input", choices=sorted(INPUTS), default=DEFAULT_INPUT,
+                        help="송신 형식과 무대 입력 (기본 bvh. mvn은 MVN 실시간 스트림 형식)")
+    parser.add_argument("--port", type=int,
+                        help="송신 포트이자 무대가 받는 포트 (기본: bvh 39600, mvn 9763)")
     parser.add_argument("--duration", type=float, help="무대가 준비된 뒤 이 초만큼 돌고 끝낸다 (기본: Ctrl+C까지)")
     parser.add_argument("--batchmode", action="store_true",
                         help="에디터가 없을 때 창 없이 연다. 끝날 때 그 에디터를 닫는다")
@@ -437,14 +483,16 @@ def main(argv=None):
         print("Unity CLI(`unity`)를 찾지 못했다. Docs/Environment.md의 도구 표를 본다.", file=sys.stderr)
         return 2
 
-    demo = Demo(UnityCli(exe, ROOT), ROOT, args.clip, args.port, args.batchmode,
-                fault_args=fault_args(args), control_port=args.control_port)
+    kind = INPUTS[args.input]
+    demo = Demo(UnityCli(exe, ROOT), ROOT, args.clip, args.port or kind.port, args.batchmode,
+                fault_args=fault_args(args), control_port=args.control_port, input_kind=kind)
     # SIGTERM도 Ctrl+C처럼 정리하고 끝낸다.
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
     code = 0
     try:
         demo.ensure_editor(args.open_timeout)
         demo.start_sender(ROOT / "Logs" / "demo-sender.log")
+        demo.write_input_request()
         cursor, session = demo.enter_play()
         demo.wait_stage_ready(cursor, session)
         if args.capture:

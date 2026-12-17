@@ -8,8 +8,9 @@ namespace VirtualLive.Console
     /// <summary>
     /// The motion input: its ID, port and state, and "다시 열기" for the stage's own input when it
     /// stayed <see cref="MotionSourceStatus.Stopped"/> (the port could not be opened). Reads only
-    /// <see cref="IMotionSource"/> and <see cref="StageBootstrap"/>, so a new input adapter needs
-    /// no change here (invariant 1).
+    /// <see cref="IMotionSource"/>, <see cref="StageBootstrap"/> and the port that
+    /// <see cref="MotionInputSelector"/> opened its source on, so a new input adapter needs no change
+    /// here (invariant 1).
     /// </summary>
     public sealed class SourceSection : ConsoleSection
     {
@@ -27,6 +28,7 @@ namespace VirtualLive.Console
         Label _hint;
         Button _reopen;
 
+        MotionInputSelector _selector;
         IMotionSource _shownSource;
         bool _shownAny;
         int _shownStatus = -2; // -1 = 소스 없음
@@ -64,6 +66,14 @@ namespace VirtualLive.Console
             Refresh();
         }
 
+        // 입력 고르기가 연 소스면 그 포트. 아니면 -1(무대 밖에서 넣은 다른 입력은 포트를 모른다).
+        int SelectorPort(IMotionSource source)
+        {
+            if (source == null || Console == null) return -1;
+            if (_selector == null && !Console.TryGetComponent(out _selector)) return -1;
+            return _selector.OwnedSource == source ? _selector.ActivePort : -1;
+        }
+
         public override void Refresh()
         {
             if (_status == null) return;
@@ -71,7 +81,7 @@ namespace VirtualLive.Console
             var source = stage != null ? stage.MotionSource : null;
             var status = source != null ? (int)source.Status : -1;
             var canReopen = stage != null && stage.CanReopenMotion;
-            var port = canReopen ? stage.MotionPort : -1;
+            var port = canReopen ? stage.MotionPort : SelectorPort(source);
 
             if (!_shownAny || source != _shownSource)
             {
