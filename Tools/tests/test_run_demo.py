@@ -431,6 +431,67 @@ class StopSignalTests(unittest.TestCase):
         self.assertIsNotNone(demo.sender.returncode)
 
 
+class ClosedTerminalTests(unittest.TestCase):
+    """터미널을 닫으면(SIGHUP) 그 뒤의 print가 OSError(EIO)를 낸다. 정리는 멈추지 않아야 한다."""
+
+    @staticmethod
+    def broken_out(*_args, **_kwargs):
+        raise OSError(5, "Input/output error")
+
+    def test_cleanup_removes_request_and_stops_sender_when_output_fails(self):
+        cli = FakeCli(play_mode="playing")
+        demo = make_demo(cli, input_kind=run_demo.INPUTS["mvn"], port=9763)
+        demo.out = run_demo.quiet(self.broken_out)
+        demo.sender = FakeProcess()
+        demo.started_play = True
+        demo.write_input_request()
+        demo.cleanup()
+        self.assertFalse(demo.request_path.exists())
+        self.assertIsNotNone(demo.sender.returncode)
+        self.assertIn(("editor.playmode", "stop"), cli.commands())
+
+    def test_demo_wraps_its_output(self):
+        demo = run_demo.Demo(FakeCli(), PROJECT, ROOT / "x.bvh", 39600, False, out=self.broken_out,
+                             request_path=Path(tempfile.mkdtemp()) / "demo-input.json")
+        demo.out("이 줄은 버려진다")  # 예외 없음
+
+    def test_say_ignores_closed_terminal(self):
+        with mock.patch("builtins.print", side_effect=OSError(5, "Input/output error")):
+            run_demo.say("끝낸다: SIGHUP")
+
+    def test_sighup_in_main_still_removes_request(self):
+        request = Path(tempfile.mkdtemp()) / "Logs" / "demo-input.json"
+        seen = {}
+
+        class HangUpDemo(run_demo.Demo):
+            def __init__(self, *args, **kwargs):
+                kwargs["request_path"] = request
+                super().__init__(*args, **kwargs)
+                self.popen = mock.Mock(return_value=FakeProcess())
+                seen["demo"] = self
+
+            def ensure_editor(self, open_timeout):
+                pass
+
+            def enter_play(self):
+                seen["written"] = request.exists()
+                run_demo._stop(signal.SIGHUP, None)
+
+        with mock.patch.object(run_demo, "Demo", HangUpDemo), \
+                mock.patch.object(run_demo, "UnityCli", return_value=FakeCli()), \
+                mock.patch.object(run_demo, "missing_prerequisites", return_value=[]), \
+                mock.patch.object(run_demo, "find_unity_cli", return_value="unity"), \
+                mock.patch.object(run_demo, "install_stop_signals"), \
+                mock.patch.object(run_demo, "ROOT", Path(tempfile.mkdtemp())), \
+                mock.patch("builtins.print", side_effect=OSError(5, "Input/output error")):
+            self.assertEqual(run_demo.main(["--input", "mvn"]), 0)
+        demo = seen["demo"]
+        self.assertTrue(seen["written"])
+        self.assertEqual(demo.stop_reason, "SIGHUP")
+        self.assertFalse(request.exists())
+        self.assertIsNotNone(demo.sender.returncode)
+
+
 class UnityCliTests(unittest.TestCase):
     def run_result(self, code, out):
         return mock.Mock(return_value=mock.Mock(returncode=code, stdout=out, stderr=""))

@@ -8,8 +8,9 @@
 
 - 이 프로젝트 경로를 연 에디터가 있으면 그 에디터를 쓰고, 없으면 `unity open`으로 연다.
   다른 체크아웃(main이나 다른 워크트리)의 에디터는 건드리지 않는다. 모든 명령에 --project-path를 준다.
-- 끝나는 때: Ctrl+C(SIGTERM, 터미널 창을 닫는 SIGHUP도 같다), --duration이 지남, 에디터에서 Play를 끔,
-  에디터나 송신기가 꺼짐.
+- 끝나는 때: Ctrl+C, SIGTERM, SIGHUP(터미널 창을 닫음), --duration이 지남, 에디터에서 Play를 끔,
+  에디터나 송신기가 꺼짐. 셋 다 같은 정리 경로로 간다. 정리는 요청 파일과 송신기를 먼저 치우고, 터미널이
+  닫혀 출력이 실패(OSError)해도 멈추지 않는다.
   끝나면 송신기를 멈추고, 아직 Play 중이면 Play를 끈다. --batchmode로 이 명령이 연 에디터는 닫는다.
   에디터가 열리는 중에 Ctrl+C를 눌러도 그 batchmode 에디터를 멈춘다. 창이 있는 에디터는 열어 둔다.
 - 결함 옵션(--seed, --fault-dropout, --fault-occlusion, --fault-jitter)은 송신기에 그대로 넘긴다.
@@ -74,6 +75,24 @@ STAGE_FAILURES = ("[Stage] avatar files missing", "[Stage] failed")
 
 READY_TIMEOUT = 180.0  # 초. 첫 Play는 아바타 두 명을 불러오느라 수십 초 걸릴 수 있다
 POLL_INTERVAL = 1.0
+
+
+def say(*args, **kwargs):
+    """print. 터미널이 닫혀(SIGHUP 뒤) 출력이 OSError(EIO 등)를 내면 버린다. 정리를 막지 않으려는 것이다."""
+    try:
+        print(*args, **kwargs)
+    except OSError:
+        pass
+
+
+def quiet(out):
+    """출력 함수가 OSError를 내도 그 줄만 버리고 넘어가게 감싼다."""
+    def call(*args, **kwargs):
+        try:
+            out(*args, **kwargs)
+        except OSError:
+            pass
+    return call
 
 
 class DemoError(Exception):
@@ -218,7 +237,7 @@ class UnityCli:
             proc.wait(timeout=5)  # 끝난 CLI를 거둔다
         except subprocess.TimeoutExpired:
             pass
-        print("열던 batchmode 에디터를 멈췄다.")
+        say("열던 batchmode 에디터를 멈췄다.")
 
     def _stop_group(self, proc, sig, timeout):
         """그룹에 sig를 보내고 그룹이 빌 때까지 기다린다. 비면 True."""
@@ -257,7 +276,7 @@ class UnityCli:
 
 
 class Demo:
-    def __init__(self, cli, root, clip, port, batchmode, out=print, clock=time.monotonic,
+    def __init__(self, cli, root, clip, port, batchmode, out=say, clock=time.monotonic,
                  sleep=time.sleep, popen=subprocess.Popen, fault_args=(), control_port=0,
                  input_kind=None, request_path=INPUT_REQUEST):
         self.cli = cli
@@ -267,7 +286,7 @@ class Demo:
         self.clip = Path(clip)
         self.port = port
         self.batchmode = batchmode
-        self.out = out
+        self.out = quiet(out)
         self.clock = clock
         self.sleep = sleep
         self.popen = popen
@@ -410,6 +429,8 @@ class Demo:
 
     # 끝
     def cleanup(self):
+        # 요청 파일과 송신기를 먼저 정리한다. 출력은 그 뒤이고, 터미널이 닫혀 실패해도 넘어간다(self.out).
+        self.remove_input_request()
         if self.sender is not None and self.sender.poll() is None:
             self.sender.send_signal(signal.SIGINT)  # 송신기는 Ctrl+C로 보낸 수를 찍고 끝난다
             try:
@@ -422,7 +443,6 @@ class Demo:
         if self.sender_log is not None:
             self.sender_log.close()
             self.sender_log = None
-        self.remove_input_request()
         if self.started_play:
             try:
                 self.cli.command("editor.playmode", "stop")
@@ -450,8 +470,12 @@ def fault_args(args):
     return out
 
 
-def _stop(*_):
-    raise KeyboardInterrupt()
+class StopSignal(KeyboardInterrupt):
+    """SIGTERM, SIGHUP. Ctrl+C(KeyboardInterrupt)와 같은 정리 경로로 간다."""
+
+
+def _stop(signum, _frame):
+    raise StopSignal(signal.Signals(signum).name)
 
 
 # SIGTERM과 SIGHUP(터미널 창을 닫음)도 Ctrl+C처럼 정리하고 끝낸다. 송신기를 멈추고 요청 파일을 지운다.
@@ -512,14 +536,16 @@ def main(argv=None):
         if args.capture:
             demo.capture(args.capture)
         demo.watch(args.duration)
+    except StopSignal as e:
+        demo.stop_reason = str(e)
     except KeyboardInterrupt:
         demo.stop_reason = "Ctrl+C"
     except DemoError as e:
-        print(f"오류: {e}", file=sys.stderr)
+        say(f"오류: {e}", file=sys.stderr)
         code = 1
     finally:
         if demo.stop_reason:
-            print(f"끝낸다: {demo.stop_reason}")
+            say(f"끝낸다: {demo.stop_reason}")
         demo.cleanup()
     return code
 
