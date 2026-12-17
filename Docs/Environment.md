@@ -40,7 +40,7 @@
 
 - 함께 깔리는 패키지: absl-py, matplotlib, sounddevice, pillow 등 16개.
 - 카메라 권한은 추적기를 띄운 앱이 받는다. 다른 앱 안의 터미널에서 돌리면 그 앱에 묻는다. 이슈 #167에서는 에이전트 앱 안의 터미널에서 돌려 그 앱에 권한을 줬다. 녹화하는 날 데모(`run_demo.py --demo-script`)도 권한을 받은 앱에서 띄워야 하고, 그 앱에 디렉터 컷용 손쉬운 사용 권한도 준다. 첫 실행은 권한 창 때문에 카메라를 열지 못하고 끝나니 한 번 더 돌린다.
-- 30초 실행(`Tools/webcam/.venv/bin/python Tools/webcam_tracker.py --duration 30`, 사람이 카메라 앞에서 고개와 팔을 움직임): 29초 동안 878프레임(30.3 fps), 얼굴과 몸을 잡은 비율 모두 100%, 캡처→보냄 평균 25.3 ms, 최대 103.4 ms(시작 2초 안), 그 뒤 최대 29.1 ms. CPU 위임.
+- 30초 실행(`Tools/webcam/.venv/bin/python Tools/webcam_tracker.py --duration 30`, 사람이 카메라 앞에서 고개와 팔을 움직임): 29초 동안 878프레임(30.3 fps), 얼굴과 몸을 잡은 비율 모두 100%, 캡처→보냄 평균 25.3 ms, 최대 103.4 ms(시작 2초째), 처음 3초가 지난 뒤로는 최대 29.1 ms. CPU 위임.
 
 - UniVRM 불러오기 테스트는 받은 샘플을 쓴다. 먼저 `python3 Tools/fetch_avatars.py`를 실행하고, 샘플이 없으면 그 테스트는 건너뛴다(Ignored). URP 프로젝트에서는 MToon이 `VRM10/Universal Render Pipeline/MToon10` 셰이더로 자동으로 바뀐다.
 - 무대 아바타는 불러올 때 MToon10에서 Unity Toon Shader로 바뀐다(`StageAvatarLoader`, #131). 그래서 `MToonOutlineRenderFeature`는 `PC_Renderer`, `Mobile_Renderer`에서 뗐다(뗀 메뉴는 할 일이 끝나 #30에서 지웠다). UniVRM 기본 경로로 불러온 MToon10 아바타(`AvatarPackageSmokeTests`의 Seed-san)는 이제 외곽선이 그려지지 않는다.
