@@ -96,10 +96,21 @@ namespace VirtualLive.Cleanup
         /// <summary>How far the standby pose lowers each upper arm from the T-pose, in degrees.</summary>
         public const float StandbyArmDownDegrees = 75f;
 
+        /// <summary>
+        /// The standby pose's hips height, in standard-frame meters (#196): the standing hips height of
+        /// the normalized rig that retargeting scales from (<c>NormalizedHumanoidRig.HipsHeight</c>,
+        /// 0.92 m), where a straight-legged pose has its feet on the floor. Only x and z keep the value
+        /// shown when the blend in starts, so a request from a crouch stands the avatars up instead of
+        /// pushing straight legs through the floor. Cleanup does not reference retargeting, so the
+        /// value is repeated here and a test keeps the two equal.
+        /// </summary>
+        public const float StandbyHipsHeight = 0.92f;
+
         const int BoneCount = MotionFrame.BoneCount;
 
         // 대기 자세: 팔을 내린 차렷. 나머지 뼈는 T 자세(단위 회전)다. 정규화 프레임은 +Z를 보고 왼팔이 -X를
-        // 가리키므로, 위팔을 Z축으로 돌려 내린다(왼쪽 +, 오른쪽 -). 엉덩이 위치는 넘어갈 때의 값을 쓴다.
+        // 가리키므로, 위팔을 Z축으로 돌려 내린다(왼쪽 +, 오른쪽 -). 엉덩이의 x, z는 넘어갈 때의 값을, 높이는
+        // 선 자세의 높이(StandbyHipsHeight)를 쓴다.
         static readonly Quaternion[] s_standby = BuildStandbyPose();
 
         static Quaternion[] BuildStandbyPose()
@@ -268,7 +279,8 @@ namespace VirtualLive.Cleanup
         /// from what the stage shows into the standby pose over <see cref="StandbyBlendSeconds"/> and
         /// stays there, whatever the input does, until it is switched off; off, it blends into the
         /// current input over <see cref="BlendSeconds"/>. Switched back during a blend, it turns around
-        /// from where it got to. The hips position is the one shown when the blend in starts.
+        /// from where it got to. The hips keep the x and z shown when the blend in starts and rise or
+        /// sink to <see cref="StandbyHipsHeight"/> with the rest of the pose.
         /// Independent of <see cref="Enabled"/>, and <see cref="Reset"/> keeps it.
         /// </summary>
         public bool Standby
@@ -483,7 +495,8 @@ namespace VirtualLive.Cleanup
             {
                 _captureStandbyHips = false;
                 _hasStandbyHips = IsFinite(_stage.HipsPosition);
-                if (_hasStandbyHips) _standbyHips = _stage.HipsPosition;
+                // x, z는 보이던 자리, 높이는 선 자세(#196): 웅크린 채 눌러도 편 다리가 바닥을 뚫지 않는다.
+                if (_hasStandbyHips) _standbyHips = new Vector3(_stage.HipsPosition.x, StandbyHipsHeight, _stage.HipsPosition.z);
             }
             StepStandby(now);
             destination.CopyFrom(_stage);
@@ -528,7 +541,7 @@ namespace VirtualLive.Cleanup
         }
 
         // destination holds what the stage shows (_stage). Slerps every bone toward the standby pose
-        // and lerps the hips toward the held position. A bone the stage never got starts at the T-pose
+        // and lerps the hips toward the standby hips (held x, z; standing height). A bone the stage never got starts at the T-pose
         // (identity), where the avatar's rig rests.
         static void ApplyStandby(MotionFrame destination, float mix, bool hasHips, Vector3 hips)
         {

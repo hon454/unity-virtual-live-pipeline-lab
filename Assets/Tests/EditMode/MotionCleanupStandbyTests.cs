@@ -3,6 +3,7 @@ using NUnit.Framework;
 using UnityEngine;
 using VirtualLive.Cleanup;
 using VirtualLive.Input;
+using VirtualLive.Retarget;
 
 namespace VirtualLive.Tests
 {
@@ -102,8 +103,11 @@ namespace VirtualLive.Tests
             Assert.That(cleanup.StandbyWeight, Is.Zero);
         }
 
+        // 대기 자세의 엉덩이: x, z는 넘어가기 시작할 때 보인 값, 높이는 선 자세(#196).
+        static Vector3 StandbyHips(Vector3 shown) => new Vector3(shown.x, MotionCleanup.StandbyHipsHeight, shown.z);
+
         // 넘어가는 동안: 1초에 걸쳐 섞고, 한 프레임 회전 변화는 20° 이하다. 끝나면 대기 자세 그대로고 엉덩이는
-        // 넘어가기 시작할 때 보인 위치다. 입력은 그동안 계속 움직인다.
+        // 넘어가기 시작할 때 보인 x, z에 선 자세의 높이다. 입력은 그동안 계속 움직인다.
         [TestCase(true, true)]
         [TestCase(true, false)]
         [TestCase(false, false)]
@@ -142,8 +146,8 @@ namespace VirtualLive.Tests
             Assert.That(maxHipsStep, Is.LessThan(0.05f), "the hips settle without a jump");
             Assert.That(cleanup.StandbyWeight, Is.EqualTo(1f));
             Assert.That(MaxAngleToStandby(output), Is.LessThan(0.01f), "after 1 s the stage shows the standby pose");
-            Assert.That(Vector3.Distance(output.HipsPosition, hipsAtRequest), Is.LessThan(0.03f),
-                "the hips stay where they were when the request came (within one frame of dance)");
+            Assert.That(Vector3.Distance(output.HipsPosition, StandbyHips(hipsAtRequest)), Is.LessThan(0.03f),
+                "the hips keep x, z from when the request came (within one frame of dance) at the standing height");
         }
 
         // 입력이 끊긴 동안 켜도 넘어간다: 새 프레임이 없어도 섞는 동안은 읽을 때마다 프레임을 낸다.
@@ -170,7 +174,8 @@ namespace VirtualLive.Tests
             }
             Assert.That(effective.MaxStep, Is.LessThanOrEqualTo(StepLimit));
             Assert.That(MaxAngleToStandby(output), Is.LessThan(0.01f));
-            Assert.That(Vector3.Distance(output.HipsPosition, held), Is.LessThan(1e-4f), "the hips keep the held position");
+            Assert.That(Vector3.Distance(output.HipsPosition, StandbyHips(held)), Is.LessThan(1e-4f),
+                "the hips keep the held x, z at the standing height");
             // 다 넘어간 뒤에는 보일 것이 새로 없다. 클린업이 켜져 있으면 메운 프레임이 대기 자세로 나온다.
             if (clean) Assert.That(cleanup.TryRead(source, 121 * Dt, output) && MaxAngleToStandby(output) < 0.01f, Is.True);
             else Assert.That(cleanup.TryRead(source, 121 * Dt, output), Is.False);
@@ -291,6 +296,75 @@ namespace VirtualLive.Tests
                 Assert.That(MaxAngleToStandby(output), Is.LessThan(0.01f), $"frame {i}");
             }
             Assert.That(cleanup.Standby, Is.True);
+        }
+
+        // 대기 자세의 높이는 리타기팅이 기준으로 삼는 정규화 리그의 선 높이와 같다(클린업은 리타기팅을 참조하지 않아 값을 따로 둔다).
+        [Test]
+        public void StandbyHipsHeight_IsTheNormalizedRigsStandingHeight()
+        {
+            Assert.That(MotionCleanup.StandbyHipsHeight, Is.EqualTo(NormalizedHumanoidRig.HipsHeight));
+        }
+
+        // 웅크린 입력(엉덩이 0.45 m)에서 켜면(#196): 엉덩이 높이가 다른 값과 같이 1초 동안 선 높이로 올라가고 x, z는
+        // 마지막 값 그대로다. 끄면 0.3초 동안 웅크린 입력의 높이로 돌아간다.
+        [TestCase(true)]
+        [TestCase(false)]
+        public void SwitchingOn_FromACrouch_RaisesTheHipsToStandingHeightOverOneSecond(bool clean)
+        {
+            var cleanup = new MotionCleanup { Enabled = clean };
+            var output = new MotionFrame();
+            var crouch = new Vector3(0.3f, 0.45f, -0.4f);
+            var crouchSource = new CrouchSource(crouch);
+            for (var i = 0; i < 30; i++) Assert.That(cleanup.TryRead(crouchSource, i * Dt, output), Is.True);
+            Assert.That(output.HipsPosition.y, Is.EqualTo(crouch.y).Within(1e-5f), "crouching before the request");
+
+            cleanup.Standby = true;
+            var lastY = output.HipsPosition.y;
+            var maxStep = 0f;
+            for (var i = 30; i <= 60; i++)
+            {
+                Assert.That(cleanup.TryRead(crouchSource, i * Dt, output), Is.True);
+                Assert.That(output.HipsPosition.x, Is.EqualTo(crouch.x).Within(1e-5f), $"read {i}: x stays");
+                Assert.That(output.HipsPosition.z, Is.EqualTo(crouch.z).Within(1e-5f), $"read {i}: z stays");
+                Assert.That(output.HipsPosition.y, Is.GreaterThanOrEqualTo(lastY - 1e-6f), $"read {i}: the hips only rise");
+                maxStep = Mathf.Max(maxStep, output.HipsPosition.y - lastY);
+                lastY = output.HipsPosition.y;
+                if (i == 45) Assert.That(output.HipsPosition.y, Is.InRange(crouch.y + 0.1f, MotionCleanup.StandbyHipsHeight - 0.1f),
+                    "halfway up at 0.5 s");
+            }
+            Assert.That(output.HipsPosition.y, Is.EqualTo(MotionCleanup.StandbyHipsHeight).Within(1e-5f), "standing after 1 s");
+            // smoothstep의 가장 가파른 곳은 평균의 1.5배: 0.47 m / 30프레임 × 1.5 ≈ 2.4 cm.
+            Assert.That(maxStep, Is.LessThan(0.03f), "the hips rise without a jump");
+
+            // 끄면 0.3초(9프레임) 동안 지금 입력(웅크림)으로 돌아간다.
+            cleanup.Standby = false;
+            for (var i = 61; i <= 70; i++) Assert.That(cleanup.TryRead(crouchSource, i * Dt, output), Is.True);
+            Assert.That(cleanup.StandbyWeight, Is.Zero);
+            Assert.That(Vector3.Distance(output.HipsPosition, crouch), Is.LessThan(1e-5f), "back to the crouching input after 0.3 s");
+        }
+
+        // 엉덩이를 고정한 낮은 자리에 두고 뼈는 T 자세로 내는 소스(높이만 본다).
+        sealed class CrouchSource : IMotionSource
+        {
+            readonly Vector3 _hips;
+            uint _sequence;
+            public CrouchSource(Vector3 hips) => _hips = hips;
+            public MotionSourceStatus Status => MotionSourceStatus.Receiving;
+            public string SourceId => "crouch";
+
+            public bool TryReadLatest(MotionFrame destination)
+            {
+                destination.Clear();
+                destination.SourceId = SourceId;
+                destination.Sequence = ++_sequence;
+                destination.SourceTime = _sequence * Dt;
+                for (var b = 0; b < MotionFrame.BoneCount; b++)
+                    destination.SetBone((HumanBodyBones)b, Quaternion.identity, 1f);
+                destination.HipsPosition = _hips;
+                return true;
+            }
+
+            public void Dispose() { }
         }
 
         // 아직 아무 자세도 보이지 않았으면 섞을 것이 없어 읽기는 실패한다(예외 없음).
