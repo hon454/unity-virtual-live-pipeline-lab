@@ -300,6 +300,7 @@ namespace VirtualLive.Stage
                 Debug.LogWarning("[Stage] URP depth priming is on; Unity Toon Shader outlines will not draw.");
 
             Rig = StageBuilder.BuildEnvironment(transform);
+            Rig.LateStep.Retargeter = Retargeter; // 첫 프레임 전에는 불러온 아바타를 숨기고 보정을 돌리지 않는다(#204)
             var avatarRoot = Rig.Root.transform.Find("Avatars");
 
             foreach (var spec in StageLayout.Avatars)
