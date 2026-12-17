@@ -317,6 +317,48 @@ UDP로 받는 어댑터는 `VirtualLive.Input.Udp`의 `UdpFrameReceiver<TFrame>`
 
 **나쁜 값:** NaN, 무한대, 크기가 거의 0인 쿼터니언은 그 뼈의 마지막 정상 회전을 지키고 그 뼈를 받지 않은 것으로 돌려 신뢰도 0이다. 다음 정상 값이 오면 돌아온다. 크기가 1이 아닌 쿼터니언은 정규화한다. 유한하지 않은 Hips 위치와 `Root/Pos` 위치, 나쁜 `Root/Pos` 회전은 마지막 값을 지킨다. 깨진 OSC 입력은 위 규칙대로 버린다. 어떤 경우에도 예외와 프레임마다의 할당이 없다(불변식 5).
 
+## 웹캠 어댑터
+
+`VirtualLive.Input.Webcam`의 파일 하나(`Webcam/WebcamUdpMotionSource.cs`)가 웹캠 추적기의 webcam stream 패킷(위 "UDP 패킷")을 표준 모션 프레임으로 바꾼다(#168). 공통 UDP 코드, 표준 프레임(`FaceFrame`의 블렌드셰이프 순서 주석만 채웠다), 다른 어댑터, 클린업, 리타기팅, 무대는 고치지 않았다(불변식 1). MediaPipe 점 번호, 블렌드셰이프 이름 순서, 카메라 축에 관한 지식은 이 파일 밖으로 나가지 않는다(불변식 2).
+
+- `WebcamUdpMotionSource`(`IMotionSource`): 공통 수신기를 하나 들고(기본 포트 39700, 소스 ID `webcam`, 끊김 0.25초, 받는 주소 기본 루프백) 패킷 처리기만 더한다. 읽힌 패킷은 사람이나 얼굴이 없어도 모두 `UsableFrame`이다(추적기가 돌고 있다는 뜻이다). 변환은 메인 스레드의 `TryReadLatest`에서 한다. `Mirror`(아래)는 생성자와 속성으로 바꾼다.
+- `WebcamPacket.TryRead`(수신 스레드): 매직 `VLWC`, 버전 1, 알려진 표시 비트, 소스 ID가 어댑터의 것과 같은지, 몸 점 수와 블렌드셰이프 수가 표시와 맞는지, 길이가 꼭 맞는지(남는 바이트 포함)를 본다. 하나라도 틀리면 예외 없이 버린다. 값은 거르지 않는다(변환이 거른다). 할당이 없다. 받는 버퍼는 2048바이트라 가장 긴 패킷(1017바이트)보다 길게 잘린 데이터그램이 맞는 패킷으로 보이지 않는다.
+- `WebcamFrameConverter`(메인 스레드): 점 → 뼈 표(`BoneMap`), 좌표계와 거울, 신뢰도, 얼굴 칸, 나쁜 값 처리를 한다. EditMode에서 따로 테스트한다.
+
+**점 → 뼈 표:** 부모부터 적었다. 각 뼈의 정규화 로컬 회전은 표의 부모 뼈의 정규화 세계 회전에 대한 상대값이다.
+
+| 뼈 | 부모 | 세우는 점 | 방법 |
+| --- | --- | --- | --- |
+| `Spine`, `Chest` | `Hips`, `Spine` | 두 어깨(11, 12), 보이면 두 엉덩이(23, 24) | 몸통 세계 회전을 둘이 절반씩 나눈다. 어깨선(오른쪽 − 왼쪽)이 T자세의 +X로 정확히 가고, 두 엉덩이의 visibility·presence가 모두 0.5 이상이면 엉덩이 가운데 → 어깨 가운데 선이 기울기(앞뒤 숙임)를 준다. 엉덩이가 보이지 않으면 T자세 어깨선에서 가장 작게 돌린 회전이다 |
+| `Left/RightUpperArm` | `Chest` | 어깨 → 팔꿈치(11→13, 12→14) | T자세 방향(왼쪽 -X, 오른쪽 +X)에서 가장 작게 돌린 회전(비틀림 0) |
+| `Left/RightLowerArm` | `UpperArm` | 팔꿈치 → 손목(13→15, 14→16) | 같다 |
+| `Left/RightHand` | `LowerArm` | 손목, 검지, 새끼(15·19·17, 16·20·18) | 손목 → 검지·새끼 가운데가 T자세 방향, 새끼 → 검지가 T자세의 +Z(손바닥 아래)로 가는 회전 |
+| `Neck`, `Head` | `Chest`, `Neck` | 얼굴 변환 행렬 | 행렬의 회전을 가슴 기준으로 바꾼 뒤 둘이 절반씩 나눈다 |
+
+- 표에 없는 뼈는 identity다. `Hips`, `UpperChest`, 두 `Shoulder`는 T자세에 서 있는 상체로 보고 신뢰도 1이다. 다리, 발, 발가락, 손가락, 눈, 턱은 신뢰도 0이다.
+- **엉덩이:** 위치는 고정값 (0, 0.92, 0) 미터다. 리타기팅의 정규화 리그가 서 있는 높이(`NormalizedHumanoidRig.HipsHeight`)와 같다. 웹캠은 믿을 만한 엉덩이 위치를 내지 못하고, 패킷의 세계 좌표는 원점이 엉덩이 가운데라서 이동을 싣지 않는다. 회전은 identity다.
+
+**좌표계와 거울 가정:** 사람은 카메라를 보고 서 있고, 카메라 영상은 뒤집지 않았다(위 "UDP 패킷"). 그래서 MediaPipe의 `left_*` 점은 그 사람의 왼쪽(화면 오른쪽, x > 0)이다. 몸 점은 x 화면 오른쪽, y 아래, z 화면 안쪽이고, 얼굴 변환 행렬은 카메라 공간(x 오른쪽, y 위, z 카메라 쪽)이다. 아바타의 정규화 공간은 +Z 정면, 왼쪽 -X, Y 위다.
+
+- 거울 켬(`Mirror = true`, 기본): 사람이 오른팔을 들면 아바타도 오른팔을 든다. 몸 점 (x, y, z)는 (-x, -y, -z), 얼굴 축 (x, y, z)는 (-x, y, z)가 된다.
+- 거울 끔: 아바타가 사람의 거울상이다(사람이 오른팔을 들면 아바타는 왼팔). 왼쪽·오른쪽 점과 `Left`·`Right` 블렌드셰이프를 바꾸고 X 부호를 되돌린다.
+- 회전은 엔진 호출(`LookRotation` 등) 없이 직접 만든다. 퇴화한 입력에서 엔진이 경고를 찍지 않게 하려는 것이다.
+
+**비틀림 한계:** 두 점은 뼈 축 둘레 회전을 정하지 못한다. 위팔과 아래팔은 T자세 방향에서 가장 작게 돌린 회전이라 축 둘레 비틀림이 0이다. 손의 굴림(검지·새끼 점)은 손 뼈에 실리므로 아래팔의 비틀림이 손목에서 한꺼번에 보인다. 몸통도 엉덩이가 보이지 않으면 어깨선만으로 세워 앞뒤 숙임이 0이다.
+
+**신뢰도:** 표의 뼈는 그 뼈를 세운 점들의 visibility와 presence 중 가장 작은 값이다(0\~1, 몸통은 엉덩이를 썼을 때만 엉덩이 점도 넣는다). 얼굴 행렬로 세운 `Neck`, `Head`는 행렬이 정상이면 1이다. 낮은 신뢰도도 회전은 그대로 싣는다. 무엇을 믿을지는 클린업이 정한다(이슈 #165).
+
+**얼굴 칸:** 얼굴이 있는 패킷에서만 `HasData`가 true다. 얼굴이 없으면 얼굴 칸을 비우고(`FaceFrame.Clear`), `Neck`·`Head`는 마지막 정상 회전과 신뢰도 0이다.
+
+- 블렌드셰이프 순서(`FaceFrame.BlendShapes`)는 ARKit 이름 52개를 서수(대소문자 구분 알파벳) 순으로 놓은 것이다: 0 `browDownLeft`, 1 `browDownRight`, … 50 `noseSneerRight`, 51 `tongueOut`. 목록은 `WebcamFrameConverter.ArkitBlendShapeNames`에 있다. MediaPipe가 내는 51개가 0\~50 자리, 내지 않는 `tongueOut`이 마지막이다.
+- 자리는 이름으로 찾는다. 패킷 순서(`WebcamPacket.BlendShapeNames`, `webcam_stream.BLENDSHAPE_NAMES`)의 `_neutral`은 버리고, 패킷에 없는 이름(`tongueOut`)은 0이다. 값은 0\~1로 자른다.
+- `HeadRotation`: 얼굴 변환 행렬의 회전(Y, Z 열만 쓰고 크기와 이동은 버린다)을 위 축 가정으로 바꾼 정규화 세계 회전이다. 행렬이 나쁘면 지킨 `Head`의 세계 회전이다.
+- `Gaze`(머리 공간 단위 벡터): 두 눈의 `eyeLookIn/Out/Up/Down` 블렌드셰이프를 평균해, 1일 때 옆으로 30°, 위아래로 20°인 방향이다.
+
+**헤더:** 시퀀스는 패킷의 시퀀스, t0(`SourceTime`)은 추적기 기기의 벽시계(카메라 프레임 읽기가 끝난 때)를 초로 바꾼 값이다. t1은 무대 기기의 `MotionClock`이라 두 시계가 달라 t1 − t0은 뜻을 갖지 않는다. 클린업은 t0의 차이만 쓴다.
+
+**나쁜 값:** 표의 뼈를 세울 점이 없거나(몸 없음, 얼굴 없음), 좌표·visibility·presence가 유한하지 않거나, 두 점이 거의 겹치거나(0.1 mm 안) 방향 둘이 거의 나란해 회전을 세울 수 없거나, 얼굴 행렬이 유한하지 않거나 크기가 거의 0이면, 그 뼈는 마지막 정상 로컬 회전과 신뢰도 0이다. 정상 값이 아직 없었으면 identity다. 그 뼈의 세계 회전은 부모 세계 회전 × 지킨 로컬 회전으로 다시 세워, 자식 뼈는 그 기준으로 계산해 그대로 신뢰도를 가진다. 유한하지 않은 블렌드셰이프는 그 자리의 마지막 정상 값을 지킨다. 어떤 경우에도 예외와 프레임마다의 할당이 없다(불변식 5).
+
 ## 불변식
 
 PR 검증과 마일스톤 검토의 기준이다. 어기는 PR은 반려한다.
@@ -336,7 +378,7 @@ PR 검증과 마일스톤 검토의 기준이다. 어기는 PR은 반려한다.
 | 입력 프로세스 → Unity | UDP joint stream(위 "UDP 패킷", 기본 39600), [ADR-0001](Decisions/0001-motion-input-wire-format.md) | 코덱·BVH 송신기·BVH 어댑터 있음 |
 | 입력 프로세스 → Unity(MVN 형식) | UDP MVN 실시간 스트림 자세 메시지 02(`MXTP02`, big-endian, 분절 23개 × 32바이트, 기본 9763). 같은 녹화 클립을 BVH 송신기의 결함 단계 뒤에서 이 형식으로 바꾼다. 송신 쪽 매핑과 축 가정은 `Tools/mvn_udp_sender.py` 머리 설명, 받는 쪽은 아래 "MVN 어댑터" | `Tools/mvn_udp_sender.py`, `Tools/mvn_stream.py`, `Tools/mvn_receive.py`, MVN 어댑터(아래 "MVN 어댑터"), 무대 연결(`run_demo.py --input mvn`, 위 "운영자 콘솔"의 입력 고르기) 있음 |
 | 입력 프로세스 → Unity(VMC 형식) | OSC 1.0 over UDP(기본 39539). 프레임마다 `/VMC/Ext/OK 1`, `/VMC/Ext/T`, `/VMC/Ext/Root/Pos`, 뼈마다 `/VMC/Ext/Bone/Pos`(`HumanBodyBones` 이름, Unity 좌표계 정규화 로컬 회전)를 1500바이트 이하 번들 여러 개로 보낸다. 같은 녹화 클립을 BVH 송신기의 결함 단계 뒤에서 이 형식으로 바꾸고, 가림은 그 뼈의 `Bone/Pos`를 뺀다. 송신 쪽 매핑과 축 가정은 `Tools/vmc_udp_sender.py` 머리 설명 | `Tools/vmc_udp_sender.py`, `Tools/vmc_osc.py`, `Tools/vmc_receive.py`, 교차 고정값(`Tools/make_vmc_fixture.py`), VMC 어댑터(위 "VMC 어댑터", 기본 39539, 받는 주소 기본 루프백), 무대 연결(`run_demo.py --input vmc`, 위 "운영자 콘솔"의 입력 고르기) 있음 |
-| 웹캠 추적기 → Unity | UDP webcam stream(`VLWC`, 버전 1, 위 "UDP 패킷", 기본 39700 가안). MediaPipe Pose Landmarker 세계 좌표 33점과 visibility·presence, Face Landmarker 블렌드셰이프 52개와 얼굴 변환 행렬을 그대로 보낸다. 매핑과 좌표계 변환은 어댑터가 한다 | `Tools/webcam_tracker.py`, `Tools/webcam_stream.py`, `Tools/fetch_webcam_models.py`, 합성 고정값(`Assets/Tests/EditMode/Fixtures/make_webcam_fixture.py`) 있음. 이 맥에서 실제 카메라로 돌리기 (계획, 이슈 #167), 웹캠 어댑터 (계획, 이슈 #168) |
+| 웹캠 추적기 → Unity | UDP webcam stream(`VLWC`, 버전 1, 위 "UDP 패킷", 기본 39700 가안). MediaPipe Pose Landmarker 세계 좌표 33점과 visibility·presence, Face Landmarker 블렌드셰이프 52개와 얼굴 변환 행렬을 그대로 보낸다. 매핑과 좌표계 변환은 어댑터가 한다 | `Tools/webcam_tracker.py`, `Tools/webcam_stream.py`, `Tools/fetch_webcam_models.py`, 합성 고정값(`Assets/Tests/EditMode/Fixtures/make_webcam_fixture.py`), 웹캠 어댑터(위 "웹캠 어댑터", 기본 39700, 소스 ID `webcam`, 받는 주소 기본 루프백) 있음. 이 맥에서 실제 카메라로 돌리기 (계획, 이슈 #167), 아바타 표정 적용 (계획, 이슈 #169), 무대 연결 (계획, 이슈 #170) |
 | 운영자 콘솔 → 녹화 모캡 송신기 | 결함 제어. 루프백 UDP(기본 39601, `--control-port`)에 ASCII 명령 한 줄, 응답 한 줄(위 "UDP 패킷"의 결함 켜기·끄기, "운영자 콘솔"의 결함 칸) | `SenderFaultControl`, `Tools/sender_control.py` 있음 |
 | Unity → OBS | Syphon(KlakSyphon), 무대 카메라만(아래 "송출") | `StageOutput` 있음. 같은 프로세스의 Syphon 클라이언트로 받는 테스트 있음 |
 | Unity → VMC 받는 도구 | OSC 1.0 over UDP(기본 127.0.0.1:39539, 기본 꺼짐). 리타기터가 입힌 Unity 프레임마다 `/VMC/Ext/OK 1`, `/VMC/Ext/T`, `/VMC/Ext/Root/Pos`, 신뢰도가 있는 뼈마다 `/VMC/Ext/Bone/Pos`(`HumanBodyBones` 이름, 정규화 로컬 회전)를 1500바이트 이하 번들 여러 개로 보낸다(위 "송출"의 "VMC 출력") | `VmcMotionOutput` 있음. VMC 어댑터로 되받아 같은 자세인지 보는 테스트 있음. 장면에는 없음 |

@@ -98,8 +98,9 @@ namespace VirtualLive.Input
     }
 
     /// <summary>
-    /// Face part of the standard frame. Only the slots exist for now; the webcam adapter (M3)
-    /// defines the blend shape order (ARKit names, 52 values in [0, 1]) when it fills them.
+    /// Face part of the standard frame. <see cref="BlendShapes"/> holds 52 values in [0, 1] for the
+    /// ARKit blend shape names in ordinal order: 0 browDownLeft, 1 browDownRight, … 50 noseSneerRight,
+    /// 51 tongueOut (the full list is WebcamFrameConverter.ArkitBlendShapeNames, set by the webcam adapter).
     /// </summary>
     public sealed class FaceFrame
     {
