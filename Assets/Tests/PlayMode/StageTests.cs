@@ -11,6 +11,7 @@ using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.TestTools;
 using VirtualLive.Input;
+using VirtualLive.Retarget;
 using VirtualLive.Stage;
 using Object = UnityEngine.Object;
 
@@ -60,7 +61,19 @@ namespace VirtualLive.Tests
             PlayModeTestSupport.IgnoreIfStageAvatarsMissing(bootstrap);
             yield return bootstrap.Build();
             Assert.That(bootstrap.Status, Is.EqualTo(StageStatus.Ready));
+            // 첫 프레임 전에는 무대가 아바타를 그리지 않는다(#204). 입력 없이 조명과 구도를 재는 테스트를 위해
+            // T자세 프레임 하나를 입혀 아바타를 세운다. 입력을 넣는 테스트는 그 뒤 자기 프레임으로 덮는다.
+            if (!bootstrap.Retargeter.HasPose) bootstrap.Retargeter.Apply(TPoseFrame());
             for (var i = 0; i < SettleFrames; i++) yield return null;
+        }
+
+        // 모든 뼈가 단위 회전이고 엉덩이가 정규화 리그의 선 높이인 표준 프레임(정규화 리그의 T자세).
+        static MotionFrame TPoseFrame()
+        {
+            var frame = new MotionFrame { SourceId = "stage-test-tpose" };
+            for (var i = 0; i < MotionFrame.BoneCount; i++) frame.SetBone((HumanBodyBones)i, Quaternion.identity, 1f);
+            frame.HipsPosition = new Vector3(0f, NormalizedHumanoidRig.HipsHeight, 0f);
+            return frame;
         }
 
         [UnityTest]
