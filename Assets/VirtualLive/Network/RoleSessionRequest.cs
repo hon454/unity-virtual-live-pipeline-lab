@@ -19,11 +19,12 @@ namespace VirtualLive.Network
 
     /// <summary>
     /// Which role a client plays and which shared session it joins. Comes from the command line
-    /// (<c>--role operator|director --session NAME [--impairment PRESET]</c>, a player build) or
-    /// from the launcher's request file (<see cref="FileName"/> under the project's Logs, the
-    /// editor). The optional impairment names a <see cref="PacketImpairment"/> preset the director
-    /// applies to the poses it receives (issue #188); the operator ignores it. Pure C#: the Fusion
-    /// side reads it, and it is tested without the SDK.
+    /// (<c>--role operator|director --session NAME [--impairment PRESET] [--net-log PATH]</c>, a
+    /// player build) or from the launcher's request file (<see cref="FileName"/> under the project's
+    /// Logs, the editor). The optional impairment names a <see cref="PacketImpairment"/> preset the
+    /// director applies to the poses it receives (issue #188); the optional net log is the CSV file
+    /// the director writes its remote numbers to (<see cref="NetCheckLog"/>, issue #189). The
+    /// operator ignores both. Pure C#: the Fusion side reads it, and it is tested without the SDK.
     /// </summary>
     public readonly struct RoleSessionRequest
     {
@@ -31,6 +32,7 @@ namespace VirtualLive.Network
         public const string RoleArgument = "--role";
         public const string SessionArgument = "--session";
         public const string ImpairmentArgument = "--impairment";
+        public const string NetLogArgument = "--net-log";
         public const string OperatorName = "operator";
         public const string DirectorName = "director";
 
@@ -49,17 +51,25 @@ namespace VirtualLive.Network
         /// </summary>
         public readonly string Impairment;
 
-        public RoleSessionRequest(SessionRole role, string sessionName, string from, string impairment = null)
+        /// <summary>CSV path for the director's <see cref="NetCheckLog"/>, or null for no log. Only the director uses it.</summary>
+        public readonly string NetLog;
+
+        public RoleSessionRequest(SessionRole role, string sessionName, string from, string impairment = null, string netLog = null)
         {
             Role = role;
             SessionName = sessionName;
             From = from;
             Impairment = impairment;
+            NetLog = netLog;
         }
 
-        public override string ToString() => Impairment == null
-            ? $"{RoleName(Role)} in session '{SessionName}' (from {From})"
-            : $"{RoleName(Role)} in session '{SessionName}', receive impairment '{Impairment}' (from {From})";
+        public override string ToString()
+        {
+            var text = $"{RoleName(Role)} in session '{SessionName}'";
+            if (Impairment != null) text += $", receive impairment '{Impairment}'";
+            if (NetLog != null) text += $", net log '{NetLog}'";
+            return text + $" (from {From})";
+        }
 
         /// <summary>
         /// The receive-side impairment this request asks of a director: a <see cref="PacketImpairment"/>
@@ -109,7 +119,7 @@ namespace VirtualLive.Network
         }
 
         /// <summary>
-        /// Parses <c>--role R --session S [--impairment P]</c> (also <c>--role=R</c>). No <c>--role</c>
+        /// Parses <c>--role R --session S [--impairment P] [--net-log PATH]</c> (also <c>--role=R</c>). No <c>--role</c>
         /// is no request (false, problem null). An unknown role, a missing or invalid session or an
         /// unknown impairment preset is a problem.
         /// </summary>
@@ -118,18 +128,19 @@ namespace VirtualLive.Network
             request = default;
             problem = null;
             if (args == null) return false;
-            string role = null, session = null, impairment = null;
+            string role = null, session = null, impairment = null, netLog = null;
             for (var i = 0; i < args.Length; i++)
             {
                 if (TryValue(args, ref i, RoleArgument, out var value)) role = value;
                 else if (TryValue(args, ref i, SessionArgument, out value)) session = value;
                 else if (TryValue(args, ref i, ImpairmentArgument, out value)) impairment = value;
+                else if (TryValue(args, ref i, NetLogArgument, out value)) netLog = value;
             }
             if (role == null) return false;
-            return TryMake(role, session, impairment, "command line", out request, out problem);
+            return TryMake(role, session, impairment, netLog, "command line", out request, out problem);
         }
 
-        /// <summary>Reads <c>{"role": "...", "session": "...", "impairment": "..."}</c> (impairment optional). A missing file is no request.</summary>
+        /// <summary>Reads <c>{"role": "...", "session": "...", "impairment": "...", "netLog": "..."}</c> (the last two optional). A missing file is no request.</summary>
         public static bool TryReadFile(string path, out RoleSessionRequest request, out string problem)
         {
             request = default;
@@ -167,10 +178,10 @@ namespace VirtualLive.Network
                 problem = $"[RoleSession] {from} names no role; running without a role session";
                 return false;
             }
-            return TryMake(parsed.role, parsed.session, parsed.impairment, from, out request, out problem);
+            return TryMake(parsed.role, parsed.session, parsed.impairment, parsed.netLog, from, out request, out problem);
         }
 
-        static bool TryMake(string role, string session, string impairment, string from, out RoleSessionRequest request, out string problem)
+        static bool TryMake(string role, string session, string impairment, string netLog, string from, out RoleSessionRequest request, out string problem)
         {
             request = default;
             problem = null;
@@ -196,7 +207,7 @@ namespace VirtualLive.Network
                 }
                 preset = impairment.ToLowerInvariant();
             }
-            request = new RoleSessionRequest(parsedRole, session, from, preset);
+            request = new RoleSessionRequest(parsedRole, session, from, preset, string.IsNullOrWhiteSpace(netLog) ? null : netLog);
             return true;
         }
 
@@ -224,6 +235,7 @@ namespace VirtualLive.Network
             public string role = "";
             public string session = "";
             public string impairment = "";
+            public string netLog = "";
         }
     }
 }

@@ -239,6 +239,50 @@ namespace VirtualLive.Tests
             Assert.That(stage.MotionIsRemote, Is.False);
         }
 
+        // 흔들림 확인(#189): 요청에 net log가 있으면 디렉터가 그 파일에 창마다 한 줄을 쓰고, 세션이 끝나면 닫는다.
+        [UnityTest]
+        public IEnumerator Attach_DirectorWithNetLog_WritesRows_AndClosesTheFile()
+        {
+            var dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "netcheck-" + Guid.NewGuid().ToString("N"));
+            var path = System.IO.Path.Combine(dir, "sub", "net.csv");
+            try
+            {
+                var go = new GameObject("RoleSessionTest netlog stage");
+                _objects.Add(go);
+                var stage = go.AddComponent<StageBootstrap>();
+                stage.BuildOnStart = false;
+                var session = RoleSession.Attach(stage, new RoleSessionRequest(SessionRole.Director, "attach-test", "test", netLog: path));
+                session.enabled = false;
+                Assert.That(session.NetCheck, Is.Not.Null);
+                Assert.That(session.NetCheck.FilePath, Is.EqualTo(System.IO.Path.GetFullPath(path)));
+                var until = Time.realtimeSinceStartup + 1.3f;
+                while (Time.realtimeSinceStartup < until) yield return null;
+                Object.Destroy(session);
+                yield return null;
+                Assert.That(go.GetComponent<NetCheckRecorder>() == null, Is.True, "the recorder goes with the session");
+
+                var lines = System.IO.File.ReadAllLines(path); // 닫혀 있어야 읽힌다
+                Assert.That(lines[0], Is.EqualTo(NetCheckLog.Header));
+                Assert.That(lines.Length, Is.GreaterThanOrEqualTo(2), "one full window and the flushed rest");
+                Assert.That(lines[1].Split(',').Length, Is.EqualTo(NetCheckLog.Header.Split(',').Length));
+            }
+            finally
+            {
+                if (System.IO.Directory.Exists(dir)) System.IO.Directory.Delete(dir, true);
+            }
+
+            // 열 수 없는 경로면 알리고 로그 없이 돈다.
+            var go2 = new GameObject("RoleSessionTest bad netlog stage");
+            _objects.Add(go2);
+            var stage2 = go2.AddComponent<StageBootstrap>();
+            stage2.BuildOnStart = false;
+            LogAssert.Expect(UnityEngine.LogType.Warning, new Regex(@"\[NetCheck\] cannot open the net log"));
+            var session2 = RoleSession.Attach(stage2, new RoleSessionRequest(SessionRole.Director, "attach-test", "test", netLog: "/dev/null/net.csv"));
+            session2.enabled = false;
+            Assert.That(session2.NetCheck, Is.Null);
+            Assert.That(stage2.MotionSource, Is.SameAs(session2.RemoteInput), "the director still dances to the remote input");
+        }
+
         // 오퍼레이터는 무대의 입력을 그대로 둔다.
         [UnityTest]
         public IEnumerator Attach_Operator_KeepsTheStageInput()

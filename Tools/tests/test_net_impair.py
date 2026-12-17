@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 from contextlib import redirect_stdout
 from pathlib import Path
 
@@ -152,13 +153,17 @@ class MainTests(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.state = self.tmp / "state.json"
+        self.marks = self.tmp / "Logs" / "marks.csv"
         self.conf = self.tmp / "pf.conf"
         self.conf.write_text('dummynet-anchor "com.apple/*"\nanchor "com.apple/*"\n')
 
     def main(self, argv, run=None, root=True):
         lines = []
         run = run or FakeRun()
-        code = net_impair.main(argv, run=run, out=lines.append, is_root=root, pf_conf=self.conf, state_path=self.state)
+        if argv and argv[0] in ("on", "off") and not any(x.startswith("--marks") for x in argv):
+            argv = argv + ["--marks", str(self.marks)]
+        code = net_impair.main(argv, run=run, out=lines.append, is_root=root, pf_conf=self.conf, state_path=self.state,
+                               clock=lambda: 1700000000.5, environ={})
         return code, run, "\n".join(lines)
 
     def test_dry_run_prints_commands_and_runs_nothing(self):
@@ -217,6 +222,60 @@ class MainTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.main(["on", "lan"], run=run)
         self.assertFalse(self.state.exists())
+
+
+class MarkTests(unittest.TestCase):
+    """이슈 #189: on·off가 성공하면 표시 파일에 한 줄을 더한다. dry-run과 status, 실패는 남기지 않는다."""
+
+    setUp = MainTests.setUp
+    main = MainTests.main
+
+    def test_on_and_off_leave_marks(self):
+        self.main(["on", "wifi"])
+        self.main(["on", "bad"])
+        _, _, text = self.main(["off"])
+        self.assertEqual(self.marks.read_text().splitlines(), [
+            "wall_time,action,preset",
+            "1700000000.500,on,wifi",
+            "1700000000.500,on,bad",
+            "1700000000.500,off,",
+        ])
+        self.assertIn("표시: 1700000000.500 off", text)
+
+    def test_dry_run_status_and_refusals_leave_no_mark(self):
+        self.main(["on", "wifi", "--dry-run"], root=False)
+        self.main(["status"])
+        self.main(["on", "lan"], root=False)  # root 아님
+        self.conf.write_text("")
+        self.main(["on", "lan"])  # 앵커 자리가 없다
+        self.assertFalse(self.marks.exists())
+
+    def test_empty_marks_option_writes_nothing(self):
+        self.main(["on", "lan", "--marks", ""])
+        self.assertFalse(self.marks.exists())
+        self.assertFalse((self.tmp / "Logs").exists())
+
+    def test_unwritable_marks_only_warn(self):
+        blocker = self.tmp / "file"
+        blocker.write_text("x")
+        code, _, text = self.main(["on", "lan", "--marks", str(blocker / "marks.csv")])
+        self.assertEqual(code, 0)
+        self.assertIn("표시를 남기지 못했다", text)
+        self.assertIn("1700000000.500 on lan", text)
+
+    def test_sudo_owner(self):
+        self.assertEqual(net_impair.sudo_owner({"SUDO_UID": "501", "SUDO_GID": "20"}), (501, 20))
+        self.assertIsNone(net_impair.sudo_owner({}))
+        self.assertIsNone(net_impair.sudo_owner({"SUDO_UID": "x", "SUDO_GID": "20"}))
+
+    def test_append_mark_gives_new_files_to_the_sudo_user(self):
+        calls = []
+        with mock.patch.object(net_impair.os, "chown", lambda p, u, g: calls.append((Path(p), u, g))):
+            net_impair.append_mark(self.marks, "on", "lan", 5.0, owner=(501, 20))
+        self.assertEqual(calls, [(self.marks.parent, 501, 20), (self.marks, 501, 20)])
+
+    def test_default_marks_file_is_under_logs(self):
+        self.assertEqual(net_impair.MARKS_FILE, Path(net_impair.__file__).resolve().parent.parent / "Logs" / "net-impair-marks.csv")
 
 
 if __name__ == "__main__":
