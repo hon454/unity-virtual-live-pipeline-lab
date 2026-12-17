@@ -37,7 +37,8 @@ namespace VirtualLive.Stage
         // 무대 림(#134). 무대의 림 스폿은 UTS에서 명암 단계로만 더해져 윤곽이 서지 않고(빛 상한을 꺼도 화소가 같다),
         // 그래서 림 조명 두 색에 이 몫을 곱해 셰이더 림으로 그린다. 주광 쪽 윤곽은 RimKeySideColor(RimLightLeft),
         // 반대쪽은 RimShadowSideColor(RimLightRight). 주광 색을 곱하지 않고, 경계를 흐리지 않는다(툰 림).
-        // 아바타 HDR p99.9가 블룸 임계(선형 1.785) 밑에 남는 만큼이다(StageTests, 1.49 안팎).
+        // 아바타 HDR이 블룸 임계(선형 1.781) 밑에 남는 만큼이다. 무대 뒤 안무 첫머리 자세에서도 가장 밝은 화소가
+        // 1.67이다(StageTests, #137. 기본 자세 p99.9는 1.31~1.34).
         public const float StageRimShare = 0.6f;
         public const float StageRimPower = 0.55f;
         public const float StageRimInsideMask = 0.5f;
