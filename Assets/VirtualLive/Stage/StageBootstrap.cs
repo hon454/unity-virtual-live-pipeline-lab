@@ -241,9 +241,8 @@ namespace VirtualLive.Stage
                 yield break;
             }
 
-            if (!StageBuilder.HasOutlineFeature())
-                Debug.LogWarning("[Stage] MToonOutlineRenderFeature is not on the URP renderer; outlines will not draw. " +
-                                 "Run menu VirtualLive/Stage/Add MToon Outline Feature.");
+            if (!StageBuilder.DepthPrimingIsOff())
+                Debug.LogWarning("[Stage] URP depth priming is on; Unity Toon Shader outlines will not draw.");
 
             Rig = StageBuilder.BuildEnvironment(transform);
             var avatarRoot = Rig.Root.transform.Find("Avatars");
@@ -251,7 +250,7 @@ namespace VirtualLive.Stage
             foreach (var spec in StageLayout.Avatars)
             {
                 var path = Path.Combine(AvatarDirectory, spec.FileName);
-                Task<Vrm10Instance> load = Vrm10.LoadPathAsync(path, canLoadVrm0X: true);
+                Task<Vrm10Instance> load = StageAvatarLoader.LoadAsync(path);
                 while (!load.IsCompleted) yield return null;
                 if (generation != _generation)
                 {

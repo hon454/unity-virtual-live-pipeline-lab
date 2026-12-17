@@ -4,7 +4,6 @@ using Unity.Cinemachine;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
-using VRM10.MToon10;
 using Object = UnityEngine.Object;
 
 namespace VirtualLive.Stage
@@ -24,7 +23,7 @@ namespace VirtualLive.Stage
     {
         public StageAvatarSpec Spec;
         public UniVRM10.Vrm10Instance Instance;
-        public int MToonMaterials;
+        public int ToonMaterials;   // Unity Toon Shader 재질(불러올 때 MToon10에서 바꾼 것)
         public int OutlinedMaterials;
         public int OtherMaterials;
     }
@@ -167,7 +166,7 @@ namespace VirtualLive.Stage
         }
 
         // URP 포스트 프로세싱(#126, 툰 캐릭터 기준): 톤매핑 없음, 빛 막대에만 걸리는 블룸, 약한 비네트.
-        // MToon은 세기 1의 흰 주광 아래에서 텍스처 색이 그대로 화면 색이 되도록 그린 재질이다. 톤매핑(ACES)과
+        // 툰 재질(Unity Toon Shader, 원래 MToon)은 세기 1의 흰 주광 아래에서 텍스처 색이 그대로 화면 색이 되도록 그린 재질이다. 톤매핑(ACES)과
         // 대비·채도·색온도 보정은 그 색과 명암 단계를 바꾸므로 끈다. 아바타의 가장 밝은 픽셀(얼굴, 흰 옷)은
         // 선형 약 1.2(StageTests 측정, p99.9 약 1.18)이고, 블룸 임계는 그보다 높게, 빛 막대(LightBarIntensity)보다 낮게 둔다.
         static Volume BuildVolume(Transform root, StageRuntimeAssets assets)
@@ -240,8 +239,9 @@ namespace VirtualLive.Stage
             return director;
         }
 
-        // 아바타 재질을 세어 보고, 외곽선이 없는 MToon 재질에만 기준선 외곽선을 건다.
-        // 런타임에 불러온 재질 인스턴스만 바꾼다. 아바타 파일은 건드리지 않는다.
+        // 아바타 재질을 세어 보고, 외곽선이 없는 툰 재질(반투명 제외)에만 기준선 외곽선을 건다.
+        // 재질은 StageAvatarLoader가 불러오면서 Unity Toon Shader로 바꿔 두었다. 런타임 재질 인스턴스만 바꾸고
+        // 아바타 파일은 건드리지 않는다.
         public static void ApplyAvatarLook(StageAvatar avatar)
         {
             var seen = new HashSet<Material>();
@@ -252,39 +252,28 @@ namespace VirtualLive.Stage
                 foreach (var material in renderer.sharedMaterials)
                 {
                     if (material == null || !seen.Add(material)) continue;
-                    if (material.shader.name != MToon10Shader)
+                    if (!ToonMaterialConverter.IsToon(material))
                     {
                         avatar.OtherMaterials++;
                         continue;
                     }
-                    avatar.MToonMaterials++;
-                    var context = new MToon10Context(material);
-                    if (context.OutlineWidthMode == MToon10OutlineMode.None || context.OutlineWidthFactor <= 0f)
-                    {
-                        context.OutlineWidthMode = MToon10OutlineMode.World;
-                        context.OutlineWidthFactor = StageLayout.OutlineWidth;
-                        context.OutlineColorFactorSrgb = StageLayout.OutlineColor;
-                        context.OutlineLightingMixFactor = 1f;
-                        context.Validate();
-                    }
-                    avatar.OutlinedMaterials++;
+                    avatar.ToonMaterials++;
+                    var transparent = material.GetFloat("_TransparentEnabled") > 0.5f;
+                    if (!transparent && !ToonMaterialConverter.HasOutline(material))
+                        ToonMaterialConverter.SetOutline(material, StageLayout.OutlineWidth * 1000f, StageLayout.OutlineColor, 1f);
+                    if (ToonMaterialConverter.HasOutline(material)) avatar.OutlinedMaterials++;
                 }
             }
         }
 
-        public const string MToon10Shader = "VRM10/Universal Render Pipeline/MToon10";
-
-        // 지금 렌더 파이프라인의 렌더러에 MToon 외곽선 패스가 있는지 본다. 없으면 외곽선이 그려지지 않는다.
-        public static bool HasOutlineFeature()
+        // UTS 외곽선은 URP Depth Priming이 켜져 있으면 보이지 않는다(UTS Known issues). 렌더러마다 꺼져 있는지 본다.
+        public static bool DepthPrimingIsOff()
         {
             if (!(GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp)) return false;
             foreach (var data in urp.rendererDataList)
-            {
-                if (data == null) continue;
-                foreach (var feature in data.rendererFeatures)
-                    if (feature is MToonOutlineRenderFeature && feature.isActive) return true;
-            }
-            return false;
+                if (data is UniversalRendererData universal && universal.depthPrimingMode != DepthPrimingMode.Disabled)
+                    return false;
+            return true;
         }
     }
 }
