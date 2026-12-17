@@ -426,6 +426,145 @@ class InputTests(unittest.TestCase):
             self.assertEqual((seen["input"], seen["port"]), expected, argv)
 
 
+class MultipleInputsTests(unittest.TestCase):
+    """--inputs: 송신기 여러 개를 함께 띄우고 요청 파일에 모두 적는다. 콘솔이 Play 중에 그 사이를 바꾼다(#182)."""
+
+    def demo_with(self, names, base=39601):
+        kinds = run_demo.parse_inputs(names)
+        controls = run_demo.assign_control_ports(kinds, base)
+        demo = make_demo(FakeCli(), input_kind=kinds[0], port=kinds[0].port)
+        demo.control_port = controls[0]
+        demo.extra = [run_demo.Feed(k, k.port, c) for k, c in zip(kinds[1:], controls[1:])]
+        return demo
+
+    def start(self, demo):
+        processes = []
+
+        def popen(cmd, **kwargs):
+            process = FakeProcess()
+            process.cmd = cmd
+            processes.append(process)
+            return process
+
+        demo.popen = popen
+        log = Path(tempfile.mkdtemp()) / "demo-sender.log"
+        demo.start_sender(log)
+        return processes, log
+
+    @staticmethod
+    def arg(cmd, flag):
+        return cmd[cmd.index(flag) + 1] if flag in cmd else None
+
+    def test_parse_inputs(self):
+        self.assertEqual([k.name for k in run_demo.parse_inputs("bvh, VMC")], ["bvh", "vmc"])
+        for bad in ("", "bvh,kinect", "bvh,bvh"):
+            with self.assertRaises(run_demo.DemoError, msg=bad):
+                run_demo.parse_inputs(bad)
+
+    def test_control_ports_do_not_overlap_and_skip_trackers(self):
+        kinds = run_demo.parse_inputs("bvh,mvn,webcam,vmc")
+        self.assertEqual(run_demo.assign_control_ports(kinds, 39601), [39601, 39602, 0, 39603])
+        self.assertEqual(run_demo.assign_control_ports(kinds, 0), [0, 0, 0, 0])
+        # 입력 포트와 겹치는 번호는 건너뛴다
+        self.assertEqual(run_demo.assign_control_ports(run_demo.parse_inputs("mvn,bvh"), 39599), [39599, 39601])
+
+    def test_starts_one_sender_per_input_on_distinct_ports(self):
+        demo = self.demo_with("bvh,mvn,vmc")
+        processes, log = self.start(demo)
+        self.assertEqual(len(processes), 3)
+        senders = [p.cmd[2] for p in processes]
+        self.assertEqual(senders, [str(run_demo.INPUTS[n].sender) for n in ("bvh", "mvn", "vmc")])
+        ports = [self.arg(p.cmd, "--port") for p in processes]
+        self.assertEqual(ports, ["39600", "9763", "39539"])
+        controls = [self.arg(p.cmd, "--control-port") for p in processes]
+        self.assertEqual(controls, ["39601", "39602", "39603"])
+        self.assertEqual(len(set(ports + controls)), 6, "no port is used twice")
+        fault_logs = [self.arg(p.cmd, "--fault-log") for p in processes]
+        self.assertEqual(len(set(fault_logs)), 3, "each sender writes its own fault log")
+        self.assertEqual(fault_logs[0], str(run_demo.FAULT_LOG))
+        self.assertEqual([f.log_path.name for f in demo.extra], ["demo-sender-mvn.log", "demo-sender-vmc.log"])
+        demo.cleanup()
+        for process in processes:
+            self.assertEqual(process.signals, [signal.SIGINT])
+
+    def test_request_file_lists_every_launched_input(self):
+        demo = self.demo_with("bvh,vmc,webcam")
+        demo.write_input_request()
+        request = run_demo.json.loads(demo.request_path.read_text(encoding="utf-8"))
+        self.assertEqual(request["input"], "bvh")
+        self.assertEqual(request["port"], 39600)
+        self.assertEqual(request["controlPort"], 39601)
+        self.assertEqual(request["inputs"], [
+            {"input": "bvh", "port": 39600, "controlPort": 39601},
+            {"input": "vmc", "port": 39539, "controlPort": 39602},
+            {"input": "webcam", "port": 39700, "controlPort": 0},
+        ])
+        demo.cleanup()
+        self.assertFalse(demo.request_path.exists())
+
+    def test_single_input_request_has_no_inputs_list(self):
+        demo = self.demo_with("mvn")
+        demo.write_input_request()
+        self.assertNotIn("inputs", run_demo.json.loads(demo.request_path.read_text(encoding="utf-8")))
+
+    def test_tracker_among_senders_gets_no_faults(self):
+        demo = self.demo_with("bvh,webcam")
+        demo.fault_args = ["--fault-dropout", "0.1:1"]
+        processes, _ = self.start(demo)
+        self.assertIn("--fault-dropout", processes[0].cmd)
+        self.assertNotIn("--fault-dropout", processes[1].cmd)
+        self.assertNotIn("--control-port", processes[1].cmd)
+        demo.cleanup()
+
+    def test_any_launched_input_exiting_ends_the_demo(self):
+        demo = self.demo_with("bvh,vmc")
+        demo.sender = FakeProcess()
+        demo.extra[0].process = FakeProcess(exit_after_polls=1)
+        self.assertFalse(demo.check_running())
+        self.assertTrue(demo.check_running())
+        self.assertIn("vmc", demo.stop_reason)
+
+    def run_main(self, argv):
+        seen = {}
+
+        class StopDemo(run_demo.Demo):
+            def ensure_editor(self, open_timeout):
+                seen.update(input=self.input.name, port=self.port, control=self.control_port,
+                            extra=[(f.kind.name, f.port, f.control_port) for f in self.extra])
+                raise run_demo.DemoError("stop")
+
+        err = io.StringIO()
+        with mock.patch.object(run_demo, "Demo", StopDemo), \
+                mock.patch.object(run_demo, "missing_prerequisites", return_value=[]), \
+                mock.patch.object(run_demo, "find_unity_cli", return_value="unity"), \
+                mock.patch.object(run_demo.signal, "signal"), \
+                redirect_stdout(io.StringIO()), redirect_stderr(err):
+            code = run_demo.main(argv)
+        return code, seen, err.getvalue()
+
+    def test_main_inputs_starts_with_the_first_and_launches_the_rest(self):
+        code, seen, _ = self.run_main(["--inputs", "vmc,bvh"])
+        self.assertEqual(code, 1)  # StopDemo가 멈춘다
+        self.assertEqual((seen["input"], seen["port"], seen["control"]), ("vmc", 39539, 39601))
+        self.assertEqual(seen["extra"], [("bvh", 39600, 39602)])
+
+    def test_main_rejects_bad_inputs_and_port_with_several(self):
+        for argv in (["--inputs", "bvh,kinect"], ["--inputs", "bvh,vmc", "--port", "9000"],
+                     ["--inputs", "webcam", "--control-port", "39601"]):
+            code, seen, err = self.run_main(argv)
+            self.assertEqual(code, 2, argv)
+            self.assertEqual(seen, {}, argv)
+            self.assertTrue(err.strip(), argv)
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            run_demo.main(["--input", "bvh", "--inputs", "bvh,vmc"])
+
+    def test_main_allows_faults_when_a_sender_is_among_trackers(self):
+        code, seen, _ = self.run_main(["--inputs", "webcam,bvh", "--fault-dropout", "0.1:1"])
+        self.assertEqual(code, 1)
+        self.assertEqual(seen["control"], 0)
+        self.assertEqual(seen["extra"], [("bvh", 39600, 39601)])
+
+
 class WebcamTests(unittest.TestCase):
     """--input webcam: 송신기 대신 추적기를 가상 환경의 python으로 띄우고, 결함 제어가 없다고 무대에 알린다."""
 

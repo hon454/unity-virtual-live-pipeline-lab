@@ -5,6 +5,7 @@
     python3 Tools/run_demo.py --input mvn      # MVN 형식 송신기(UDP 9763)와 무대의 MVN 입력
     python3 Tools/run_demo.py --input vmc      # VMC 형식 송신기(OSC over UDP 39539)와 무대의 VMC 입력
     python3 Tools/run_demo.py --input webcam   # 송신기 대신 웹캠 추적기(UDP 39700)와 무대의 웹캠 입력
+    python3 Tools/run_demo.py --inputs bvh,vmc # 송신기 둘을 함께 띄우고 콘솔에서 Play 중에 바꾼다(첫 입력으로 시작)
     python3 Tools/run_demo.py --duration 30 --capture Logs/demo
     python3 Tools/run_demo.py --seed 7 --fault-dropout 0.05:0.5 --fault-occlusion left-arm:0.1:1.0
 
@@ -34,6 +35,13 @@
   controlPort 0을 쓰고, 콘솔의 결함 칸은 "이 입력에는 결함 제어가 없다"를 보인다. 가상 환경이나 모델이 없으면
   준비 명령을 알려 주고 아무것도 띄우지 않는다. 추적기가 카메라 없음, 권한 없음, 패키지 없음으로 멈추면 추적기가
   찍은 이유를 한 줄로 보이고 끝낸다(종료 코드 1).
+
+- --inputs는 송신기(와 추적기) 여러 개를 한 번에 띄운다(쉼표로 나눈 이름, --input 대신). 입력마다 제 기본
+  포트로 보내므로 겹치지 않는다. 결함 제어 포트는 첫 송신기가 --control-port(기본 39601)를, 다음 송신기가
+  그다음 빈 번호(39602, …)를 연다. 요청 파일의 inputs에 띄운 입력 모두를 포트, 결함 제어 포트와 함께 적고,
+  운영자 콘솔의 입력 칸이 그 사이를 Play 중에 바꾼다(이슈 #182). 띄우지 않은 입력으로 바꾸면 기다리는 중으로
+  보인다. 첫 송신기 말고는 로그를 Logs/demo-sender-<입력>.log에, 결함 로그를 Logs/demo-faults-<입력>.jsonl에
+  쓴다. 결함 옵션은 송신기마다 같이 넘기고 추적기에는 넘기지 않는다. --port는 입력이 하나일 때만 준다.
 
 무대는 MotionSource가 비어 있으면 BVH 소스를 직접 연다(StageBootstrap). 다른 입력은 무대 밖의 입력 고르기가
 넣는다. 그래서 이 명령은 무대 코드를 바꾸지 않고 송신기, 요청 파일, 에디터만 다룬다.
@@ -332,6 +340,51 @@ class UnityCli:
         return result.get("entries", []), result.get("cursor", cursor), result.get("session", session)
 
 
+class Feed:
+    """함께 띄우는 입력 하나(--inputs의 첫 입력 말고): 종류, 포트, 결함 제어 포트(0이면 없음)와 그 프로세스."""
+
+    def __init__(self, kind, port, control_port=0):
+        self.kind = kind
+        self.port = port
+        self.control_port = 0 if kind.tracker else control_port
+        self.process = None
+        self.log = None
+        self.log_path = None
+
+
+def assign_control_ports(kinds, base):
+    """송신기마다 겹치지 않는 결함 제어 포트를 준다. 첫 송신기가 base, 다음은 그다음 빈 번호.
+
+    입력 포트와도 겹치지 않는다. 추적기와 base 0(열지 않음)은 0이다. kinds 순서의 목록을 돌려준다.
+    """
+    used = {kind.port for kind in kinds}
+    ports = []
+    next_port = base
+    for kind in kinds:
+        if kind.tracker or not base:
+            ports.append(0)
+            continue
+        while next_port in used:
+            next_port += 1
+        ports.append(next_port)
+        used.add(next_port)
+        next_port += 1
+    return ports
+
+
+def parse_inputs(text):
+    """--inputs의 'bvh,vmc'를 InputKind 목록으로. 모르는 이름, 겹치는 이름, 빈 목록이면 DemoError."""
+    names = [name.strip().lower() for name in text.split(",") if name.strip()]
+    if not names:
+        raise DemoError("--inputs에 입력이 없다. 예: --inputs bvh,vmc")
+    unknown = [name for name in names if name not in INPUTS]
+    if unknown:
+        raise DemoError(f"모르는 입력: {', '.join(unknown)}. 고를 수 있는 입력: {', '.join(sorted(INPUTS))}")
+    if len(set(names)) != len(names):
+        raise DemoError(f"--inputs에 같은 입력이 두 번 있다: {text}")
+    return [INPUTS[name] for name in names]
+
+
 class SenderStopped(Exception):
     """무대를 기다리는 중에 송신기나 추적기가 끝났다. 이유는 Demo.stop_reason에 있다."""
 
@@ -351,7 +404,7 @@ def last_line(path):
 class Demo:
     def __init__(self, cli, root, clip, port, batchmode, out=say, clock=time.monotonic,
                  sleep=time.sleep, popen=subprocess.Popen, fault_args=(), control_port=0,
-                 input_kind=None, request_path=INPUT_REQUEST, camera=0):
+                 input_kind=None, request_path=INPUT_REQUEST, camera=0, extra_inputs=()):
         self.cli = cli
         self.input = input_kind or INPUTS[DEFAULT_INPUT]
         self.request_path = Path(request_path)
@@ -366,6 +419,7 @@ class Demo:
         self.fault_args = list(fault_args)  # 송신기에 그대로 넘기는 결함 옵션
         self.control_port = control_port  # 0이면 송신기의 결함 제어 포트를 열지 않는다
         self.camera = camera  # 추적기의 카메라 번호
+        self.extra = list(extra_inputs)  # 함께 띄우는 다른 입력(Feed). 콘솔에서 Play 중에 바꾼다
         self.sender = None
         self.sender_log = None
         self.sender_log_path = None
@@ -389,30 +443,40 @@ class Demo:
             raise DemoError("에디터를 열었지만 `unity status`에 이 프로젝트가 보이지 않는다.")
 
     def start_sender(self, log_path):
+        log_path = Path(log_path)
+        self.sender, self.sender_log = self._launch(self.input, self.port, self.control_port, log_path, FAULT_LOG)
+        self.sender_log_path = log_path
+        for feed in self.extra:
+            # 함께 띄우는 입력은 로그와 결함 로그를 따로 쓴다(송신기가 결함 로그를 새로 쓰므로 나눈다)
+            feed.log_path = log_path.with_name(f"{log_path.stem}-{feed.kind.name}{log_path.suffix}")
+            fault_log = FAULT_LOG.with_name(f"{FAULT_LOG.stem}-{feed.kind.name}{FAULT_LOG.suffix}")
+            feed.process, feed.log = self._launch(feed.kind, feed.port, feed.control_port, feed.log_path, fault_log)
+
+    def _launch(self, kind, port, control_port, log_path, fault_log):
+        """송신기나 추적기 하나를 띄운다. (프로세스, 로그 파일)을 돌려준다."""
         log_path.parent.mkdir(parents=True, exist_ok=True)
-        self.sender_log = open(log_path, "w", encoding="utf-8")
-        self.sender_log_path = Path(log_path)
-        python = str(self.input.python or sys.executable)
-        if self.input.tracker:
+        log = open(log_path, "w", encoding="utf-8")
+        python = str(kind.python or sys.executable)
+        if kind.tracker:
             # 추적기는 실제 입력이다. 클립, 결함 옵션, 결함 제어 포트를 넘기지 않는다.
-            cmd = [python, "-u", str(self.input.sender), "--port", str(self.port), "--camera", str(self.camera)]
+            cmd = [python, "-u", str(kind.sender), "--port", str(port), "--camera", str(self.camera)]
             what = f"카메라 {self.camera}번"
         else:
-            cmd = [python, "-u", str(self.input.sender), "--clip", str(self.clip), "--port", str(self.port)]
-            if self.control_port:
-                cmd += ["--control-port", str(self.control_port)]
-            if self.fault_args or self.control_port:
-                cmd += self.fault_args + ["--fault-log", str(FAULT_LOG)]
+            cmd = [python, "-u", str(kind.sender), "--clip", str(self.clip), "--port", str(port)]
+            if control_port:
+                cmd += ["--control-port", str(control_port)]
+            if self.fault_args or control_port:
+                cmd += self.fault_args + ["--fault-log", str(fault_log)]
             what = self.clip.name
         # 새 프로세스 그룹: 터미널의 Ctrl+C는 이 명령이 받고, 송신기는 정리할 때 따로 멈춘다.
-        self.sender = self.popen(cmd, cwd=str(self.root), stdout=self.sender_log,
-                                 stderr=subprocess.STDOUT, start_new_session=True)
-        self.out(f"{self.input.label} 시작({self.input.name}): pid {self.sender.pid}, {what} → 127.0.0.1:{self.port} "
+        process = self.popen(cmd, cwd=str(self.root), stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+        self.out(f"{kind.label} 시작({kind.name}): pid {process.pid}, {what} → 127.0.0.1:{port} "
                  f"(로그 {log_path})")
-        if not self.input.fault_control:
+        if not kind.fault_control:
             self.out("결함 제어: 없음 (추적기는 실제 입력이다)")
-        elif self.control_port:
-            self.out(f"결함 제어: 127.0.0.1:{self.control_port} (운영자 콘솔의 결함 칸)")
+        elif control_port:
+            self.out(f"결함 제어: 127.0.0.1:{control_port} (운영자 콘솔의 결함 칸)")
+        return process, log
 
     def write_input_request(self):
         """무대의 입력 고르기가 Play 때 읽을 요청 파일을 쓴다. cleanup이 지운다."""
@@ -422,8 +486,21 @@ class Demo:
             request["controlPort"] = 0  # 이 입력에는 결함 제어가 없다. 콘솔의 결함 칸이 그렇다고 보인다
         elif self.control_port:
             request["controlPort"] = self.control_port  # 콘솔의 결함 칸이 이 포트에 묻는다
+        if self.extra:
+            # 띄운 입력 모두. 콘솔의 입력 칸이 이 사이를 Play 중에 바꾸고, 결함 칸이 그 입력의 제어 포트에 묻는다
+            launched = [dict(request)]
+            for feed in self.extra:
+                entry = {"input": feed.kind.name, "port": feed.port}
+                if not feed.kind.fault_control:
+                    entry["controlPort"] = 0
+                elif feed.control_port:
+                    entry["controlPort"] = feed.control_port
+                launched.append(entry)
+            request["inputs"] = launched
         self.request_path.write_text(json.dumps(request) + "\n", encoding="utf-8")
         self.out(f"무대 입력: {self.input.name}, UDP {self.port} ({self.request_path})")
+        for feed in self.extra:
+            self.out(f"콘솔에서 바꿀 수 있는 입력: {feed.kind.name}, UDP {feed.port}")
 
     def remove_input_request(self):
         try:
@@ -481,16 +558,21 @@ class Demo:
 
     # 도는 동안
     def check_running(self):
-        """끝낼 이유가 생기면 stop_reason을 채우고 True."""
-        if self.sender is not None and self.sender.poll() is not None:
-            code = self.sender.returncode
-            reason = f"{self.input.label}가 끝났다(종료 코드 {code})"
+        """끝낼 이유가 생기면 stop_reason을 채우고 True. 함께 띄운 입력이 끝나도 끝낸다."""
+        processes = [(self.sender, self.input, self.sender_log, self.sender_log_path)]
+        processes += [(feed.process, feed.kind, feed.log, feed.log_path) for feed in self.extra]
+        for process, kind, log, log_path in processes:
+            if process is None or process.poll() is None:
+                continue
+            code = process.returncode
+            reason = f"{kind.label}가 끝났다({kind.name}, 종료 코드 {code})" if self.extra \
+                else f"{kind.label}가 끝났다(종료 코드 {code})"
             if code != 0:
                 # 추적기는 카메라 없음, 권한 없음, 패키지 없음을 한 줄로 찍고 끝난다. 그 줄을 붙인다.
                 self.sender_failed = True
-                if self.sender_log is not None:
-                    self.sender_log.flush()
-                line = last_line(self.sender_log_path) if self.sender_log_path else None
+                if log is not None:
+                    log.flush()
+                line = last_line(log_path) if log_path else None
                 if line:
                     reason += f": {line}"
             self.stop_reason = reason
@@ -542,6 +624,19 @@ class Demo:
         if self.sender_log is not None:
             self.sender_log.close()
             self.sender_log = None
+        for feed in self.extra:
+            if feed.process is not None and feed.process.poll() is None:
+                feed.process.send_signal(signal.SIGINT)
+                try:
+                    feed.process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    feed.process.kill()
+                    feed.process.wait()
+            if feed.process is not None:
+                self.out(f"{feed.kind.label} 멈춤({feed.kind.name}): 종료 코드 {feed.process.returncode}")
+            if feed.log is not None:
+                feed.log.close()
+                feed.log = None
         if self.started_play:
             try:
                 self.cli.command("editor.playmode", "stop")
@@ -591,9 +686,13 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--clip", default=str(DEFAULT_CLIP),
                         help="보낼 BVH (기본: 짧은 춤 클립 dataset-1_dance-short_normal_001)")
-    parser.add_argument("--input", choices=sorted(INPUTS), default=DEFAULT_INPUT,
-                        help="송신 형식과 무대 입력 (기본 bvh. mvn은 MVN 실시간 스트림 형식, vmc는 VMC 프로토콜, "
-                             "webcam은 송신기 대신 웹캠 추적기)")
+    which = parser.add_mutually_exclusive_group()
+    which.add_argument("--input", choices=sorted(INPUTS),
+                       help="송신 형식과 무대 입력 (기본 bvh. mvn은 MVN 실시간 스트림 형식, vmc는 VMC 프로토콜, "
+                            "webcam은 송신기 대신 웹캠 추적기)")
+    which.add_argument("--inputs", metavar="A,B",
+                       help="송신기 여러 개를 함께 띄운다 (예: bvh,vmc). 첫 입력으로 시작하고 운영자 콘솔에서 Play 중에 "
+                            "바꾼다. 입력마다 제 기본 포트를 쓴다")
     parser.add_argument("--port", type=int,
                         help="송신 포트이자 무대가 받는 포트 (기본: bvh 39600, mvn 9763, vmc 39539, webcam 39700)")
     parser.add_argument("--camera", type=int, default=0, help="--input webcam에서 추적기가 읽을 카메라 번호 (기본 0)")
@@ -613,16 +712,34 @@ def main(argv=None):
                              "webcam에는 없다")
     args = parser.parse_args(argv)
 
-    kind = INPUTS[args.input]
+    if args.inputs is not None:
+        try:
+            kinds = parse_inputs(args.inputs)
+        except DemoError as e:
+            print(e, file=sys.stderr)
+            return 2
+    else:
+        kinds = [INPUTS[args.input or DEFAULT_INPUT]]
+    if len(kinds) > 1 and args.port:
+        print("--port는 입력이 하나일 때만 준다. --inputs의 입력은 저마다 기본 포트를 쓴다.", file=sys.stderr)
+        return 2
+    kind = kinds[0]
     faults = fault_args(args)
-    if kind.tracker and (faults or args.seed is not None or args.control_port):
+    if all(k.tracker for k in kinds) and (faults or args.seed is not None or args.control_port):
         print("웹캠 추적기는 실제 입력이라 결함 옵션(--seed, --fault-*)과 --control-port가 없다. "
               "빼고 다시 실행한다.", file=sys.stderr)
         return 2
-    control_port = 0 if kind.tracker else (
-        DEFAULT_CONTROL_PORT if args.control_port is None else args.control_port)
+    base_control = DEFAULT_CONTROL_PORT if args.control_port is None else args.control_port
+    ports = [args.port or kind.port] + [k.port for k in kinds[1:]]
+    control_ports = assign_control_ports(kinds, base_control)
+    control_port = control_ports[0]
+    extra = [Feed(k, p, c) for k, p, c in zip(kinds[1:], ports[1:], control_ports[1:])]
 
-    missing = missing_prerequisites(ROOT, args.clip, kind)
+    missing = []
+    for k in kinds:
+        for item in missing_prerequisites(ROOT, args.clip, k):
+            if item not in missing:
+                missing.append(item)
     if missing:
         print("데모에 필요한 파일이 없다. 프로젝트 루트에서 아래 명령으로 준비한 뒤 다시 실행한다.", file=sys.stderr)
         for what, command in missing:
@@ -633,8 +750,9 @@ def main(argv=None):
         print("Unity CLI(`unity`)를 찾지 못했다. Docs/Environment.md의 도구 표를 본다.", file=sys.stderr)
         return 2
 
-    demo = Demo(UnityCli(exe, ROOT), ROOT, args.clip, args.port or kind.port, args.batchmode,
-                fault_args=faults, control_port=control_port, input_kind=kind, camera=args.camera)
+    demo = Demo(UnityCli(exe, ROOT), ROOT, args.clip, ports[0], args.batchmode,
+                fault_args=faults, control_port=control_port, input_kind=kind, camera=args.camera,
+                extra_inputs=extra)
     install_stop_signals()
     code = 0
     try:

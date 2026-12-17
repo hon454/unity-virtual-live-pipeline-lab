@@ -11,11 +11,19 @@ namespace VirtualLive.Console
     /// <see cref="IMotionSource"/>, <see cref="StageBootstrap"/> and the port that
     /// <see cref="MotionInputSelector"/> opened its source on, so a new input adapter needs no change
     /// here (invariant 1).
+    /// <para>
+    /// One button per <see cref="MotionInputSelector.Inputs"/> entry switches the input during Play
+    /// (<see cref="MotionInputSelector.Switch"/>); the input fed now is highlighted. The ID, port and
+    /// state rows follow the new source. Port texts are made in advance, so the tick after a switch
+    /// does not allocate.
+    /// </para>
     /// </summary>
     public sealed class SourceSection : ConsoleSection
     {
         public const string NoSource = "없음";
         public const string NoValue = "—";
+        public const string LiveClass = CameraSection.LiveClass;
+        public const string SwitchFailedText = "포트를 열지 못해 이전 입력을 그대로 둔다";
 
         // 상태마다 보이는 글과 색 클래스. 미리 만든 문자열만 쓴다(프레임마다 할당 없음).
         static readonly string[] StatusText = { "기다리는 중", "받는 중", "멈춤", "닫힘" };
@@ -27,6 +35,14 @@ namespace VirtualLive.Console
         Label _status;
         Label _hint;
         Button _reopen;
+        Label _switchHint;
+        readonly Button[] _inputButtons = new Button[MotionInputSelector.Inputs.Length];
+        readonly bool[] _shownLive = new bool[MotionInputSelector.Inputs.Length];
+
+        // 포트 글 캐시. 입력마다의 포트를 미리 만들어 두고, 처음 보는 포트만 그 자리에서 만든다.
+        readonly int[] _portKeys = new int[MotionInputSelector.Inputs.Length + 4];
+        readonly string[] _portTexts = new string[MotionInputSelector.Inputs.Length + 4];
+        int _portCount;
 
         MotionInputSelector _selector;
         IMotionSource _shownSource;
@@ -42,19 +58,44 @@ namespace VirtualLive.Console
 
         public Button ReopenButton => _reopen;
 
+        /// <summary>The button that switches to <paramref name="input"/>, or null for an unknown name.</summary>
+        public Button InputButtonOf(string input)
+        {
+            var entry = MotionInputSelector.Find(input);
+            return entry != null ? _inputButtons[System.Array.IndexOf(MotionInputSelector.Inputs, entry)] : null;
+        }
+
+        /// <summary>The caption shown after a switch failed, or null when it is hidden (for tests).</summary>
+        public string SwitchHintLabel =>
+            _switchHint != null && _switchHint.style.display != DisplayStyle.None ? _switchHint.text : null;
+
         public static string TextOf(MotionSourceStatus status) => StatusText[(int)status];
 
         protected override void Build(VisualElement body)
         {
+            var inputs = AddButtonRow(body);
+            for (var i = 0; i < _inputButtons.Length; i++)
+            {
+                var name = MotionInputSelector.Inputs[i].Name;
+                var button = AddButton(inputs, name, () => SwitchTo(name));
+                button.name = "input-" + name;
+                button.SetEnabled(false);
+                _inputButtons[i] = button;
+            }
             _id = AddRow(body, "소스", NoValue);
             _port = AddRow(body, "포트", NoValue);
             _status = AddRow(body, "상태", NoSource);
+            WarmPortTexts();
             var buttons = AddButtonRow(body);
             _reopen = AddButton(buttons, "다시 열기", Reopen);
             _reopen.name = "reopen";
             _reopen.SetEnabled(false);
             _hint = AddCaption(body, "");
             _hint.style.display = DisplayStyle.None;
+            _switchHint = AddCaption(body, SwitchFailedText);
+            _switchHint.name = "switch-failed";
+            _switchHint.style.whiteSpace = WhiteSpace.Normal;
+            _switchHint.style.display = DisplayStyle.None;
             Refresh();
         }
 
@@ -66,12 +107,54 @@ namespace VirtualLive.Console
             Refresh();
         }
 
+        // 버튼: Play 중에 입력을 바꾼다. 실패하면 이전 입력을 그대로 두고 그렇다고 적는다.
+        void SwitchTo(string name)
+        {
+            var selector = Selector;
+            if (selector == null) return;
+            var switched = selector.Switch(name);
+            _switchHint.style.display = switched ? DisplayStyle.None : DisplayStyle.Flex;
+            Refresh();
+        }
+
+        MotionInputSelector Selector
+        {
+            get
+            {
+                if (_selector == null && Console != null && Console.TryGetComponent(out _selector)) WarmPortTexts();
+                return _selector;
+            }
+        }
+
+        // 바꿀 수 있는 입력의 포트와 무대 기본 입력의 포트 글을 미리 만든다(바꾼 뒤 틱이 할당하지 않게).
+        void WarmPortTexts()
+        {
+            var stage = Console != null ? Console.Stage : null;
+            if (stage != null) PortText(stage.MotionPort);
+            var selector = _selector;
+            if (selector == null) return;
+            foreach (var input in MotionInputSelector.Inputs) PortText(selector.PortOf(input.Name));
+            if (selector.ActivePort > 0) PortText(selector.ActivePort);
+        }
+
+        string PortText(int port)
+        {
+            for (var i = 0; i < _portCount; i++)
+                if (_portKeys[i] == port) return _portTexts[i];
+            var text = "UDP " + port.ToString(CultureInfo.InvariantCulture);
+            var slot = _portCount < _portKeys.Length ? _portCount++ : _portKeys.Length - 1; // 가득 차면 마지막 자리를 바꾼다
+            _portKeys[slot] = port;
+            _portTexts[slot] = text;
+            return text;
+        }
+
         // 입력 고르기가 연 소스면 그 포트. 아니면 -1(무대 밖에서 넣은 다른 입력은 포트를 모른다).
         int SelectorPort(IMotionSource source)
         {
-            if (source == null || Console == null) return -1;
-            if (_selector == null && !Console.TryGetComponent(out _selector)) return -1;
-            return _selector.OwnedSource == source ? _selector.ActivePort : -1;
+            if (source == null) return -1;
+            var selector = Selector;
+            if (selector == null) return -1;
+            return selector.OwnedSource == source ? selector.ActivePort : -1;
         }
 
         public override void Refresh()
@@ -90,7 +173,7 @@ namespace VirtualLive.Console
             }
             if (!_shownAny || port != _shownPort)
             {
-                _port.text = port >= 0 ? "UDP " + port.ToString(CultureInfo.InvariantCulture) : NoValue;
+                _port.text = port >= 0 ? PortText(port) : NoValue;
                 _shownPort = port;
             }
             if (!_shownAny || status != _shownStatus)
@@ -110,7 +193,24 @@ namespace VirtualLive.Console
                 _hint.style.display = external ? DisplayStyle.Flex : DisplayStyle.None;
                 _shownCanReopen = canReopen;
             }
+            RefreshInputButtons();
             _shownAny = true;
+        }
+
+        // 지금 입력을 강조한다. 입력 고르기가 없으면 버튼을 끈다. 이름은 같은 문자열 인스턴스라 참조로 비교한다.
+        void RefreshInputButtons()
+        {
+            var selector = Selector;
+            var current = selector != null ? selector.CurrentInput : null;
+            var enabled = selector != null;
+            for (var i = 0; i < _inputButtons.Length; i++)
+            {
+                var button = _inputButtons[i];
+                var live = current != null && ReferenceEquals(current, MotionInputSelector.Inputs[i].Name);
+                if (!_shownAny || live != _shownLive[i]) button.EnableInClassList(LiveClass, live);
+                if (button.enabledSelf != enabled) button.SetEnabled(enabled);
+                _shownLive[i] = live;
+            }
         }
     }
 }
