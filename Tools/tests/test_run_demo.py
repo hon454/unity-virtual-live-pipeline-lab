@@ -355,6 +355,18 @@ class InputTests(unittest.TestCase):
         self.assertEqual(cmd[cmd.index("--port") + 1], "9763")
         self.assertEqual(cmd[cmd.index("--control-port") + 1], "39671")
 
+    def test_vmc_input_runs_vmc_sender_with_control_port(self):
+        demo = make_demo(FakeCli(), input_kind=run_demo.INPUTS["vmc"], port=39539)
+        demo.control_port = 39671
+        cmd = self.start(demo)
+        self.assertIn(str(run_demo.ROOT / "Tools" / "vmc_udp_sender.py"), cmd)
+        self.assertNotIn(str(run_demo.SENDER), cmd)
+        self.assertEqual(cmd[cmd.index("--port") + 1], "39539")
+        self.assertEqual(cmd[cmd.index("--control-port") + 1], "39671")
+        demo.write_input_request()
+        self.assertEqual(run_demo.json.loads(demo.request_path.read_text(encoding="utf-8")),
+                         {"input": "vmc", "port": 39539, "controlPort": 39671})
+
     def test_request_file_names_input_and_port_and_is_removed(self):
         demo = make_demo(FakeCli(), input_kind=run_demo.INPUTS["mvn"], port=9763)
         demo.write_input_request()
@@ -384,6 +396,7 @@ class InputTests(unittest.TestCase):
         adapters = {
             "bvh": ROOT / "Assets" / "VirtualLive" / "Input" / "Bvh" / "BvhUdpMotionSource.cs",
             "mvn": ROOT / "Assets" / "VirtualLive" / "Input" / "Mvn" / "MvnUdpMotionSource.cs",
+            "vmc": ROOT / "Assets" / "VirtualLive" / "Input" / "Vmc" / "VmcUdpMotionSource.cs",
         }
         for name, kind in run_demo.INPUTS.items():
             self.assertTrue(kind.sender.is_file(), kind.sender)
@@ -400,7 +413,8 @@ class InputTests(unittest.TestCase):
                 raise run_demo.DemoError("stop")
 
         for argv, expected in [([], ("bvh", 39600)), (["--input", "mvn"], ("mvn", 9763)),
-                               (["--input", "mvn", "--port", "9800"], ("mvn", 9800))]:
+                               (["--input", "mvn", "--port", "9800"], ("mvn", 9800)),
+                               (["--input", "vmc"], ("vmc", 39539))]:
             with mock.patch.object(run_demo, "Demo", StopDemo), \
                     mock.patch.object(run_demo, "missing_prerequisites", return_value=[]), \
                     mock.patch.object(run_demo, "find_unity_cli", return_value="unity"), \
