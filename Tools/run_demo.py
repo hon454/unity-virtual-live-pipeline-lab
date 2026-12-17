@@ -4,6 +4,7 @@
     python3 Tools/run_demo.py                  # Ctrl+C로 끝낸다
     python3 Tools/run_demo.py --input mvn      # MVN 형식 송신기(UDP 9763)와 무대의 MVN 입력
     python3 Tools/run_demo.py --input vmc      # VMC 형식 송신기(OSC over UDP 39539)와 무대의 VMC 입력
+    python3 Tools/run_demo.py --input webcam   # 송신기 대신 웹캠 추적기(UDP 39700)와 무대의 웹캠 입력
     python3 Tools/run_demo.py --duration 30 --capture Logs/demo
     python3 Tools/run_demo.py --seed 7 --fault-dropout 0.05:0.5 --fault-occlusion left-arm:0.1:1.0
 
@@ -23,10 +24,16 @@
   Photon SDK는 데모에 필요 없다(Fusion 테스트만 SDK가 있을 때 컴파일된다).
 
 - --input은 송신기와 무대의 입력을 함께 고른다(bvh: Tools/bvh_udp_sender.py와 UDP 39600, mvn:
-  Tools/mvn_udp_sender.py와 UDP 9763, vmc: Tools/vmc_udp_sender.py와 UDP 39539). Play 전에 고른 입력과 포트를 Logs/demo-input.json에 쓰고, 끝나면 지운다.
+  Tools/mvn_udp_sender.py와 UDP 9763, vmc: Tools/vmc_udp_sender.py와 UDP 39539, webcam: Tools/webcam_tracker.py와
+  UDP 39700). Play 전에 고른 입력과 포트를 Logs/demo-input.json에 쓰고, 끝나면 지운다.
   장면의 입력 고르기(MotionInputSelector, 콘솔 어셈블리)가 그 파일을 읽어 Build 전에 무대에 입력을 넣는다.
   결함 제어 포트도 같은 파일에 실어, 콘솔의 결함 칸이 --control-port로 띄운 송신기에 묻는다.
   파일이 없으면(이 명령 없이 Play) 인스펙터 값(기본 bvh)을 쓴다.
+- webcam은 송신기가 아니라 실제 입력이다. 추적기를 전용 가상 환경(Tools/webcam/.venv)의 python으로 띄우고
+  (--camera로 카메라 번호), BVH 클립과 결함 옵션은 쓰지 않는다. 추적기에는 결함 제어 포트가 없어 요청 파일에
+  controlPort 0을 쓰고, 콘솔의 결함 칸은 "이 입력에는 결함 제어가 없다"를 보인다. 가상 환경이나 모델이 없으면
+  준비 명령을 알려 주고 아무것도 띄우지 않는다. 추적기가 카메라 없음, 권한 없음, 패키지 없음으로 멈추면 추적기가
+  찍은 이유를 한 줄로 보이고 끝낸다(종료 코드 1).
 
 무대는 MotionSource가 비어 있으면 BVH 소스를 직접 연다(StageBootstrap). 다른 입력은 무대 밖의 입력 고르기가
 넣는다. 그래서 이 명령은 무대 코드를 바꾸지 않고 송신기, 요청 파일, 에디터만 다룬다.
@@ -49,11 +56,41 @@ SENDER = ROOT / "Tools" / "bvh_udp_sender.py"
 INPUT_REQUEST = ROOT / "Logs" / "demo-input.json"  # MotionInputSelector.RequestFileName
 
 
+WEBCAM_REL = Path("Tools") / "webcam"  # 프로젝트 루트 기준
+WEBCAM_DIR = ROOT / WEBCAM_REL
+WEBCAM_VENV = WEBCAM_DIR / ".venv"  # 추적기 전용 가상 환경(gitignore). MediaPipe, OpenCV가 여기에만 있다
+TRACKER = ROOT / "Tools" / "webcam_tracker.py"
+MAKE_WEBCAM_VENV = ("python3 -m venv Tools/webcam/.venv && "
+                    "Tools/webcam/.venv/bin/pip install -r Tools/webcam/requirements.txt")
+FETCH_WEBCAM_MODELS = "python3 Tools/fetch_webcam_models.py"
+
+
+def venv_python(venv, windows=None):
+    """가상 환경의 python 경로. Windows는 Scripts/python.exe, 그 밖은 bin/python."""
+    if windows is None:
+        windows = os.name == "nt"
+    if windows:
+        return Path(venv) / "Scripts" / "python.exe"
+    return Path(venv) / "bin" / "python"
+
+
 class InputKind:
-    def __init__(self, name, sender, port):
+    def __init__(self, name, sender, port, tracker=False, python=None):
         self.name = name
         self.sender = sender
         self.port = port
+        # True면 녹화를 흘리는 송신기가 아니라 실제 입력을 읽는 추적기다. 클립, 결함 옵션, 결함 제어 포트가 없다.
+        self.tracker = tracker
+        self.python = python  # 띄울 인터프리터. None이면 이 명령을 돌리는 python
+
+    @property
+    def fault_control(self):
+        """송신기만 결함 제어 포트를 연다. 추적기는 실제 입력이라 없다(이슈 #20 결정 1)."""
+        return not self.tracker
+
+    @property
+    def label(self):
+        return "추적기" if self.tracker else "송신기"
 
 
 # 고를 수 있는 입력: 송신기와 기본 포트. 이름과 포트는 MotionInputSelector.Inputs와 같다(테스트가 맞춰 본다).
@@ -61,6 +98,8 @@ INPUTS = {
     "bvh": InputKind("bvh", SENDER, 39600),  # BvhUdpMotionSource.DefaultPort
     "mvn": InputKind("mvn", ROOT / "Tools" / "mvn_udp_sender.py", 9763),  # MvnUdpMotionSource.DefaultPort
     "vmc": InputKind("vmc", ROOT / "Tools" / "vmc_udp_sender.py", 39539),  # VmcUdpMotionSource.DefaultPort
+    # WebcamUdpMotionSource.DefaultPort, webcam_stream.DEFAULT_PORT
+    "webcam": InputKind("webcam", TRACKER, 39700, tracker=True, python=venv_python(WEBCAM_VENV)),
 }
 DEFAULT_INPUT = "bvh"
 FAULT_LOG = ROOT / "Logs" / "demo-faults.jsonl"
@@ -101,12 +140,28 @@ class DemoError(Exception):
     """사용자에게 보여 주고 멈출 오류. 메시지에 다음에 할 일을 쓴다."""
 
 
-def missing_prerequisites(root, clip):
-    """없는 준비물과 그것을 준비하는 명령을 (무엇, 명령) 목록으로 돌려준다."""
+WEBCAM_MODELS = ("face_landmarker.task", "pose_landmarker_full.task")  # fetch_webcam_models의 FACE, POSE
+
+
+def missing_prerequisites(root, clip, input_kind=None):
+    """없는 준비물과 그것을 준비하는 명령을 (무엇, 명령) 목록으로 돌려준다.
+
+    추적기 입력은 BVH 클립 대신 추적기 가상 환경의 python과 모델을 본다(root 기준).
+    """
+    root = Path(root)
     missing = []
     avatars = [name for name in AVATAR_FILES if not (root / AVATAR_DIR / name).is_file()]
     if avatars:
         missing.append((f"아바타 파일 ({', '.join(avatars)})", FETCH_AVATARS))
+    if input_kind is not None and input_kind.tracker:
+        venv = root / WEBCAM_REL / ".venv"
+        if not venv_python(venv).is_file():
+            missing.append((f"웹캠 추적기 가상 환경 ({venv_python(venv)} 없음)", MAKE_WEBCAM_VENV))
+        models = root / WEBCAM_REL / "models"
+        absent = [name for name in WEBCAM_MODELS if not (models / name).is_file()]
+        if absent:
+            missing.append((f"웹캠 모델 ({', '.join(absent)})", FETCH_WEBCAM_MODELS))
+        return missing
     if not Path(clip).is_file():
         missing.append((f"BVH 클립 ({clip})", "python3 Tools/fetch_bandai_clips.py"))
     return missing
@@ -277,10 +332,26 @@ class UnityCli:
         return result.get("entries", []), result.get("cursor", cursor), result.get("session", session)
 
 
+class SenderStopped(Exception):
+    """무대를 기다리는 중에 송신기나 추적기가 끝났다. 이유는 Demo.stop_reason에 있다."""
+
+
+def last_line(path):
+    """로그 파일의 마지막 빈 줄 아닌 줄. 없거나 못 읽으면 None."""
+    try:
+        lines = Path(path).read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+    for line in reversed(lines):
+        if line.strip():
+            return line.strip()
+    return None
+
+
 class Demo:
     def __init__(self, cli, root, clip, port, batchmode, out=say, clock=time.monotonic,
                  sleep=time.sleep, popen=subprocess.Popen, fault_args=(), control_port=0,
-                 input_kind=None, request_path=INPUT_REQUEST):
+                 input_kind=None, request_path=INPUT_REQUEST, camera=0):
         self.cli = cli
         self.input = input_kind or INPUTS[DEFAULT_INPUT]
         self.request_path = Path(request_path)
@@ -294,8 +365,11 @@ class Demo:
         self.popen = popen
         self.fault_args = list(fault_args)  # 송신기에 그대로 넘기는 결함 옵션
         self.control_port = control_port  # 0이면 송신기의 결함 제어 포트를 열지 않는다
+        self.camera = camera  # 추적기의 카메라 번호
         self.sender = None
         self.sender_log = None
+        self.sender_log_path = None
+        self.sender_failed = False  # 송신기나 추적기가 0이 아닌 코드로 스스로 끝났다
         self.opened_editor = False
         self.started_play = False
         self.stop_reason = None
@@ -317,24 +391,36 @@ class Demo:
     def start_sender(self, log_path):
         log_path.parent.mkdir(parents=True, exist_ok=True)
         self.sender_log = open(log_path, "w", encoding="utf-8")
-        cmd = [sys.executable, "-u", str(self.input.sender), "--clip", str(self.clip), "--port", str(self.port)]
-        if self.control_port:
-            cmd += ["--control-port", str(self.control_port)]
-        if self.fault_args or self.control_port:
-            cmd += self.fault_args + ["--fault-log", str(FAULT_LOG)]
+        self.sender_log_path = Path(log_path)
+        python = str(self.input.python or sys.executable)
+        if self.input.tracker:
+            # 추적기는 실제 입력이다. 클립, 결함 옵션, 결함 제어 포트를 넘기지 않는다.
+            cmd = [python, "-u", str(self.input.sender), "--port", str(self.port), "--camera", str(self.camera)]
+            what = f"카메라 {self.camera}번"
+        else:
+            cmd = [python, "-u", str(self.input.sender), "--clip", str(self.clip), "--port", str(self.port)]
+            if self.control_port:
+                cmd += ["--control-port", str(self.control_port)]
+            if self.fault_args or self.control_port:
+                cmd += self.fault_args + ["--fault-log", str(FAULT_LOG)]
+            what = self.clip.name
         # 새 프로세스 그룹: 터미널의 Ctrl+C는 이 명령이 받고, 송신기는 정리할 때 따로 멈춘다.
         self.sender = self.popen(cmd, cwd=str(self.root), stdout=self.sender_log,
                                  stderr=subprocess.STDOUT, start_new_session=True)
-        self.out(f"송신기 시작({self.input.name}): pid {self.sender.pid}, {self.clip.name} → 127.0.0.1:{self.port} "
+        self.out(f"{self.input.label} 시작({self.input.name}): pid {self.sender.pid}, {what} → 127.0.0.1:{self.port} "
                  f"(로그 {log_path})")
-        if self.control_port:
+        if not self.input.fault_control:
+            self.out("결함 제어: 없음 (추적기는 실제 입력이다)")
+        elif self.control_port:
             self.out(f"결함 제어: 127.0.0.1:{self.control_port} (운영자 콘솔의 결함 칸)")
 
     def write_input_request(self):
         """무대의 입력 고르기가 Play 때 읽을 요청 파일을 쓴다. cleanup이 지운다."""
         self.request_path.parent.mkdir(parents=True, exist_ok=True)
         request = {"input": self.input.name, "port": self.port}
-        if self.control_port:
+        if not self.input.fault_control:
+            request["controlPort"] = 0  # 이 입력에는 결함 제어가 없다. 콘솔의 결함 칸이 그렇다고 보인다
+        elif self.control_port:
             request["controlPort"] = self.control_port  # 콘솔의 결함 칸이 이 포트에 묻는다
         self.request_path.write_text(json.dumps(request) + "\n", encoding="utf-8")
         self.out(f"무대 입력: {self.input.name}, UDP {self.port} ({self.request_path})")
@@ -375,7 +461,8 @@ class Demo:
             if ready:
                 self.out(ready)
                 return ready
-            self.check_running()
+            if self.check_running():
+                raise SenderStopped()
             self.sleep(POLL_INTERVAL)
         raise DemoError(f"{timeout:.0f}초 안에 '{STAGE_READY}' 로그가 오지 않았다. 에디터 콘솔을 본다.")
 
@@ -396,7 +483,17 @@ class Demo:
     def check_running(self):
         """끝낼 이유가 생기면 stop_reason을 채우고 True."""
         if self.sender is not None and self.sender.poll() is not None:
-            self.stop_reason = f"송신기가 끝났다(종료 코드 {self.sender.returncode})"
+            code = self.sender.returncode
+            reason = f"{self.input.label}가 끝났다(종료 코드 {code})"
+            if code != 0:
+                # 추적기는 카메라 없음, 권한 없음, 패키지 없음을 한 줄로 찍고 끝난다. 그 줄을 붙인다.
+                self.sender_failed = True
+                if self.sender_log is not None:
+                    self.sender_log.flush()
+                line = last_line(self.sender_log_path) if self.sender_log_path else None
+                if line:
+                    reason += f": {line}"
+            self.stop_reason = reason
             return True
         return False
 
@@ -441,7 +538,7 @@ class Demo:
                 self.sender.kill()
                 self.sender.wait()
         if self.sender is not None:
-            self.out(f"송신기 멈춤: 종료 코드 {self.sender.returncode}")
+            self.out(f"{self.input.label} 멈춤: 종료 코드 {self.sender.returncode}")
         if self.sender_log is not None:
             self.sender_log.close()
             self.sender_log = None
@@ -495,9 +592,11 @@ def main(argv=None):
     parser.add_argument("--clip", default=str(DEFAULT_CLIP),
                         help="보낼 BVH (기본: 짧은 춤 클립 dataset-1_dance-short_normal_001)")
     parser.add_argument("--input", choices=sorted(INPUTS), default=DEFAULT_INPUT,
-                        help="송신 형식과 무대 입력 (기본 bvh. mvn은 MVN 실시간 스트림 형식, vmc는 VMC 프로토콜)")
+                        help="송신 형식과 무대 입력 (기본 bvh. mvn은 MVN 실시간 스트림 형식, vmc는 VMC 프로토콜, "
+                             "webcam은 송신기 대신 웹캠 추적기)")
     parser.add_argument("--port", type=int,
-                        help="송신 포트이자 무대가 받는 포트 (기본: bvh 39600, mvn 9763, vmc 39539)")
+                        help="송신 포트이자 무대가 받는 포트 (기본: bvh 39600, mvn 9763, vmc 39539, webcam 39700)")
+    parser.add_argument("--camera", type=int, default=0, help="--input webcam에서 추적기가 읽을 카메라 번호 (기본 0)")
     parser.add_argument("--duration", type=float, help="무대가 준비된 뒤 이 초만큼 돌고 끝낸다 (기본: Ctrl+C까지)")
     parser.add_argument("--batchmode", action="store_true",
                         help="에디터가 없을 때 창 없이 연다. 끝날 때 그 에디터를 닫는다")
@@ -509,11 +608,21 @@ def main(argv=None):
                         help="송신기 가림 결함, 여러 번 줄 수 있다 (예: left-arm:0.1:1.0)")
     parser.add_argument("--fault-jitter", action="append", default=[], metavar="GROUP:DEGREES[:RATE:SECONDS]",
                         help="송신기 떨림 결함, 여러 번 줄 수 있다 (예: all:2)")
-    parser.add_argument("--control-port", type=int, default=DEFAULT_CONTROL_PORT,
-                        help=f"송신기의 결함 제어 포트 (기본 {DEFAULT_CONTROL_PORT}, 운영자 콘솔의 기본). 0이면 열지 않는다")
+    parser.add_argument("--control-port", type=int,
+                        help=f"송신기의 결함 제어 포트 (기본 {DEFAULT_CONTROL_PORT}, 운영자 콘솔의 기본). 0이면 열지 않는다. "
+                             "webcam에는 없다")
     args = parser.parse_args(argv)
 
-    missing = missing_prerequisites(ROOT, args.clip)
+    kind = INPUTS[args.input]
+    faults = fault_args(args)
+    if kind.tracker and (faults or args.seed is not None or args.control_port):
+        print("웹캠 추적기는 실제 입력이라 결함 옵션(--seed, --fault-*)과 --control-port가 없다. "
+              "빼고 다시 실행한다.", file=sys.stderr)
+        return 2
+    control_port = 0 if kind.tracker else (
+        DEFAULT_CONTROL_PORT if args.control_port is None else args.control_port)
+
+    missing = missing_prerequisites(ROOT, args.clip, kind)
     if missing:
         print("데모에 필요한 파일이 없다. 프로젝트 루트에서 아래 명령으로 준비한 뒤 다시 실행한다.", file=sys.stderr)
         for what, command in missing:
@@ -524,9 +633,8 @@ def main(argv=None):
         print("Unity CLI(`unity`)를 찾지 못했다. Docs/Environment.md의 도구 표를 본다.", file=sys.stderr)
         return 2
 
-    kind = INPUTS[args.input]
     demo = Demo(UnityCli(exe, ROOT), ROOT, args.clip, args.port or kind.port, args.batchmode,
-                fault_args=fault_args(args), control_port=args.control_port, input_kind=kind)
+                fault_args=faults, control_port=control_port, input_kind=kind, camera=args.camera)
     install_stop_signals()
     code = 0
     try:
@@ -538,6 +646,10 @@ def main(argv=None):
         if args.capture:
             demo.capture(args.capture)
         demo.watch(args.duration)
+        if demo.sender_failed:
+            code = 1
+    except SenderStopped:
+        code = 1  # 이유(추적기가 찍은 줄)는 아래 "끝낸다:" 한 줄에 있다
     except StopSignal as e:
         demo.stop_reason = str(e)
     except KeyboardInterrupt:

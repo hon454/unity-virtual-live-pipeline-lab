@@ -205,6 +205,41 @@ namespace VirtualLive.Tests
             Assert.That(section.Root.Q<Label>(className: "vl-caption").resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
         }
 
+        // 포트 0: 이 입력(웹캠 추적기)에는 결함 제어가 없다. 소켓을 열지 않고, "응답 없음"과 송신기 안내 대신
+        // 그렇다고 보이며, 시간이 지나도 그대로다. 포트를 다시 주면 송신기에 다시 묻는다.
+        [UnityTest]
+        public IEnumerator Section_ControlPortZero_SaysNoFaultControl_UntilPortIsGiven()
+        {
+            var sender = new FakeSender();
+            _disposables.Add(sender);
+            FaultSection section = null;
+            yield return NewConsole(sender.Port, (c, s) => section = s, timeout: 0.3);
+            yield return WaitUntil(() => section.StatusLabel == FaultSection.RespondingText, 3f, "the sender to respond");
+
+            section.ControlPort = 0;
+            Assert.That(section.HasFaultControl, Is.False);
+            Assert.That(section.Control, Is.Null);
+            var start = Time.realtimeSinceStartup;
+            var commands = -1; // 포트를 바꾸기 전에 보낸 요청이 도착할 틈(0.1 s)을 두고 센다
+            while (Time.realtimeSinceStartup < start + 0.8f) // 제한 시간(0.3 s)을 넘겨도 응답 없음이 되지 않는다
+            {
+                Assert.That(section.StatusLabel, Is.EqualTo(FaultSection.NoControlText));
+                if (commands < 0 && Time.realtimeSinceStartup > start + 0.1f) commands = sender.Commands.Count;
+                yield return null;
+            }
+            Assert.That(section.HintLabel, Is.EqualTo(FaultSection.NoFaultControlText));
+            Assert.That(section.Root.Q<Label>(className: "vl-caption").text, Does.Not.Contain("--control-port"));
+            AssertButtons(section, false);
+            Assert.That(section.Toggle(SenderFault.Dropout), Is.False);
+            Assert.That(sender.Commands.Count, Is.EqualTo(commands), "no request goes out without fault control");
+
+            section.ControlPort = sender.Port;
+            yield return WaitUntil(() => section.StatusLabel == FaultSection.RespondingText, 3f, "the sender to respond again");
+            AssertStatusClass(section, "vl-status--receiving");
+            AssertButtons(section, true);
+            Assert.That(section.HintLabel, Is.Null);
+        }
+
         [UnityTest]
         public IEnumerator Section_NoSender_ShowsWaitingThenNotResponding()
         {

@@ -5,6 +5,7 @@ using VirtualLive.Input;
 using VirtualLive.Input.Bvh;
 using VirtualLive.Input.Mvn;
 using VirtualLive.Input.Vmc;
+using VirtualLive.Input.Webcam;
 using VirtualLive.Stage;
 
 namespace VirtualLive.Console
@@ -21,7 +22,9 @@ namespace VirtualLive.Console
     /// inspector. "bvh" leaves the stage's own default input (only its port changes), so the
     /// stage can still reopen it. Any other input is opened, owned and disposed by this component.
     /// The request file may also name the sender's fault control port; Start then points the
-    /// console's <see cref="FaultSection"/> at it, before the console's first request.
+    /// console's <see cref="FaultSection"/> at it, before the console's first request. A control
+    /// port of 0 says the input has no fault control (the webcam tracker); the section then says so
+    /// instead of asking. Leaving the field out keeps the section's default port.
     /// </para>
     /// <para>A new input adds one line to <see cref="Inputs"/>.</para>
     /// </summary>
@@ -52,6 +55,7 @@ namespace VirtualLive.Console
             new MotionInput("bvh", BvhUdpMotionSource.DefaultPort, null), // 무대가 직접 연다
             new MotionInput("mvn", MvnUdpMotionSource.DefaultPort, port => new MvnUdpMotionSource(port)),
             new MotionInput("vmc", VmcUdpMotionSource.DefaultPort, port => new VmcUdpMotionSource(port)),
+            new MotionInput("webcam", WebcamUdpMotionSource.DefaultPort, port => new WebcamUdpMotionSource(port)),
         };
 
         [Serializable]
@@ -59,10 +63,12 @@ namespace VirtualLive.Console
         {
             public string input = "";
             public int port;
-            public int controlPort;
+            public int controlPort = NoControlPortGiven; // 없으면 결함 칸의 기본 포트를 그대로 둔다
         }
 
-        [Tooltip("bvh, mvn 또는 vmc. 실행기의 요청 파일(Logs/demo-input.json)이 있으면 그 값을 쓴다")]
+        const int NoControlPortGiven = -1;
+
+        [Tooltip("bvh, mvn, vmc 또는 webcam. 실행기의 요청 파일(Logs/demo-input.json)이 있으면 그 값을 쓴다")]
         [SerializeField] string input = DefaultInput;
         [Tooltip("0이면 그 입력의 기본 포트")]
         [SerializeField] int port;
@@ -71,7 +77,7 @@ namespace VirtualLive.Console
 
         IMotionSource _ownedSource;
         string _requestPath;
-        int _requestedControlPort;
+        int _requestedControlPort = NoControlPortGiven;
 
         /// <summary>The input name to use at Awake (from the inspector unless a request file overrides it).</summary>
         public string Input
@@ -115,7 +121,10 @@ namespace VirtualLive.Console
         /// <summary>UDP port the applied input was asked to listen on, or -1.</summary>
         public int ActivePort { get; private set; } = -1;
 
-        /// <summary>The sender's fault control port named by the request file, or 0.</summary>
+        /// <summary>
+        /// The fault control port named by the request file: 0 when the input has no fault control,
+        /// -1 when the file named none (or there is no file).
+        /// </summary>
         public int RequestedControlPort => _requestedControlPort;
 
         /// <summary>The source this component opened and owns, or null (bvh is owned by the stage).</summary>
@@ -134,7 +143,7 @@ namespace VirtualLive.Console
         // 콘솔은 Awake에서 칸을 만들고 첫 Update에서 첫 요청을 보낸다. 그 사이(Start)에 결함 칸의 포트를 맞춘다.
         void Start()
         {
-            if (_requestedControlPort <= 0 || !TryGetComponent(out OperatorConsole console)) return;
+            if (_requestedControlPort < 0 || !TryGetComponent(out OperatorConsole console)) return;
             var faults = console.GetSection<FaultSection>();
             if (faults != null) faults.ControlPort = _requestedControlPort;
         }
@@ -156,12 +165,12 @@ namespace VirtualLive.Console
             var name = input;
             var requestedPort = port;
             var from = "inspector";
-            _requestedControlPort = 0;
+            _requestedControlPort = NoControlPortGiven;
             if (TryReadRequest(out var request))
             {
                 name = request.input;
                 requestedPort = request.port;
-                _requestedControlPort = request.controlPort;
+                _requestedControlPort = Math.Max(request.controlPort, NoControlPortGiven);
                 from = RequestPath;
             }
 

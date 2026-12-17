@@ -397,6 +397,7 @@ class InputTests(unittest.TestCase):
             "bvh": ROOT / "Assets" / "VirtualLive" / "Input" / "Bvh" / "BvhUdpMotionSource.cs",
             "mvn": ROOT / "Assets" / "VirtualLive" / "Input" / "Mvn" / "MvnUdpMotionSource.cs",
             "vmc": ROOT / "Assets" / "VirtualLive" / "Input" / "Vmc" / "VmcUdpMotionSource.cs",
+            "webcam": ROOT / "Assets" / "VirtualLive" / "Input" / "Webcam" / "WebcamUdpMotionSource.cs",
         }
         for name, kind in run_demo.INPUTS.items():
             self.assertTrue(kind.sender.is_file(), kind.sender)
@@ -414,7 +415,8 @@ class InputTests(unittest.TestCase):
 
         for argv, expected in [([], ("bvh", 39600)), (["--input", "mvn"], ("mvn", 9763)),
                                (["--input", "mvn", "--port", "9800"], ("mvn", 9800)),
-                               (["--input", "vmc"], ("vmc", 39539))]:
+                               (["--input", "vmc"], ("vmc", 39539)),
+                               (["--input", "webcam"], ("webcam", 39700))]:
             with mock.patch.object(run_demo, "Demo", StopDemo), \
                     mock.patch.object(run_demo, "missing_prerequisites", return_value=[]), \
                     mock.patch.object(run_demo, "find_unity_cli", return_value="unity"), \
@@ -422,6 +424,223 @@ class InputTests(unittest.TestCase):
                     redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
                 self.assertEqual(run_demo.main(argv), 1)
             self.assertEqual((seen["input"], seen["port"]), expected, argv)
+
+
+class WebcamTests(unittest.TestCase):
+    """--input webcam: 송신기 대신 추적기를 가상 환경의 python으로 띄우고, 결함 제어가 없다고 무대에 알린다."""
+
+    def kind(self):
+        return run_demo.INPUTS["webcam"]
+
+    def start(self, demo, process=None):
+        demo.popen = mock.Mock(return_value=process or FakeProcess())
+        log = Path(tempfile.mkdtemp()) / "tracker.log"
+        demo.start_sender(log)
+        return demo.popen.call_args.args[0], log
+
+    def test_webcam_runs_tracker_with_venv_python_port_and_camera(self):
+        demo = make_demo(FakeCli(), input_kind=self.kind(), port=39700)
+        demo.camera = 1
+        cmd, _ = self.start(demo)
+        demo.cleanup()
+        self.assertEqual(cmd[0], str(run_demo.venv_python(run_demo.WEBCAM_VENV)))
+        self.assertIn(str(run_demo.ROOT / "Tools" / "webcam" / ".venv"), cmd[0])
+        self.assertIn(str(run_demo.TRACKER), cmd)
+        self.assertTrue(run_demo.TRACKER.is_file())
+        self.assertEqual(cmd[cmd.index("--port") + 1], "39700")
+        self.assertEqual(cmd[cmd.index("--camera") + 1], "1")
+        for absent in ("--clip", "--control-port", "--fault-log", "--seed"):
+            self.assertNotIn(absent, cmd)
+        self.assertTrue(any("추적기 시작(webcam)" in line for line in demo.lines), demo.lines)
+
+    def test_tracker_never_gets_fault_options_or_control_port(self):
+        demo = make_demo(FakeCli(), input_kind=self.kind(), port=39700)
+        demo.control_port = 39671
+        demo.fault_args = ["--fault-dropout", "0.1:1"]
+        cmd, _ = self.start(demo)
+        demo.cleanup()
+        self.assertNotIn("--control-port", cmd)
+        self.assertNotIn("--fault-dropout", cmd)
+
+    def test_request_file_says_no_fault_control(self):
+        demo = make_demo(FakeCli(), input_kind=self.kind(), port=39700)
+        demo.control_port = 39671  # 추적기에는 쓰지 않는다
+        demo.write_input_request()
+        self.assertEqual(run_demo.json.loads(demo.request_path.read_text(encoding="utf-8")),
+                         {"input": "webcam", "port": 39700, "controlPort": 0})
+        demo.cleanup()
+        self.assertFalse(demo.request_path.exists())
+
+    def test_tracker_port_matches_stream_and_adapter(self):
+        import webcam_stream
+        self.assertEqual(self.kind().port, webcam_stream.DEFAULT_PORT)
+        adapter = (ROOT / "Assets" / "VirtualLive" / "Input" / "Webcam" / "WebcamUdpMotionSource.cs").read_text(encoding="utf-8")
+        self.assertIn(f"DefaultPort = {webcam_stream.DEFAULT_PORT};", adapter)
+
+    def test_webcam_models_match_fetch_script(self):
+        import fetch_webcam_models
+        self.assertEqual(run_demo.WEBCAM_MODELS, (fetch_webcam_models.FACE.name, fetch_webcam_models.POSE.name))
+        self.assertEqual(run_demo.WEBCAM_DIR / "models", fetch_webcam_models.DEST)
+
+    def test_venv_python_path(self):
+        venv = Path("/v")
+        self.assertEqual(run_demo.venv_python(venv, windows=False), venv / "bin" / "python")
+        self.assertEqual(run_demo.venv_python(venv, windows=True), venv / "Scripts" / "python.exe")
+
+    # 준비물: 클립 대신 가상 환경과 모델
+    def make_root(self, venv=True, models=run_demo.WEBCAM_MODELS):
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / run_demo.AVATAR_DIR).mkdir(parents=True)
+        for name in run_demo.AVATAR_FILES:
+            (tmp / run_demo.AVATAR_DIR / name).write_bytes(b"x")
+        if venv:
+            python = run_demo.venv_python(tmp / "Tools" / "webcam" / ".venv")
+            python.parent.mkdir(parents=True)
+            python.write_text("")
+        (tmp / "Tools" / "webcam" / "models").mkdir(parents=True, exist_ok=True)
+        for name in models:
+            (tmp / "Tools" / "webcam" / "models" / name).write_bytes(b"x")
+        return tmp
+
+    def test_ready_webcam_needs_no_clip(self):
+        root = self.make_root()
+        self.assertEqual(run_demo.missing_prerequisites(root, root / "no-clip.bvh", self.kind()), [])
+
+    def test_missing_venv_names_how_to_make_it(self):
+        root = self.make_root(venv=False)
+        missing = run_demo.missing_prerequisites(root, root / "no-clip.bvh", self.kind())
+        self.assertEqual(len(missing), 1)
+        what, command = missing[0]
+        self.assertIn("가상 환경", what)
+        self.assertIn("python3 -m venv Tools/webcam/.venv", command)
+        self.assertIn("pip install -r Tools/webcam/requirements.txt", command)
+
+    def test_missing_models_names_fetch_command(self):
+        root = self.make_root(models=("face_landmarker.task",))
+        missing = run_demo.missing_prerequisites(root, root / "no-clip.bvh", self.kind())
+        self.assertEqual(missing, [("웹캠 모델 (pose_landmarker_full.task)", "python3 Tools/fetch_webcam_models.py")])
+
+    def test_main_without_venv_prints_guidance_and_touches_nothing(self):
+        stderr = io.StringIO()
+        with mock.patch.object(run_demo, "ROOT", self.make_root(venv=False)), \
+                mock.patch.object(run_demo, "find_unity_cli") as find_cli, \
+                redirect_stderr(stderr), redirect_stdout(io.StringIO()):
+            self.assertEqual(run_demo.main(["--input", "webcam"]), 2)
+        find_cli.assert_not_called()
+        self.assertIn("python3 -m venv Tools/webcam/.venv", stderr.getvalue())
+
+    def test_main_rejects_fault_options_for_webcam(self):
+        for extra in (["--fault-dropout", "0.1:1"], ["--seed", "3"], ["--control-port", "39601"]):
+            stderr = io.StringIO()
+            with mock.patch.object(run_demo, "missing_prerequisites") as missing, \
+                    redirect_stderr(stderr), redirect_stdout(io.StringIO()):
+                self.assertEqual(run_demo.main(["--input", "webcam", *extra]), 2, extra)
+            missing.assert_not_called()
+            self.assertIn("결함", stderr.getvalue())
+
+    def test_main_gives_tracker_no_control_port_and_the_camera(self):
+        seen = {}
+
+        class StopDemo(run_demo.Demo):
+            def ensure_editor(self, open_timeout):
+                seen.update(control=self.control_port, camera=self.camera, faults=self.fault_args)
+                raise run_demo.DemoError("stop")
+
+        with mock.patch.object(run_demo, "Demo", StopDemo), \
+                mock.patch.object(run_demo, "missing_prerequisites", return_value=[]), \
+                mock.patch.object(run_demo, "find_unity_cli", return_value="unity"), \
+                mock.patch.object(run_demo.signal, "signal"), \
+                redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            self.assertEqual(run_demo.main(["--input", "webcam", "--camera", "2", "--control-port", "0"]), 1)
+        self.assertEqual(seen, {"control": 0, "camera": 2, "faults": []})
+
+    # 추적기가 멈춤: 이유를 한 줄로
+    def test_tracker_exit_reason_is_its_last_line(self):
+        demo = make_demo(FakeCli(), input_kind=self.kind(), port=39700)
+        process = FakeProcess()
+        _, log = self.start(demo, process)
+        log.write_text("webcam_tracker: 카메라 0번을 열 수 없다(없거나 카메라 권한이 없다)\n", encoding="utf-8")
+        process.returncode = 2
+        self.assertTrue(demo.check_running())
+        self.assertEqual(demo.stop_reason,
+                         "추적기가 끝났다(종료 코드 2): webcam_tracker: 카메라 0번을 열 수 없다(없거나 카메라 권한이 없다)")
+        self.assertTrue(demo.sender_failed)
+        demo.cleanup()
+
+    def test_tracker_exit_while_waiting_for_stage_stops_at_once(self):
+        cli = FakeCli()
+        demo = make_demo(cli, input_kind=self.kind(), port=39700)
+        process = FakeProcess()
+        _, log = self.start(demo, process)
+        log.write_text("webcam_tracker: MediaPipe나 OpenCV를 불러올 수 없다(No module named 'cv2').\n",
+                       encoding="utf-8")
+        process.returncode = 2
+        with self.assertRaises(run_demo.SenderStopped):
+            demo.wait_stage_ready(10, "s1")
+        self.assertIn("No module named 'cv2'", demo.stop_reason)
+        demo.cleanup()
+
+    def test_main_prints_one_line_and_fails_when_tracker_stops(self):
+        reason = "webcam_tracker: 카메라 0번을 열 수 없다(없거나 카메라 권한이 없다)"
+
+        class CameraMissingDemo(run_demo.Demo):
+            def ensure_editor(self, open_timeout):
+                pass
+
+            def start_sender(self, log_path):
+                self.input = run_demo.INPUTS["webcam"]
+                self.sender = FakeProcess()
+                self.sender.returncode = 2
+                self.sender_log_path = Path(tempfile.mkdtemp()) / "tracker.log"
+                self.sender_log_path.write_text(reason + "\n", encoding="utf-8")
+
+            def write_input_request(self):
+                pass
+
+            def enter_play(self):
+                self.started_play = True
+                return 0, "s"
+
+        cli = FakeCli()
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with mock.patch.object(run_demo, "Demo", CameraMissingDemo), \
+                mock.patch.object(run_demo, "UnityCli", return_value=cli), \
+                mock.patch.object(run_demo, "missing_prerequisites", return_value=[]), \
+                mock.patch.object(run_demo, "find_unity_cli", return_value="unity"), \
+                mock.patch.object(run_demo.signal, "signal"), \
+                redirect_stdout(stdout), redirect_stderr(stderr):
+            self.assertEqual(run_demo.main(["--input", "webcam"]), 1)
+        out = stdout.getvalue().splitlines()
+        self.assertIn(f"끝낸다: 추적기가 끝났다(종료 코드 2): {reason}", out)
+        self.assertEqual(sum(reason in line for line in out + stderr.getvalue().splitlines()), 1)
+        self.assertIn(("editor.playmode", "stop"), cli.calls)
+
+    def test_real_fake_tracker_exit_is_reported(self):
+        # 진짜 자식 프로세스: 추적기처럼 stderr에 이유 한 줄을 찍고 2로 끝나는 가짜 추적기
+        tmp = Path(tempfile.mkdtemp())
+        fake = tmp / "fake_tracker.py"
+        fake.write_text("import sys\nprint('webcam_tracker: 카메라 0번을 열 수 없다(없거나 카메라 권한이 없다)', "
+                        "file=sys.stderr)\nsys.exit(2)\n", encoding="utf-8")
+        kind = run_demo.InputKind("webcam", fake, 39700, tracker=True, python=run_demo.sys.executable)
+        demo = make_demo(FakeCli(), input_kind=kind, port=0)
+        demo.root = tmp
+        demo.start_sender(tmp / "tracker.log")
+        demo.sender.wait(timeout=10)
+        self.assertTrue(demo.check_running())
+        self.assertEqual(demo.stop_reason,
+                         "추적기가 끝났다(종료 코드 2): webcam_tracker: 카메라 0번을 열 수 없다(없거나 카메라 권한이 없다)")
+        demo.cleanup()
+
+    def test_sender_exit_with_zero_adds_no_log_line(self):
+        demo = make_demo(FakeCli(), input_kind=run_demo.INPUTS["mvn"], port=9763)
+        process = FakeProcess()
+        _, log = self.start(demo, process)
+        log.write_text("sent 100 frames\n", encoding="utf-8")
+        process.returncode = 0
+        self.assertTrue(demo.check_running())
+        self.assertEqual(demo.stop_reason, "송신기가 끝났다(종료 코드 0)")
+        self.assertFalse(demo.sender_failed)
+        demo.cleanup()
 
 
 class StopSignalTests(unittest.TestCase):

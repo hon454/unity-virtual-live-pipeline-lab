@@ -32,7 +32,7 @@ https://github.com/user-attachments/assets/5476cd90-6efa-4cc5-be0d-e3555fb9a484
 python3 Tools/run_demo.py
 ```
 
-BVH 송신기를 백그라운드로 켜고, 이 프로젝트를 연 Unity 에디터(없으면 새로 연다)에서 데모 장면을 열어 Play 모드로 들어간다. Ctrl+C로 끝내면 송신기와 Play 모드도 함께 멈춘다. `--input mvn`을 붙이면 같은 클립을 MVN 실시간 스트림 형식(UDP 9763)으로, `--input vmc`를 붙이면 VMC 프로토콜(OSC over UDP 39539)로 보내고 무대도 그 형식을 받는다. 어느 쪽이든 운영자 콘솔의 결함 칸이 송신기의 끊김·가림·떨림을 켜고 끈다. 아바타 파일이나 BVH 클립이 없으면 준비 명령을 알려 주고 멈춘다. Photon SDK는 데모에 필요 없다. 옵션은 `--help`에 있다.
+BVH 송신기를 백그라운드로 켜고, 이 프로젝트를 연 Unity 에디터(없으면 새로 연다)에서 데모 장면을 열어 Play 모드로 들어간다. Ctrl+C로 끝내면 송신기와 Play 모드도 함께 멈춘다. `--input mvn`을 붙이면 같은 클립을 MVN 실시간 스트림 형식(UDP 9763)으로, `--input vmc`를 붙이면 VMC 프로토콜(OSC over UDP 39539)로 보내고 무대도 그 형식을 받는다. 어느 쪽이든 운영자 콘솔의 결함 칸이 송신기의 끊김·가림·떨림을 켜고 끈다. `--input webcam`을 붙이면 송신기 대신 웹캠 추적기(UDP 39700)를 전용 가상 환경의 Python으로 띄워 두 아바타가 사람의 상체와 얼굴을 따라 한다(`--camera`로 카메라 번호). 실제 입력이라 결함 옵션이 없고 콘솔의 결함 칸은 "이 입력에는 결함 제어가 없다"를 보인다. 처음 한 번은 가상 환경과 모델을 준비한다(`python3 -m venv Tools/webcam/.venv`, `Tools/webcam/.venv/bin/pip install -r Tools/webcam/requirements.txt`, `python3 Tools/fetch_webcam_models.py`). 카메라가 없거나 권한이 없어 추적기가 멈추면 그 이유를 한 줄로 찍고 끝난다. 아바타 파일이나 BVH 클립, 웹캠 가상 환경이나 모델이 없으면 준비 명령을 알려 주고 멈춘다. Photon SDK는 데모에 필요 없다. 옵션은 `--help`에 있다.
 
 ## 개발 로그
 
