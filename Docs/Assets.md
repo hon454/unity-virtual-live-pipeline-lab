@@ -53,6 +53,7 @@ VRM1_Constraint_Twist_Sample은 크레딧이 필요 없지만(메타 `creditNota
 
 - 리타기팅 테스트 고정값 `Assets/Tests/PlayMode/Fixtures/retarget_short_clip.bytes`와 `retarget_short_clip_directions.txt`는 위 `dance-short` `normal` 클립(CC BY-NC 4.0)의 64프레임(1초마다)을 바꾼 파생물이다. 같은 출처와 라이선스를 따르고, [MotionData/BandaiNamco/](../MotionData/BandaiNamco/README.md)의 출처 표기가 이 파일에도 적용된다. `Tools/make_retarget_recording.py`로 다시 만든다.
 - EditMode 테스트 고정값 `Assets/Tests/EditMode/Fixtures/joint_stream_v1_skeleton.bytes`와 `joint_stream_v1_frame.bytes`도 같은 `dance-short` `normal` 클립(CC BY-NC 4.0)의 뼈대와 한 프레임(120번)을 패킷으로 바꾼 파생물이다. 같은 출처와 라이선스를 따르고, `Tools/make_joint_stream_fixture.py`로 다시 만든다.
+- EditMode 테스트 고정값 `Assets/Tests/EditMode/Fixtures/mvn_cross_skeleton.bytes`, `mvn_cross_frame.bytes`, `mvn_cross_datagram.bytes`도 같은 `dance-short` `normal` 클립(CC BY-NC 4.0)의 뼈대와 한 프레임(120번)을 joint stream 패킷과 MVN 데이터그램으로 바꾼 파생물이다. 같은 출처와 라이선스를 따르고, `Tools/make_mvn_fixture.py`로 다시 만든다.
 - 반다이남코 데이터는 노이즈 제거와 비율 정리를 거쳤다. 춤 클립은 약 158초와 63초라 30초 시연은 한 클립의 구간을 잘라 쓸 수 있다.
 - CMU 데이터의 [4TU FBX 변환본](https://data.4tu.nl/datasets/0448aab2-3332-449f-a8e2-d208cb58c7df)은 CC BY-NC 4.0이라 cgspeed 변환본과 섞지 않는다.
 - 쓰지 않는 것: Motorica Dance Dataset(연구용, 재배포와 상업 이용 금지), AIST++(SMPL 형식, 원본 영상과 SMPL 라이선스가 따로 있음).
