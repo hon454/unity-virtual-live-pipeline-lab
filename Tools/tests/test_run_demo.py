@@ -100,11 +100,13 @@ class FakeProcess:
         self.returncode = -9
 
 
-def make_demo(cli, batchmode=False, root=PROJECT):
+def make_demo(cli, batchmode=False, root=PROJECT, input_kind=None, port=39600):
     clock = FakeClock()
     lines = []
-    demo = run_demo.Demo(cli, root, ROOT / "x.bvh", 39600, batchmode, out=lines.append,
-                         clock=clock, sleep=clock.sleep)
+    # 요청 파일은 임시 폴더에 쓴다. 이 체크아웃의 Logs/demo-input.json을 건드리지 않는다.
+    request = Path(tempfile.mkdtemp()) / "Logs" / "demo-input.json"
+    demo = run_demo.Demo(cli, root, ROOT / "x.bvh", port, batchmode, out=lines.append,
+                         clock=clock, sleep=clock.sleep, input_kind=input_kind, request_path=request)
     demo.lines = lines
     return demo
 
@@ -327,6 +329,167 @@ class LifecycleTests(unittest.TestCase):
 
     def test_default_clip_is_short_dance(self):
         self.assertIn("dance-short", run_demo.DEFAULT_CLIP.name)
+
+
+class InputTests(unittest.TestCase):
+    def start(self, demo):
+        popen = mock.Mock(return_value=FakeProcess())
+        demo.popen = popen
+        with tempfile.TemporaryDirectory() as tmp:
+            demo.start_sender(Path(tmp) / "sender.log")
+            demo.cleanup()
+        return popen.call_args.args[0]
+
+    def test_bvh_is_the_default_input(self):
+        demo = make_demo(FakeCli())
+        self.assertEqual(demo.input.name, "bvh")
+        cmd = self.start(demo)
+        self.assertIn(str(run_demo.SENDER), cmd)
+
+    def test_mvn_input_runs_mvn_sender_with_control_port(self):
+        demo = make_demo(FakeCli(), input_kind=run_demo.INPUTS["mvn"], port=9763)
+        demo.control_port = 39671
+        cmd = self.start(demo)
+        self.assertIn(str(run_demo.ROOT / "Tools" / "mvn_udp_sender.py"), cmd)
+        self.assertNotIn(str(run_demo.SENDER), cmd)
+        self.assertEqual(cmd[cmd.index("--port") + 1], "9763")
+        self.assertEqual(cmd[cmd.index("--control-port") + 1], "39671")
+
+    def test_request_file_names_input_and_port_and_is_removed(self):
+        demo = make_demo(FakeCli(), input_kind=run_demo.INPUTS["mvn"], port=9763)
+        demo.write_input_request()
+        self.assertEqual(run_demo.json.loads(demo.request_path.read_text(encoding="utf-8")),
+                         {"input": "mvn", "port": 9763})
+        demo.control_port = 39671
+        demo.write_input_request()
+        self.assertEqual(run_demo.json.loads(demo.request_path.read_text(encoding="utf-8")),
+                         {"input": "mvn", "port": 9763, "controlPort": 39671})
+        demo.cleanup()
+        self.assertFalse(demo.request_path.exists())
+
+    def test_cleanup_without_request_file_is_fine(self):
+        demo = make_demo(FakeCli())
+        demo.cleanup()
+        self.assertFalse(demo.request_path.exists())
+
+    def test_request_file_is_the_one_the_selector_reads(self):
+        selector = (run_demo.ROOT / "Assets" / "VirtualLive" / "Console" / "MotionInputSelector.cs").read_text(encoding="utf-8")
+        self.assertEqual(run_demo.INPUT_REQUEST.parent, run_demo.ROOT / "Logs")
+        self.assertIn(f'RequestFileName = "{run_demo.INPUT_REQUEST.name}";', selector)
+
+    def test_inputs_match_selector_and_adapters(self):
+        selector = (run_demo.ROOT / "Assets" / "VirtualLive" / "Console" / "MotionInputSelector.cs").read_text(encoding="utf-8")
+        names = re.findall(r'new MotionInput\("(\w+)"', selector)
+        self.assertEqual(sorted(names), sorted(run_demo.INPUTS))
+        adapters = {
+            "bvh": ROOT / "Assets" / "VirtualLive" / "Input" / "Bvh" / "BvhUdpMotionSource.cs",
+            "mvn": ROOT / "Assets" / "VirtualLive" / "Input" / "Mvn" / "MvnUdpMotionSource.cs",
+        }
+        for name, kind in run_demo.INPUTS.items():
+            self.assertTrue(kind.sender.is_file(), kind.sender)
+            text = adapters[name].read_text(encoding="utf-8")
+            self.assertRegex(text, rf"DefaultPort = {kind.port};", name)
+
+    def test_main_passes_input_and_its_default_port(self):
+        seen = {}
+
+        class StopDemo(run_demo.Demo):
+            def ensure_editor(self, open_timeout):
+                seen["input"] = self.input.name
+                seen["port"] = self.port
+                raise run_demo.DemoError("stop")
+
+        for argv, expected in [([], ("bvh", 39600)), (["--input", "mvn"], ("mvn", 9763)),
+                               (["--input", "mvn", "--port", "9800"], ("mvn", 9800))]:
+            with mock.patch.object(run_demo, "Demo", StopDemo), \
+                    mock.patch.object(run_demo, "missing_prerequisites", return_value=[]), \
+                    mock.patch.object(run_demo, "find_unity_cli", return_value="unity"), \
+                    mock.patch.object(run_demo.signal, "signal"), \
+                    redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                self.assertEqual(run_demo.main(argv), 1)
+            self.assertEqual((seen["input"], seen["port"]), expected, argv)
+
+
+class StopSignalTests(unittest.TestCase):
+    def test_sigterm_and_sighup_stop_like_ctrl_c(self):
+        handlers = {}
+        run_demo.install_stop_signals(lambda sig, handler: handlers.__setitem__(sig, handler))
+        self.assertEqual(set(handlers), {signal.SIGTERM, signal.SIGHUP})
+        for handler in handlers.values():
+            with self.assertRaises(KeyboardInterrupt):
+                handler(signal.SIGHUP, None)
+
+    def test_interrupt_after_request_removes_it_and_stops_sender(self):
+        demo = make_demo(FakeCli(), input_kind=run_demo.INPUTS["mvn"], port=9763)
+        demo.sender = FakeProcess()
+        demo.write_input_request()
+        try:
+            run_demo._stop(signal.SIGHUP, None)
+        except KeyboardInterrupt:
+            demo.cleanup()
+        self.assertFalse(demo.request_path.exists())
+        self.assertIsNotNone(demo.sender.returncode)
+
+
+class ClosedTerminalTests(unittest.TestCase):
+    """터미널을 닫으면(SIGHUP) 그 뒤의 print가 OSError(EIO)를 낸다. 정리는 멈추지 않아야 한다."""
+
+    @staticmethod
+    def broken_out(*_args, **_kwargs):
+        raise OSError(5, "Input/output error")
+
+    def test_cleanup_removes_request_and_stops_sender_when_output_fails(self):
+        cli = FakeCli(play_mode="playing")
+        demo = make_demo(cli, input_kind=run_demo.INPUTS["mvn"], port=9763)
+        demo.out = run_demo.quiet(self.broken_out)
+        demo.sender = FakeProcess()
+        demo.started_play = True
+        demo.write_input_request()
+        demo.cleanup()
+        self.assertFalse(demo.request_path.exists())
+        self.assertIsNotNone(demo.sender.returncode)
+        self.assertIn(("editor.playmode", "stop"), cli.commands())
+
+    def test_demo_wraps_its_output(self):
+        demo = run_demo.Demo(FakeCli(), PROJECT, ROOT / "x.bvh", 39600, False, out=self.broken_out,
+                             request_path=Path(tempfile.mkdtemp()) / "demo-input.json")
+        demo.out("이 줄은 버려진다")  # 예외 없음
+
+    def test_say_ignores_closed_terminal(self):
+        with mock.patch("builtins.print", side_effect=OSError(5, "Input/output error")):
+            run_demo.say("끝낸다: SIGHUP")
+
+    def test_sighup_in_main_still_removes_request(self):
+        request = Path(tempfile.mkdtemp()) / "Logs" / "demo-input.json"
+        seen = {}
+
+        class HangUpDemo(run_demo.Demo):
+            def __init__(self, *args, **kwargs):
+                kwargs["request_path"] = request
+                super().__init__(*args, **kwargs)
+                self.popen = mock.Mock(return_value=FakeProcess())
+                seen["demo"] = self
+
+            def ensure_editor(self, open_timeout):
+                pass
+
+            def enter_play(self):
+                seen["written"] = request.exists()
+                run_demo._stop(signal.SIGHUP, None)
+
+        with mock.patch.object(run_demo, "Demo", HangUpDemo), \
+                mock.patch.object(run_demo, "UnityCli", return_value=FakeCli()), \
+                mock.patch.object(run_demo, "missing_prerequisites", return_value=[]), \
+                mock.patch.object(run_demo, "find_unity_cli", return_value="unity"), \
+                mock.patch.object(run_demo, "install_stop_signals"), \
+                mock.patch.object(run_demo, "ROOT", Path(tempfile.mkdtemp())), \
+                mock.patch("builtins.print", side_effect=OSError(5, "Input/output error")):
+            self.assertEqual(run_demo.main(["--input", "mvn"]), 0)
+        demo = seen["demo"]
+        self.assertTrue(seen["written"])
+        self.assertEqual(demo.stop_reason, "SIGHUP")
+        self.assertFalse(request.exists())
+        self.assertIsNotNone(demo.sender.returncode)
 
 
 class UnityCliTests(unittest.TestCase):
