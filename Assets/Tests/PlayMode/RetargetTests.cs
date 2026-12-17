@@ -409,7 +409,7 @@ namespace VirtualLive.Tests
             Debug.Log($"[RetargetTest] polish evidence: frame {sequence}, {StageLayout.Shots.Length} shots and a close-up in {PolishDir}");
         }
 
-        // 투샷 근접(#134): 투샷 카메라 자리에서 화각만 좁혀 오른쪽 아바타(SampleC)의 머리와 어깨를 그린다.
+        // 투샷 근접(#134): 투샷 카메라 자리에서 화각만 좁혀 화면 왼쪽 아바타(SampleC, 짧은 검은 머리)의 머리와 어깨를 그린다.
         // 림 조명이 머리 가장자리에 닿는지 본다. 카메라 값은 그린 뒤 되돌린다(다음 LateUpdate에 감독이 다시 잡는다).
         public const float CloseUpFieldOfView = 12f;
         const string CloseUpAvatar = "SampleC";
