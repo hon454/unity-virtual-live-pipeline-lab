@@ -62,7 +62,7 @@ VRM1_Constraint_Twist_Sample은 크레딧이 필요 없지만(메타 `creditNota
 ## 그 밖의 에셋
 
 - **음악:** 저작권 문제가 없는 무료 음원(YouTube 오디오 보관함 등). 사용자가 고른다. 데이터셋의 동작이 음악과 맞춰져 있지 않으므로 박자를 정확히 맞추지 않는다. 상업 음원은 쓰지 않는다.
-- **셰이더:** UniVRM에 들어 있는 MToon. 다른 툰 셰이더로 바꾸는 것의 조사는 [Avatars/toon-shaders.md](Avatars/toon-shaders.md)에 있다.
+- **셰이더:** Unity Toon Shader 0.16.1-preview(`com.unity.toonshader`, `Toon/Toon`). 라이선스는 Unity Companion License([LICENSE.md](https://github.com/Unity-Technologies/com.unity.toonshader/blob/master/LICENSE.md))이고 Unity를 쓰는 프로젝트에서 쓸 수 있다. 저장소에 넣지 않고 `Packages/manifest.json`의 레지스트리 버전으로 받는다. 패키지 샘플(캐릭터 에셋은 라이선스가 따로 있다)은 가져오지 않는다. 아바타의 MToon 값은 불러올 때 이 셰이더로 옮긴다(#131). UniVRM에 들어 있는 MToon10은 UniVRM 기본 경로로 불러온 아바타에 그대로 쓰인다. 고른 과정은 [Avatars/toon-shaders.md](Avatars/toon-shaders.md)에 있다.
 - **카메라:** Cinemachine 3.1.8(`com.unity.cinemachine`)로 구도마다 카메라 한 대를 두고 컷으로 전환한다.
 - **무대:** Unity 기본 도형(바닥, 원형 단, 배경 벽, 빛 막대)과 조명, URP 포스트 프로세싱을 코드로 만든다([ADR-0002](Decisions/0002-visual-quality-budget.md)). 에셋 스토어에서 사는 것은 없다.
 - **운영자 화면 폰트:** Noto Sans KR Regular, Bold(`NotoSansKR-Regular.otf`, `NotoSansKR-Bold.otf`). [notofonts/noto-cjk](https://github.com/notofonts/noto-cjk) 저장소 커밋 `f8d1575`의 `Sans/SubsetOTF/KR/`에서 받았다(2026-12-16). 라이선스는 SIL Open Font License 1.1이고, 글꼴만 따로 팔지 않으면 재배포와 상업 이용을 허락한다. 저장소에 넣었다(Git LFS): `Assets/VirtualLive/UI/Resources/VirtualLiveUI/Fonts/`, 라이선스 원문은 같은 폴더의 `OFL.txt`. SHA-256은 Regular `69975a0ac8472717870aefeab0a4d52739308d90856b9955313b2ad5e0148d68`, Bold `5a6ceb287ed2fc6cfc6213144ebea68cbd94b20fc9eb873d8486493bf02d9bda`. 지연 표시(#10)와 M2 운영자 콘솔이 쓴다.
