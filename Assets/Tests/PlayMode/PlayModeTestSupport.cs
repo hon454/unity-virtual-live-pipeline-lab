@@ -120,16 +120,20 @@ namespace VirtualLive.Tests
 
         // ---------- PNG ----------
 
-        /// <summary>카메라를 <paramref name="width"/>×<paramref name="height"/>로 그려 읽는다. 호출한 쪽이 텍스처를 지운다.</summary>
+        /// <summary>
+        /// 카메라를 <paramref name="width"/>×<paramref name="height"/>로 그려 읽는다. 호출한 쪽이 텍스처를 지운다.
+        /// URP는 카메라가 텍스처에 그릴 때 중간 버퍼 형식을 그 텍스처에서 가져온다. 8비트 텍스처에 바로 그리면
+        /// 1을 넘는 밝기가 블룸 전에 잘리므로, 실제 화면처럼 HDR(<c>ARGBHalf</c>)에 그린 뒤 8비트로 옮긴다.
+        /// </summary>
         public static Texture2D ReadCamera(Camera camera, int width, int height)
         {
-            var rt = RenderTexture.GetTemporary(width, height, 24, RenderTextureFormat.ARGB32);
+            var hdr = RenderTexture.GetTemporary(width, height, 24, RenderTextureFormat.ARGBHalf, RenderTextureReadWrite.Linear);
             var previousTarget = camera.targetTexture;
-            camera.targetTexture = rt;
+            camera.targetTexture = hdr;
             camera.Render();
             camera.targetTexture = previousTarget;
-            var tex = ReadRenderTexture(rt);
-            RenderTexture.ReleaseTemporary(rt);
+            var tex = ReadTexture(hdr);
+            RenderTexture.ReleaseTemporary(hdr);
             return tex;
         }
 

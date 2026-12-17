@@ -229,6 +229,37 @@ namespace VirtualLive.Tests
             director.Cut(StageLayout.FirstShot);
         }
 
+        // 기록용 렌더(PlayModeTestSupport.ReadCamera)는 실제 화면처럼 블룸까지 그린다(#141).
+        // 8비트 텍스처에 바로 그리면 중간 버퍼도 8비트가 되어 1을 넘는 밝기가 블룸 전에 잘리고, 블룸을 꺼도 화면이 같다.
+        [UnityTest]
+        public IEnumerator Stage_EvidenceRender_KeepsBloom()
+        {
+            const int width = 960, height = 540;
+            var bootstrap = NewBootstrap();
+            yield return BuildOrIgnore(bootstrap);
+            var rig = bootstrap.Rig;
+            var camera = rig.Director.OutputCamera;
+            yield return WaitForShaders(camera);
+            rig.Director.Cut(StageShot.Wide);
+            for (var i = 0; i < 3; i++) yield return null;
+
+            Assert.That(rig.PostProcessVolume.sharedProfile.TryGet(out Bloom bloom), Is.True);
+            var on = PlayModeTestSupport.ReadCamera(camera, width, height);
+            bloom.active = false;
+            var off = PlayModeTestSupport.ReadCamera(camera, width, height);
+            bloom.active = true;
+
+            var a = on.GetPixels32();
+            var b = off.GetPixels32();
+            Object.Destroy(on);
+            Object.Destroy(off);
+            var changed = a.Zip(b, (p, q) => Mathf.Max(Mathf.Abs(p.r - q.r), Mathf.Max(Mathf.Abs(p.g - q.g), Mathf.Abs(p.b - q.b))))
+                .Count(d => d > 8);
+            var share = (float)changed / a.Length;
+            Debug.Log($"[StageTest] Wide: bloom changes {share:P1} of evidence pixels by more than 8/255");
+            Assert.That(share, Is.GreaterThan(0.05f), "evidence render clips HDR before bloom");
+        }
+
         // 블룸은 톤매핑 전 HDR 색에서 임계를 넘는 픽셀만 번지게 한다(URP는 임계를 감마 값으로 받아 선형으로 바꾼다).
         // 아바타만 포스트 프로세싱 없이 HDR로 그려, 얼굴과 흰 옷을 포함한 아바타 픽셀이 임계 밑에 있는지 본다.
         [UnityTest]
