@@ -336,6 +336,12 @@ namespace VirtualLive.Tests
             var frames = new Dictionary<uint, MotionFrame>();
             foreach (var packet in packets.Skip(1))
             {
+                // 뼈대 패킷은 송신기처럼 1초마다, 그리고 클립이 바뀔 때(뼈대가 다를 때) 다시 들어올 수 있다(#205).
+                if (JointStreamCodec.TryReadSkeleton(packet, out var next))
+                {
+                    Assert.That(converter.SetSkeleton(next), Is.True);
+                    continue;
+                }
                 Assert.That(JointStreamCodec.TryReadFrame(packet, joint), Is.True);
                 var frame = new MotionFrame();
                 converter.Convert(joint, frame);

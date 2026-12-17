@@ -125,7 +125,7 @@ class PlanTests(unittest.TestCase):
         class Stop(Exception):
             pass
 
-        def fake_build(paths, source_id):
+        def fake_build(paths, source_id, **kwargs):
             parsed["clip"] = paths
             raise Stop
 

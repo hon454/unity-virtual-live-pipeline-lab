@@ -33,6 +33,14 @@ namespace VirtualLive.Cleanup
     /// its held rotation. Every bone needs the threshold plus the hysteresis again (#181).
     /// </para>
     /// <para>
+    /// Hips jump (#205): a real frame whose hips move sideways further than
+    /// <see cref="IsHipsJump"/> allows since the last real frame of the same source (a sender's clip
+    /// boundary) is not blended into: its hips position goes out as it is, also when a dropout's
+    /// return blend is running or about to start, so the jump is one frame (the stage cuts the camera
+    /// on it) instead of a fast slide. The rotations still blend as above. The first frame of a new
+    /// source is not a jump: a source switch blends the hips as before (#181).
+    /// </para>
+    /// <para>
     /// Jitter: with <see cref="Smoothing"/> on, every trusted bone rotation goes through a One Euro
     /// filter (<see cref="OneEuroSettings"/>) before the hold and blend above. The cutoff rises with
     /// the bone's filtered angular speed, so a still bone is smoothed hard and a fast one follows with
@@ -106,6 +114,36 @@ namespace VirtualLive.Cleanup
         /// </summary>
         public const float StandbyHipsHeight = 0.92f;
 
+        /// <summary>
+        /// The sideways hips move between two frames right after each other that counts as a jump
+        /// (#205), in standard-frame meters. The recorded dances move the hips at most 8 cm a frame
+        /// and 23 cm in 0.1 s; a sender's clip boundary moves them 0.2 to 2.7 m in one frame.
+        /// </summary>
+        public const float HipsJumpMeters = 0.5f;
+
+        /// <summary>
+        /// How much further the hips may move per second between two frames before it counts as a
+        /// jump (#205), in meters per second: a dancer's hips cover at most 1.6 m in 0.5 s and
+        /// 1.9 m in 2 s in the recorded dances, so a dropout's return is not taken for a jump.
+        /// </summary>
+        public const float HipsJumpSpeed = 2f;
+
+        /// <summary>
+        /// True when the hips moved sideways (x, z) from <paramref name="from"/> to
+        /// <paramref name="to"/> further than <see cref="HipsJumpMeters"/> +
+        /// <see cref="HipsJumpSpeed"/> × <paramref name="seconds"/> (#205). Height does not count.
+        /// Non-finite positions are never a jump; a non-finite or negative time counts as 0. The
+        /// stage detects a clip boundary with the same rule. No allocation.
+        /// </summary>
+        public static bool IsHipsJump(Vector3 from, Vector3 to, double seconds)
+        {
+            if (!IsFinite(from) || !IsFinite(to)) return false;
+            var allowed = HipsJumpMeters + HipsJumpSpeed * (IsFinite(seconds) && seconds > 0.0 ? seconds : 0.0);
+            double dx = to.x - from.x;
+            double dz = to.z - from.z;
+            return dx * dx + dz * dz > allowed * allowed;
+        }
+
         const int BoneCount = MotionFrame.BoneCount;
 
         // 대기 자세: 팔을 내린 차렷. 나머지 뼈는 T 자세(단위 회전)다. 정규화 프레임은 +Z를 보고 왼팔이 -X를
@@ -141,6 +179,10 @@ namespace VirtualLive.Cleanup
         readonly double[] _blendStart = new double[BoneCount];
         Vector3 _hipsBlendFrom;
         double _hipsBlendStart = double.NaN;
+        // The last real frame's finite hips position and its read time, to tell a jump (#205).
+        Vector3 _inputHips;
+        double _inputHipsTime;
+        bool _hasInputHips;
         readonly Quaternion[] _filtered = new Quaternion[BoneCount];
         readonly float[] _speed = new float[BoneCount]; // filtered angular speed, degrees/second
         readonly bool[] _filterReady = new bool[BoneCount];
@@ -348,6 +390,9 @@ namespace VirtualLive.Cleanup
         /// <summary>Filled frames returned since this cleanup started.</summary>
         public int FilledFrameCount { get; private set; }
 
+        /// <summary>Real frames whose hips jumped (<see cref="IsHipsJump"/>) and were not blended into.</summary>
+        public int HipsJumpCount { get; private set; }
+
         /// <summary>
         /// Forgets the held pose and any blend. The next real frame passes through. A source switch
         /// does not call this while cleanup is on: it blends from the held pose instead (#181).
@@ -360,6 +405,7 @@ namespace VirtualLive.Cleanup
             _switched = false;
             _source = null;
             _hipsBlendStart = double.NaN;
+            _hasInputHips = false;
             _cleanFading = false;
             _cleanStart = double.NaN;
             _cleanMix = _enabled ? 1f : 0f;
@@ -613,7 +659,8 @@ namespace VirtualLive.Cleanup
 
         void Clean(double now)
         {
-            var recovering = _filling || (_switched && _hasOutput)
+            var switched = _switched && _hasOutput;
+            var recovering = _filling || switched
                 || (_resumed && _hasOutput && now - _lastRealTime > _gapSeconds);
             _filling = false;
             _resumed = false;
@@ -679,7 +726,19 @@ namespace VirtualLive.Cleanup
             var hips = _input.HipsPosition;
             if (IsFinite(hips))
             {
-                if (_hasOutput && recovering)
+                // 엉덩이가 같은 소스의 지난 실제 프레임에서 허용보다 멀리 뛰었으면(송신기의 클립 경계, #205) 섞지 않고
+                // 그 자리로 보낸다. 섞으면 0.3초 동안 무대를 가로질러 미끄러진다. 무대가 같은 규칙으로 이 점프에서 컷한다.
+                // 소스를 바꾼 첫 프레임은 점프로 보지 않고 전처럼 섞는다(#181).
+                var jumped = !switched && _hasInputHips && IsHipsJump(_inputHips, hips, now - _inputHipsTime);
+                _inputHips = hips;
+                _inputHipsTime = now;
+                _hasInputHips = true;
+                if (jumped)
+                {
+                    _hipsBlendStart = double.NaN;
+                    HipsJumpCount++;
+                }
+                else if (_hasOutput && recovering)
                 {
                     _hipsBlendFrom = _output.HipsPosition;
                     _hipsBlendStart = now;

@@ -110,8 +110,20 @@ namespace VirtualLive.Stage
         /// It only marks who cuts: <see cref="StageCameraDirector.Cut"/> still works, and whoever
         /// set it calls it. Lives on the stage, not on <see cref="Director"/>, so it survives a
         /// rebuild. The stage never sets it itself; off by default and not saved with the scene.
+        /// While it is set the stage also does not cut by itself at a clip boundary (#205,
+        /// <see cref="StageLateUpdate"/>).
         /// </summary>
-        public bool CutsLocked { get; set; }
+        public bool CutsLocked
+        {
+            get => _cutsLocked;
+            set
+            {
+                _cutsLocked = value;
+                if (Rig?.LateStep != null) Rig.LateStep.CutsLocked = value;
+            }
+        }
+
+        bool _cutsLocked;
 
         /// <summary>
         /// True while the stage dances to another client's poses (#188: the remote camera director,
@@ -301,6 +313,7 @@ namespace VirtualLive.Stage
 
             Rig = StageBuilder.BuildEnvironment(transform);
             Rig.LateStep.Retargeter = Retargeter; // 첫 프레임 전에는 불러온 아바타를 숨기고 보정을 돌리지 않는다(#204)
+            Rig.LateStep.CutsLocked = _cutsLocked; // 디렉터가 컷을 쥐면 클립 경계에서 스스로 컷하지 않는다(#205)
             var avatarRoot = Rig.Root.transform.Find("Avatars");
 
             foreach (var spec in StageLayout.Avatars)
