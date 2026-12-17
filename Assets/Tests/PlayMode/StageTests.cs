@@ -36,6 +36,7 @@ namespace VirtualLive.Tests
             _host = new GameObject("StageBootstrapTest");
             var bootstrap = _host.AddComponent<StageBootstrap>();
             bootstrap.BuildOnStart = false;
+            bootstrap.MotionPort = PlayModeTestSupport.FreeUdpPort(); // 기본 입력은 39600 대신 비어 있는 포트를 연다
             if (source != null) bootstrap.MotionSource = source;
             return bootstrap;
         }
@@ -348,7 +349,7 @@ namespace VirtualLive.Tests
 
         // 안무 첫머리 자세(#137). 아바타가 무대 중심보다 약 1.9 m 뒤, 뒤쪽 림 스폿 가까이 선다. 림 스폿은 거리 감쇠라
         // 이 자리에서 두 배쯤 세다. 위 고정 구도 테스트는 기본 자세의 p99.9를 보지만, 여기서는 실제 안무 프레임
-        // (RetargetTests의 Evidence와 같은 프레임)에서 구도마다 가장 밝은 화소까지 블룸 임계 밑인지 본다.
+        // (EvidenceCaptureTests의 기록과 같은 프레임)에서 구도마다 가장 밝은 화소까지 블룸 임계 밑인지 본다.
         [UnityTest]
         public IEnumerator Stage_AvatarsAtDanceStart_StayBelowBloomThreshold()
         {
@@ -357,7 +358,7 @@ namespace VirtualLive.Tests
             yield return BuildOrIgnore(bootstrap);
             var rig = bootstrap.Rig;
             yield return WaitForShaders(rig.Director.OutputCamera);
-            yield return HoldFrame(source, RetargetTests.DanceStartFrameIndex);
+            yield return HoldFrame(source, EvidenceCaptureTests.DanceStartFrameIndex);
             foreach (var a in rig.Avatars)
             {
                 var hips = a.Instance.GetComponent<Animator>().GetBoneTransform(HumanBodyBones.Hips).position;
@@ -408,8 +409,8 @@ namespace VirtualLive.Tests
             }
 
             AssertOnPlatform("rest pose");
-            yield return HoldFrame(source, RetargetTests.PolishFrameIndex);
-            AssertOnPlatform($"frame index {RetargetTests.PolishFrameIndex}");
+            yield return HoldFrame(source, EvidenceCaptureTests.PolishFrameIndex);
+            AssertOnPlatform($"frame index {EvidenceCaptureTests.PolishFrameIndex}");
         }
 
         readonly struct HdrStats

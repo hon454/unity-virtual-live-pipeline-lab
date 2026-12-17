@@ -10,16 +10,18 @@ using System.Threading;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.UIElements;
+using VirtualLive.Console;
 using VirtualLive.Input;
 using VirtualLive.Input.Bvh;
 using VirtualLive.Input.Wire;
+using VirtualLive.Retarget;
 using VirtualLive.Stage;
 using Object = UnityEngine.Object;
 
 namespace VirtualLive.Tests
 {
-    // Play 모드 테스트가 함께 쓰는 도우미: 고정값 녹화 읽기와 보내기, 받는 아바타 파일 확인, 셰이더 컴파일 대기, PNG 저장, batch 모드의 UI 패널 그리기.
-    // 전후 비교 촬영(M2)이 같은 방식으로 찍히도록 한곳에 둔다.
+    // Play 모드 테스트가 함께 쓰는 도우미: 고정값 녹화 읽기와 보내기, 받는 아바타 파일 확인, 셰이더 컴파일 대기, PNG 저장,
+    // batch 모드의 UI 패널 그리기, 비어 있는 포트. 전후 비교 촬영(M2)이 같은 방식으로 찍히도록 한곳에 둔다.
     static class PlayModeTestSupport
     {
         // ---------- 고정값 ----------
@@ -46,6 +48,49 @@ namespace VirtualLive.Tests
             }
             Assert.That(packets.Count, Is.GreaterThan(1), $"{path}: no frames");
             return packets;
+        }
+
+        /// <summary>녹화 파일의 뼈대 패킷과, 시퀀스가 붙은 프레임 패킷들. 루프백 UDP로 보내는 테스트가 쓴다.</summary>
+        public sealed class Recording
+        {
+            public byte[] Skeleton;
+            public readonly List<(uint Sequence, byte[] Packet)> Frames = new List<(uint, byte[])>();
+
+            public static Recording Load(string path)
+            {
+                var packets = ReadRecordingPackets(path);
+                var recording = new Recording { Skeleton = packets[0] };
+                var frame = new JointStreamFrame();
+                foreach (var packet in packets.Skip(1))
+                {
+                    Assert.That(JointStreamCodec.TryReadFrame(packet, frame), Is.True);
+                    recording.Frames.Add((frame.Sequence, packet));
+                }
+                return recording;
+            }
+        }
+
+        /// <summary>
+        /// 뼈대를 보내고(UDP가 잃을 수 있어 매번) 프레임 하나를 보낸 뒤, 리타기터가 그 시퀀스를 입힐 때까지 기다린다.
+        /// <paramref name="timeout"/>초 안에 입히지 않으면 실패한다.
+        /// </summary>
+        public static IEnumerator SendAndWaitApplied(UdpClient sender, BvhUdpMotionSource source, HumanoidRetargeter retargeter,
+            Recording recording, uint sequence, byte[] packet, float timeout = 2f)
+        {
+            var endpoint = new IPEndPoint(IPAddress.Loopback, source.Port);
+            var deadline = Time.realtimeSinceStartup + timeout;
+            var before = retargeter.AppliedFrameCount;
+            while (Time.realtimeSinceStartup < deadline)
+            {
+                sender.Send(recording.Skeleton, recording.Skeleton.Length, endpoint);
+                sender.Send(packet, packet.Length, endpoint);
+                for (var i = 0; i < 3; i++)
+                {
+                    yield return null;
+                    if (retargeter.AppliedFrameCount > before && retargeter.LastFrame.Sequence == sequence) yield break;
+                }
+            }
+            Assert.Fail($"frame {sequence} not applied within {timeout} s (status {source.Status})");
         }
 
         // ---------- 받는 아바타 ----------
@@ -162,6 +207,18 @@ namespace VirtualLive.Tests
             Object.Destroy(tex);
         }
 
+        /// <summary>연속 프레임을 담을 폴더를 비우고 다시 만든다. 지난 실행의 프레임이 섞이지 않게 한다.</summary>
+        public static string FreshFrameDir(string dir)
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, true);
+            Directory.CreateDirectory(dir);
+            return dir;
+        }
+
+        /// <summary>연속 프레임 한 장을 <c>f_000.png</c> 꼴 이름으로 저장한다(ffmpeg의 <c>f_%03d.png</c>).</summary>
+        public static void SaveFramePng(Camera camera, string dir, int index, int width, int height) =>
+            SaveCameraPng(camera, Path.Combine(dir, $"f_{index:000}.png"), width, height);
+
         /// <summary>사각형 영역의 평균 밝기(Rec. 709 luma, 0~1). 화면이 비었는지 볼 때 쓴다.</summary>
         public static float Luma(Texture2D tex, int x, int y, int width, int height)
         {
@@ -219,6 +276,48 @@ namespace VirtualLive.Tests
                 _running = false;
                 _thread.Join(1000);
             }
+        }
+
+        // ---------- 포트 ----------
+
+        /// <summary>
+        /// 지금 비어 있는 루프백 UDP 포트. 송신기의 기본 포트(입력 39600, 제어 39601)는 사람이 띄운 송신기와 에디터가
+        /// 쓰므로, 무대의 기본 입력과 콘솔의 결함 칸을 여는 테스트는 그 대신 이 포트를 쓴다. 잡았다 놓은 번호라 드물게
+        /// 다른 프로그램이 먼저 잡을 수 있다.
+        /// </summary>
+        public static int FreeUdpPort()
+        {
+            using var blocker = new PortBlocker();
+            return blocker.Port;
+        }
+
+        /// <summary>다른 소켓이 먼저 잡아 무대가 열 수 없는 포트. Dispose하면 풀린다.</summary>
+        public sealed class PortBlocker : IDisposable
+        {
+            readonly Socket _socket;
+            public int Port { get; }
+
+            public PortBlocker()
+            {
+                _socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+                _socket.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+                Port = ((IPEndPoint)_socket.LocalEndPoint).Port;
+            }
+
+            public void Dispose() => _socket.Close();
+        }
+
+        /// <summary>
+        /// <paramref name="host"/>에 운영자 콘솔을 붙이고, 결함 칸이 송신기의 기본 제어 포트(39601) 대신
+        /// <paramref name="controlPort"/>(0이면 비어 있는 포트)에 묻게 한다. 결함 칸은 첫 Update부터 묻는다.
+        /// </summary>
+        public static OperatorConsole AddConsole(GameObject host, int controlPort = 0)
+        {
+            var console = host.AddComponent<OperatorConsole>();
+            var section = console.GetSection<FaultSection>();
+            Assert.That(section, Is.Not.Null, "the console should have the fault section");
+            section.ControlPort = controlPort > 0 ? controlPort : FreeUdpPort();
+            return console;
         }
 
         // ---------- 프레임 단위 재생 ----------

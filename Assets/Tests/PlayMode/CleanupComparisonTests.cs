@@ -10,8 +10,6 @@ using UnityEngine;
 using UnityEngine.TestTools;
 using VirtualLive.Cleanup;
 using VirtualLive.Input;
-using VirtualLive.Input.Bvh;
-using VirtualLive.Input.Wire;
 using VirtualLive.Stage;
 using Object = UnityEngine.Object;
 
@@ -101,32 +99,6 @@ namespace VirtualLive.Tests
 
         // ---------- 입력 ----------
 
-        /// <summary>틱마다 테스트가 넣어 둔 프레임 하나를 한 번만 돌려주는 입력.</summary>
-        sealed class SteppedSource : IMotionSource
-        {
-            readonly MotionFrame _pending = new MotionFrame();
-            bool _hasPending;
-
-            public string SourceId => "fault-recording";
-            public MotionSourceStatus Status => MotionSourceStatus.Receiving;
-
-            public void Push(MotionFrame frame)
-            {
-                _pending.CopyFrom(frame);
-                _hasPending = true;
-            }
-
-            public bool TryReadLatest(MotionFrame destination)
-            {
-                if (!_hasPending) return false;
-                destination.CopyFrom(_pending);
-                _hasPending = false;
-                return true;
-            }
-
-            public void Dispose() { }
-        }
-
         sealed class Manifest
         {
             public string Clip;
@@ -172,25 +144,6 @@ namespace VirtualLive.Tests
             };
         }
 
-        // 시퀀스 → 표준 프레임. 끊긴 시퀀스는 없다.
-        static Dictionary<uint, MotionFrame> LoadFrames(string path)
-        {
-            var packets = PlayModeTestSupport.ReadRecordingPackets(path);
-            Assert.That(JointStreamCodec.TryReadSkeleton(packets[0], out var skeleton), Is.True, path);
-            var converter = new BvhJointStreamConverter();
-            Assert.That(converter.SetSkeleton(skeleton), Is.True);
-            var joint = new JointStreamFrame();
-            var frames = new Dictionary<uint, MotionFrame>();
-            foreach (var packet in packets.Skip(1))
-            {
-                Assert.That(JointStreamCodec.TryReadFrame(packet, joint), Is.True);
-                var frame = new MotionFrame();
-                converter.Convert(joint, frame);
-                frames[joint.Sequence] = frame;
-            }
-            return frames;
-        }
-
         // 끊김과 가림이 끝난 뒤 첫 시퀀스(결함 로그의 last_sequence + 1).
         static List<uint> LoadReturns(string path)
         {
@@ -225,7 +178,7 @@ namespace VirtualLive.Tests
             var bootstrap = host.AddComponent<StageBootstrap>();
             bootstrap.BuildOnStart = false;
             PlayModeTestSupport.IgnoreIfStageAvatarsMissing(bootstrap);
-            var source = new SteppedSource();
+            var source = new PlayModeTestSupport.SteppedSource("fault-recording");
             bootstrap.MotionSource = source; // 기본 UDP 입력을 열지 않게
             bootstrap.LockFeet = false; // 클린업만 비교한다. 발 고정은 다리 뼈 방향을 바꾼다(보정 비교는 FootLockComparisonTests)
             yield return bootstrap.Build();
@@ -239,7 +192,7 @@ namespace VirtualLive.Tests
             var results = new List<RunResult>();
             foreach (var kind in FaultKinds)
             {
-                var frames = LoadFrames(Path.Combine(OutputDir, kind + ".bytes"));
+                var frames = PlayModeTestSupport.LoadRecordingFrames(Path.Combine(OutputDir, kind + ".bytes"));
                 var returns = LoadReturns(Path.Combine(OutputDir, kind + ".faults.jsonl"));
                 var returnTicks = new List<int>();
                 foreach (var r in returns)

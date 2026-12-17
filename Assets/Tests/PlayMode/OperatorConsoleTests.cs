@@ -3,8 +3,6 @@ using System.Collections;
 using System.Linq;
 using System.Collections.Generic;
 using System.IO;
-using System.Net;
-using System.Net.Sockets;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -76,7 +74,7 @@ namespace VirtualLive.Tests
             PlayModeTestSupport.IgnoreIfStageAvatarsMissing(bootstrap);
             bootstrap.MotionPort = motionPort;
             if (source != null) bootstrap.MotionSource = source;
-            var console = host.AddComponent<OperatorConsole>();
+            var console = PlayModeTestSupport.AddConsole(host);
             yield return bootstrap.Build();
             Assert.That(bootstrap.Status, Is.EqualTo(StageStatus.Ready));
             yield return null;
@@ -92,27 +90,11 @@ namespace VirtualLive.Tests
             button.SendEvent(e);
         }
 
-        // 다른 소켓이 먼저 잡아 무대가 열 수 없는 포트. Dispose하면 풀린다.
-        sealed class PortBlocker : IDisposable
-        {
-            readonly Socket _socket;
-            public int Port { get; }
-
-            public PortBlocker()
-            {
-                _socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
-                _socket.Bind(new IPEndPoint(IPAddress.Loopback, 0));
-                Port = ((IPEndPoint)_socket.LocalEndPoint).Port;
-            }
-
-            public void Dispose() => _socket.Close();
-        }
-
         [UnityTest]
         public IEnumerator Console_UsesSharedThemeWithSourceAndCameraSections()
         {
             var host = NewObject("ConsoleThemeTest");
-            var console = host.AddComponent<OperatorConsole>();
+            var console = PlayModeTestSupport.AddConsole(host);
             yield return null;
             yield return null;
 
@@ -214,7 +196,7 @@ namespace VirtualLive.Tests
         [UnityTest]
         public IEnumerator Reopen_SourceStoppedOnTakenPort_ReopensFromConsole()
         {
-            var blocker = new PortBlocker();
+            var blocker = new PlayModeTestSupport.PortBlocker();
             _disposables.Add(blocker);
             StageBootstrap bootstrap = null;
             OperatorConsole console = null;
@@ -361,8 +343,7 @@ namespace VirtualLive.Tests
         public IEnumerator Evidence_Console_RendersOverStageCamera()
         {
             // 무대가 기본 입력을 직접 연다(장면과 같은 모습). 포트는 39600 대신 비어 있는 것을 고른다.
-            int port;
-            using (var probe = new PortBlocker()) port = probe.Port;
+            var port = PlayModeTestSupport.FreeUdpPort();
             StageBootstrap bootstrap = null;
             OperatorConsole console = null;
             var output = (StageOutput)null;
@@ -373,8 +354,6 @@ namespace VirtualLive.Tests
                 output.ServerName = "VirtualLive Console Evidence";
             });
             Assert.That(bootstrap.CanReopenMotion, Is.True);
-            // 결함 칸도 39601 대신 아무도 듣지 않는 포트에 묻는다(그림에는 "응답 없음"으로 나온다).
-            using (var probe = new PortBlocker()) console.GetSection<FaultSection>().ControlPort = probe.Port;
             using var sender = new PlayModeTestSupport.RecordingSender(PlayModeTestSupport.RetargetRecordingPath, port);
 
             // 무대 카메라, 지연 표시, 콘솔을 같은 1280x720 RenderTexture에 그린다(무대 먼저, 패널은 지우지 않고 위에).

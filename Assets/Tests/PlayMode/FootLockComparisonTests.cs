@@ -11,8 +11,6 @@ using UnityEngine.Rendering.Universal;
 using UnityEngine.TestTools;
 using VirtualLive.Cleanup;
 using VirtualLive.Input;
-using VirtualLive.Input.Bvh;
-using VirtualLive.Input.Wire;
 using VirtualLive.Retarget;
 using VirtualLive.Stage;
 using Object = UnityEngine.Object;
@@ -67,31 +65,6 @@ namespace VirtualLive.Tests
             _objects.Clear();
         }
 
-        sealed class SteppedSource : IMotionSource
-        {
-            readonly MotionFrame _pending = new MotionFrame();
-            bool _hasPending;
-
-            public string SourceId => "foot-lock-recording";
-            public MotionSourceStatus Status => MotionSourceStatus.Receiving;
-
-            public void Push(MotionFrame frame)
-            {
-                _pending.CopyFrom(frame);
-                _hasPending = true;
-            }
-
-            public bool TryReadLatest(MotionFrame destination)
-            {
-                if (!_hasPending) return false;
-                destination.CopyFrom(_pending);
-                _hasPending = false;
-                return true;
-            }
-
-            public void Dispose() { }
-        }
-
         [Serializable]
         sealed class ManifestJson
         {
@@ -118,24 +91,6 @@ namespace VirtualLive.Tests
             var m = JsonUtility.FromJson<ManifestJson>(File.ReadAllText(path));
             Assert.That(m.clip, Is.EqualTo("dataset-1_dance-short_normal_001.bvh"), "the loop boundary is computed for the short clip");
             return m;
-        }
-
-        static Dictionary<uint, MotionFrame> LoadFrames(string path)
-        {
-            var packets = PlayModeTestSupport.ReadRecordingPackets(path);
-            Assert.That(JointStreamCodec.TryReadSkeleton(packets[0], out var skeleton), Is.True, path);
-            var converter = new BvhJointStreamConverter();
-            Assert.That(converter.SetSkeleton(skeleton), Is.True);
-            var joint = new JointStreamFrame();
-            var frames = new Dictionary<uint, MotionFrame>();
-            foreach (var packet in packets.Skip(1))
-            {
-                Assert.That(JointStreamCodec.TryReadFrame(packet, joint), Is.True);
-                var frame = new MotionFrame();
-                converter.Convert(joint, frame);
-                frames[joint.Sequence] = frame;
-            }
-            return frames;
         }
 
         // 결함에서 돌아오는 틱(끊김·가림이 끝난 뒤 0.5초)과, includeBoundary면 바퀴 경계 뒤 2초.
@@ -172,7 +127,7 @@ namespace VirtualLive.Tests
             public bool[] Filled;
         }
 
-        IEnumerator Play(StageBootstrap bootstrap, SteppedSource source, Dictionary<uint, MotionFrame> frames, ManifestJson m,
+        IEnumerator Play(StageBootstrap bootstrap, PlayModeTestSupport.SteppedSource source, Dictionary<uint, MotionFrame> frames, ManifestJson m,
             string kind, bool locked, Run run, Action<int> afterTick = null)
         {
             var avatars = bootstrap.Rig.Avatars;
@@ -220,7 +175,7 @@ namespace VirtualLive.Tests
             }
         }
 
-        IEnumerator BuildStage(Action<StageBootstrap, SteppedSource> done)
+        IEnumerator BuildStage(Action<StageBootstrap, PlayModeTestSupport.SteppedSource> done)
         {
             Time.captureFramerate = 30;
             var host = new GameObject("FootLockComparison");
@@ -228,7 +183,7 @@ namespace VirtualLive.Tests
             var bootstrap = host.AddComponent<StageBootstrap>();
             bootstrap.BuildOnStart = false;
             PlayModeTestSupport.IgnoreIfStageAvatarsMissing(bootstrap);
-            var source = new SteppedSource();
+            var source = new PlayModeTestSupport.SteppedSource("foot-lock-recording");
             bootstrap.MotionSource = source; // 기본 UDP 입력을 열지 않게
             yield return bootstrap.Build();
             Assert.That(bootstrap.Status, Is.EqualTo(StageStatus.Ready));
@@ -243,7 +198,7 @@ namespace VirtualLive.Tests
         {
             var m = LoadManifest();
             StageBootstrap bootstrap = null;
-            SteppedSource source = null;
+            PlayModeTestSupport.SteppedSource source = null;
             yield return BuildStage((b, s) => { bootstrap = b; source = s; });
             var avatars = bootstrap.Rig.Avatars;
             var rest = new float[avatars.Count * 2];
@@ -252,7 +207,7 @@ namespace VirtualLive.Tests
             var runs = new List<Run>();
             foreach (var kind in Kinds)
             {
-                var frames = LoadFrames(Path.Combine(OutputDir, kind + ".bytes"));
+                var frames = PlayModeTestSupport.LoadRecordingFrames(Path.Combine(OutputDir, kind + ".bytes"));
                 foreach (var locked in new[] { false, true })
                 {
                     var run = new Run();
@@ -323,21 +278,19 @@ namespace VirtualLive.Tests
         {
             var m = LoadManifest();
             StageBootstrap bootstrap = null;
-            SteppedSource source = null;
+            PlayModeTestSupport.SteppedSource source = null;
             yield return BuildStage((b, s) => { bootstrap = b; source = s; });
             var camera = FootCamera();
             yield return PlayModeTestSupport.WaitForShaders(() => PlayModeTestSupport.RenderScratch(camera));
-            var frames = LoadFrames(Path.Combine(OutputDir, "none.bytes"));
+            var frames = PlayModeTestSupport.LoadRecordingFrames(Path.Combine(OutputDir, "none.bytes"));
             foreach (var locked in new[] { false, true })
             {
-                var dir = Path.Combine(OutputDir, locked ? "frames-on" : "frames-off");
-                if (Directory.Exists(dir)) Directory.Delete(dir, true);
-                Directory.CreateDirectory(dir);
+                var dir = PlayModeTestSupport.FreshFrameDir(Path.Combine(OutputDir, locked ? "frames-on" : "frames-off"));
                 var run = new Run();
                 yield return Play(bootstrap, source, frames, m, "none", locked, run, tick =>
                 {
                     if (tick < RenderFirstTick || tick >= RenderFirstTick + RenderTickCount) return;
-                    PlayModeTestSupport.SaveCameraPng(camera, Path.Combine(dir, $"f_{tick - RenderFirstTick:000}.png"), 960, 540);
+                    PlayModeTestSupport.SaveFramePng(camera, dir, tick - RenderFirstTick, 960, 540);
                 });
             }
             Debug.Log($"[FootLockComparison] evidence: ticks {RenderFirstTick}..{RenderFirstTick + RenderTickCount - 1} in {OutputDir}/frames-off, frames-on");
