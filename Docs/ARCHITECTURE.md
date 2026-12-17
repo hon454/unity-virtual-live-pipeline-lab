@@ -16,7 +16,8 @@ flowchart LR
         Ad["입력 어댑터<br/>IMotionSource"] --> Std["표준 모션 프레임"]
         Std --> Clean["클린업<br/>Update 100"]
         Clean --> Ret["리타기팅<br/>Update 100"]
-        Ret --> Vrm["UniVRM 실제 뼈<br/>LateUpdate 11000"]
+        Ret --> Face["표정<br/>Update 200"]
+        Face --> Vrm["UniVRM 실제 뼈 · 표정<br/>LateUpdate 11000"]
         Vrm --> IK["아바타별 보정(IK)<br/>LateUpdate 11500"]
         IK --> Stage["무대 카메라<br/>LateUpdate 11500, 보정 다음"]
         Stage --> Out["송출 · 지연 표시<br/>LateUpdate 12000 · 렌더 끝"]
@@ -56,7 +57,7 @@ flowchart LR
 `VirtualLive.Stage` 어셈블리가 무대를 런타임에 코드로 만든다. 장면 파일에는 GameObject 하나에 `StageBootstrap`, 송출 컴포넌트 `StageOutput`(아래 "송출"), `OperatorConsole`(아래 "운영자 콘솔")만 있다.
 
 - `StageLayout`: 아바타 파일과 배치, 조명, 카메라 구도의 고정 값. 무대의 배치와 조명 값은 여기에 있다. 아바타 재질에 걸리는 림 몫과 환경광은 `ToonMaterialConverter`(`StageRimShare`, `AmbientIntensity`)에, 블룸 세기·산란과 비네트는 `StageBuilder`의 Volume에 있다(블룸 임계 `BloomThreshold`는 `StageLayout`). 아바타는 VRoid AvatarSample_C(1.767 m, 화면 왼쪽 x = 0.85)와 AvatarSample_A(1.558 m, 오른쪽 x = −0.85)이고 스케일을 걸지 않는다(#7). 두 파일은 VRM 0.x라 불러올 때 1.0으로 바뀐다.
-- `StageBootstrap`: `Start`에서 `Build()`를 돈다. 다시 부르면 이전 무대를 지우고 같은 값으로 다시 만든다. 아바타 파일이 없으면 받는 명령(`python3 Tools/fetch_avatars.py`)을 경고로 찍고 `MissingAvatars`로 멈춘다. 불러오기에 실패해도 예외를 던지지 않고 `Failed`가 된다. 아바타를 세운 뒤 같은 GameObject의 `HumanoidRetargeter`에 두 아바타를 목표로 넣는다(아래 "리타기팅"). 클린업은 `CleanMotion`(인스펙터의 `cleanMotion`, 기본 켜짐)으로, 그 안의 떨림 필터는 `SmoothMotion`(`smoothMotion`, 기본 켜짐)으로 끄고 켜며, 필터 파라미터는 `Smoothing`(`smoothing`)이다. 발 고정은 `LockFeet`(`lockFeet`, 기본 켜짐)로 끄고 켜며 판정 값은 `FootLockSettings`(`footLock`)다. Play 중에 바꿔도 바로 적용되고 셋 다 섞어 넘어간다. 운영자 콘솔의 클린업·보정 칸이 이 셋을 켜고 끈다. `MotionSource`를 `Build` 전에 넣으면 그 입력을 쓰고 닫지 않는다. 넣지 않으면 기본 입력인 `BvhUdpMotionSource`(UDP 39600, `MotionPort`)를 직접 열고 파괴될 때 닫는다. 그 포트를 열지 못해 기본 입력이 `Stopped`로 남으면 `ReopenMotion()`이 닫고 다시 연다(아바타는 그동안 마지막 자세). 다시 열 수 있는 것은 무대가 직접 연 기본 입력뿐이고(`CanReopenMotion`), 밖에서 넣은 입력은 넣은 쪽이 연다. 다른 입력은 무대 밖에서 `MotionSource`로 넣는다. 장면에서는 콘솔 어셈블리의 입력 고르기(아래 "운영자 콘솔"의 `MotionInputSelector`)가 넣는다.
+- `StageBootstrap`: `Start`에서 `Build()`를 돈다. 다시 부르면 이전 무대를 지우고 같은 값으로 다시 만든다. 아바타 파일이 없으면 받는 명령(`python3 Tools/fetch_avatars.py`)을 경고로 찍고 `MissingAvatars`로 멈춘다. 불러오기에 실패해도 예외를 던지지 않고 `Failed`가 된다. 아바타를 세운 뒤 같은 GameObject의 `HumanoidRetargeter`에 두 아바타를 목표로 넣고(아래 "리타기팅"), 같은 GameObject의 `StageFaceExpressions`(`Face`)에도 넣는다(아래 "표정"). 클린업은 `CleanMotion`(인스펙터의 `cleanMotion`, 기본 켜짐)으로, 그 안의 떨림 필터는 `SmoothMotion`(`smoothMotion`, 기본 켜짐)으로 끄고 켜며, 필터 파라미터는 `Smoothing`(`smoothing`)이다. 발 고정은 `LockFeet`(`lockFeet`, 기본 켜짐)로 끄고 켜며 판정 값은 `FootLockSettings`(`footLock`)다. Play 중에 바꿔도 바로 적용되고 셋 다 섞어 넘어간다. 운영자 콘솔의 클린업·보정 칸이 이 셋을 켜고 끈다. `MotionSource`를 `Build` 전에 넣으면 그 입력을 쓰고 닫지 않는다. 넣지 않으면 기본 입력인 `BvhUdpMotionSource`(UDP 39600, `MotionPort`)를 직접 열고 파괴될 때 닫는다. 그 포트를 열지 못해 기본 입력이 `Stopped`로 남으면 `ReopenMotion()`이 닫고 다시 연다(아바타는 그동안 마지막 자세). 다시 열 수 있는 것은 무대가 직접 연 기본 입력뿐이고(`CanReopenMotion`), 밖에서 넣은 입력은 넣은 쪽이 연다. 다른 입력은 무대 밖에서 `MotionSource`로 넣는다. 장면에서는 콘솔 어셈블리의 입력 고르기(아래 "운영자 콘솔"의 `MotionInputSelector`)가 넣는다.
 - `StageBuilder`: 바닥, 원형 단, 배경 벽, 빛 막대(기본 도형), 조명, 전역 Volume(톤매핑 끔, 블룸, 비네트), 출력 카메라와 구도별 `CinemachineCamera`를 만든다. 조명은 URP 렌더링 레이어로 둘로 나뉜다(#133). 캐릭터 조명(디렉셔널 주광 `KeyLight` 하나가 명암과 그림자를 정하고, 약한 필 스포트와 뒤의 림 스포트 둘이 돕는다. #126)은 `Character` 레이어(렌더링 레이어 1)의 아바타 렌더러만 비춘다. 세트 조명(`StageLayout.SetLights`: 단 위에 빛 웅덩이를 만드는 `FloorPool`, 배경 벽의 `BackdropWash`)은 `Set` 레이어(렌더링 레이어 2)의 바닥, 단, 배경 벽, 빛 막대만 비춘다. 세트 재질(URP Lit)은 `Resources/ShaderKeep/StageLit` 틀을 복제해 만들고(플레이어에서는 기본 도형에 URP 재질이 붙지 않는다, #30) 환경 반사를 꺼서, 세트의 밝기는 세트 조명만 정한다. 그래서 세트는 주광이나 반사로 고르게 밝혀지지 않고 단 가운데만 밝다. 바닥의 아바타 그림자는 `FloorPool`이 드리운다(그림자 레이어만 `Character`). `FloorPool`은 주광과 같은 방위에서 더 가파르게(바닥에서 약 65°) 비춰 머리 그림자까지 단 위에 떨어진다(#137). 환경광(Flat)은 레이어를 따르지 않아 둘 다에 닿는다. Unity Toon Shader 0.16.1은 URP의 `_LIGHT_LAYERS`로 주광과 추가 조명 모두 레이어를 맞춰 본다. 후처리는 캐릭터와 배경으로 나누지 않고 전역 Volume 하나를 카메라 하나가 받는다. 나누려면 카메라를 둘로 쌓아 그리기를 두 번 해야 하고 외곽선·그림자·송출 캡처 경로를 다시 확인해야 하는데, 톤매핑이 꺼져 있어 둘이 다르게 받을 효과가 없다(#135, ROADMAP M3의 "조명·후처리를 나눈다" 가운데 조명만 나눴다). 블룸 임계(선형 1.781)는 아바타의 가장 밝은 화소보다 높게 잡았지만, URP 블룸은 임계의 절반(약 0.89)부터 조금씩 걸린다(1.4에서 약 5%, 1.78에서 약 12%). 그래서 블룸은 빛 막대에 가장 세게 걸리고 아바타의 밝은 곳에도 약하게 닿는다(#138). 아바타의 툰 재질 중 외곽선이 없는 것(반투명 제외)에만 기준선 외곽선을 건다. 런타임에 불러온 재질만 바꾸고 파일은 건드리지 않는다.
 - `StageAvatarLoader`, `ToonMaterialConverter`(#131): 무대와 아바타 테스트가 아바타를 불러오는 한 길이다. `Vrm10.LoadPathAsync`에 `ToonMaterialDescriptorGenerator`를 넘기면, UniVRM이 MToon10 재질을 만든 직후 같은 재질 인스턴스를 Unity Toon Shader(`Toon/Toon`)로 바꾼다. 값은 `MToon10Context`로 읽어 근사로 옮긴다(기본색·그림자색·텍스처, `shadingToony`·`shadingShift` → Step·Feather, 외곽선 폭과 색, 림, 알파 모드와 렌더 큐). 둘째 그림자색은 첫째와 같게 두고 빛 상한(`_Is_Filter_LightColor`)은 켠다. 무대 기준값(#134): 환경광 `_GI_Intensity`는 1이다(UTS는 환경광을 텍스처 없이 envColor × 밝기로 더해, 어두운 무대 환경광에서는 대부분 스치는 각도의 환경 반사만 더해진다). 불투명·컷아웃 재질의 림은 무대 림 스포트 두 색(`StageLayout.RimKeySideColor`, `RimShadowSideColor`)의 0.6배를 주광 쪽과 반대쪽 림으로 그린다. UTS는 추가 조명을 명암 단계로만 더해 림 스포트가 윤곽을 세우지 못하기 때문이다. 반투명 재질(눈)은 MToon 림을 그대로 옮긴다. 재질 이름과 소유는 UniVRM 그대로이고 표정 런타임보다 먼저 바뀐다. 셰이더를 찾지 못하면 MToon10으로 남기고(외곽선 없음) 경고한다. 에디터에서는 늘 찾고, 빌드에서는 아래 `PlayerBuild`가 남기는 재질 덕에 찾는다. 그래서 MToon10으로 남는 길은 셰이더 패키지가 빠졌을 때의 안전망이다. UTS 외곽선은 셰이더 안의 패스(`SRPDefaultUnlit`)가 그리며 URP Depth Priming이 꺼져 있어야 보인다.
 - `StageCameraDirector`: 구도(`Wide`, `TwoShot`, `LowAngle`) 사이의 컷 전환 API(`Cut`, `CutToNext`, `ShotChanged`). 브레인의 기본 블렌드가 Cut이다. 운영자 콘솔이 버튼과 키로 `Cut`을 부른다.
@@ -97,6 +98,33 @@ flowchart LR
   - UniVRM이 매 프레임 `LateUpdate`(11000)에서 엉덩이 위치와 모든 휴먼 뼈 회전을 컨트롤 리그에서 다시 쓰므로 보정은 쌓이지 않는다. 프레임마다 할당이 없고, 유한하지 않은 값이면 다리 뼈를 건드리지 않는다(불변식 5). 그때 디딤은 풀지만 엉덩이 내림은 남겨 두어 그 프레임에도 엉덩이를 내린 채로 두고(엉덩이 위치가 유한할 때), 다음 프레임부터 0.3 m/s로 옮겨 간다. 끈 뒤 남은 엉덩이 내림도 같은 속도로 0까지 옮긴다(한 번에 튀어 오르지 않게, #91·#93).
   - 전후 수치와 그림은 [발 고정 전후](Evidence/2026-12-16-foot-lock/results.md)에 있다. 재는 법은 [measurement.md](Guides/measurement.md) "보정 비교".
 - **오차:** 짧은 클립 64프레임(1초마다)에서 주요 뼈 9개(엉덩이→목, 위·아래팔, 허벅지, 정강이)의 방향을 BVH 원본 관절 위치로 계산한 방향과 비교하면 두 아바타 모두 평균 2.2°, 최대 11.4°다(`RetargetTests`, M1 무대에서는 2.3°, 14.2°). 최대값은 AvatarSample_A의 엉덩이→목이고, 근육 공간의 관절 한계와 아바타마다 다른 기준 자세가 만든다. 테스트의 허용 오차는 최대 20°, 평균 5°다. 같은 테스트가 낮은 쪽 발목 높이를 T자세와 비교한다(리타기팅만 보려고 발 고정을 끄고 잰다). 중앙값이 A +4.2 cm, C +4.4 cm(M1 무대 +4.1 cm, +3.7 cm)로 체형과 상관없이 비슷하고, 허용치는 5 cm다.
+
+## 표정
+
+`VirtualLive.Stage`의 `StageFaceExpressions`(`[DefaultExecutionOrder(200)]`)가 리타기터가 입힌 프레임(`HumanoidRetargeter.LastFrame`)의 얼굴(`Face`)을 두 아바타의 VRM 1.0 표정과 시선으로 옮긴다(이슈 #21 결정 2 "가"). `StageBootstrap`이 같은 GameObject에 붙이고(`Face`) `Build`에서 아바타를 넣는다. 리타기팅(`Update` 100) 다음 `Update`에서 가중치를 정하고, UniVRM이 같은 프레임의 `LateUpdate`(11000)에서 입힌다. 입력 어댑터와 클린업은 고치지 않았다(불변식 1).
+
+- **표(`FaceExpressionMap`, 한곳):** 블렌드셰이프 자리는 표준 프레임의 ARKit 서수 순(위 "표준 모션 프레임")이고, 테스트가 웹캠 어댑터의 이름 목록과 맞는지 본다. 값은 0\~1로 자르고 유한하지 않으면 0이다.
+
+| VRM 1.0 프리셋 | ARKit 블렌드셰이프 | 처리 |
+| --- | --- | --- |
+| `blinkLeft`, `blinkRight` | `eyeBlinkLeft`, `eyeBlinkRight` | 웃음(`happy`)만큼 줄인다. 두 아바타의 웃음 표정은 눈을 감기므로 겹쳐 감기지 않게 한다 |
+| `aa` | `jawOpen` | 입 모양 다섯의 합이 1을 넘으면 비율대로 줄인다 |
+| `ih` | `mouthStretchLeft/Right` 평균 | 같다 |
+| `ou` | `mouthPucker` | 같다 |
+| `ee` | `mouthLowerDownLeft/Right` 평균 | 같다 |
+| `oh` | `mouthFunnel` | 같다 |
+| `happy` | `mouthSmileLeft/Right` 평균 | 감정 넷은 0.2\~0.8을 0\~1로 늘린다(쉬는 얼굴의 약한 값은 버린다) |
+| `angry` | `browDownLeft/Right` 평균 | 같다 |
+| `sad` | `mouthFrownLeft/Right` 평균 | 같다 |
+| `surprised` | `browInnerUp` | 같다 |
+| 시선(LookAt) | `Face.Gaze` | 머리 공간 방향을 yaw(아바타 오른쪽 +)·pitch(아래 +)로 바꿔 `SetYawPitchManually`로 넣는다. 두 아바타는 눈 뼈로 보는 VRM이라 `look*` 표정이 없다 |
+
+- **두 무대 아바타:** VRM 0.x를 1.0으로 바꿔 불러온 표정이 `neutral`, `aa`, `ih`, `ou`, `ee`, `oh`, `blink`, `blinkLeft`, `blinkRight`, `happy`(Joy), `angry`, `sad`(Sorrow), `relaxed`(Fun), `surprised`(이름 Surprised)다. 표의 11개를 모두 가진다. 아바타에 없는 프리셋은 넣을 때 한 번 찾아 건너뛴다.
+- **좌우:** 프레임의 `Left`/`Right` 블렌드셰이프는 아바타 쪽이다(웹캠 어댑터의 거울 처리 뒤, 위 "웹캠 어댑터"). 추적기의 `Left`가 사람의 왼쪽이라는 가정은 아직 확인하지 않았다(이슈 #167). 화면에서 얼굴만 좌우가 바뀌어 보이면 `FaceExpressionMap.SwapSides` 하나를 바꾼다. 눈 깜박임 좌우와 시선의 옆 부호를 함께 바꾸고, 다른 곳은 좌우를 읽지 않는다.
+- **얼굴이 사라지면:** 새로 입힌 프레임 중 메운 것이 아니고(`IsFilled` false) `HasData`가 true인 프레임만 얼굴로 친다. 마지막 얼굴 뒤 0.25초(`HoldSeconds`) 동안 그 표정을 붙잡고, 그 뒤 0.3초(`BlendSeconds`)에 걸쳐 무표정(가중치 0, 시선 정면)으로 옮긴다. 얼굴 없는 프레임, 클린업이 메운 프레임, 입력이 멈춰 새 프레임이 없는 경우가 모두 같다. 얼굴이 돌아오면 0.3초에 걸쳐 섞여 들어온다(`Presence` 0→1, 가중치 = 표 값 × `Presence`).
+- **얼굴 없는 입력:** 얼굴을 한 번도 보지 않았으면 표정과 시선을 건드리지 않는다. 무표정까지 다 옮긴 뒤에도 0을 한 번 쓰고 손을 뗀다. 그래서 BVH, MVN, VMC 입력에서는 표정 가중치가 다른 것이 준 값 그대로 남는다.
+- **한계(프리셋으로 줄여 잃는 것):** ARKit 52개 중 16개만 표에 쓴다(시선은 어댑터가 `eyeLook*` 8개로 만든 `Gaze`). 눈썹 좌우 차이, 한쪽 웃음, 볼 부풀림, 코 찡그림, 혀, 입술 말기·누르기 같은 셰이프는 버리고, 눈 크게 뜨기(`eyeWide`)와 실눈(`eyeSquint`)도 쓰지 않는다. 감정은 근육 하나로 고른 근사라 "눈썹을 내림 = 화남"처럼 뜻이 넘겨짚어진다. `relaxed`와 `neutral`은 쓰지 않는다. 입 모양은 다섯 모음의 섞기라 실제 입 모양과 같지 않다. 감정 프리셋은 아바타마다 입과 눈도 함께 바꾸므로(두 아바타의 웃음은 눈을 감는다) 입 모양·깜박임과 섞일 때 아바타마다 다르게 보인다. 머리 회전(`HeadRotation`)은 이 단계가 쓰지 않는다(웹캠 어댑터가 `Neck`·`Head` 뼈로 싣는다).
+- **예외와 할당:** 프레임마다 할당과 예외가 없다(불변식 5, `StageFaceExpressionTests`가 입히는 틱과 섞어 빠지는 틱을 본다). 표정 키는 아바타를 넣을 때 한 번 만들고, 파괴된 아바타는 빠진다.
 
 ## 송출
 
@@ -144,7 +172,8 @@ flowchart LR
 | --- | --- | --- |
 | 클린업 | `Update`(100), `HumanoidRetargeter` 안에서 리타기팅 바로 앞 | |
 | 리타기팅 | `Update`(100), 클린업 다음. 컨트롤 리그에 쓴다 | t2 |
-| 실제 뼈 확정 | `LateUpdate`(11000), UniVRM `Vrm10Instance`가 컨트롤 리그를 실제 뼈로 옮긴다 | |
+| 표정 | `Update`(200), `StageFaceExpressions`. 리타기터가 입힌 프레임의 얼굴을 VRM 표정 가중치와 시선으로 정한다(위 "표정") | |
+| 실제 뼈 확정 | `LateUpdate`(11000), UniVRM `Vrm10Instance`가 컨트롤 리그를 실제 뼈로 옮기고 표정 가중치와 시선을 메시와 눈 뼈에 입힌다 | |
 | 아바타별 보정(IK) | `LateUpdate`(11500), `StageLateUpdate`. 기본은 발 고정(`FootLockCorrection`) | t3 |
 | 카메라 | `LateUpdate`(11500), 같은 `StageLateUpdate`에서 보정 다음(`CinemachineBrain.ManualUpdate`). 소품이 생기면 이 자리다 | |
 | 송출 준비 | `LateUpdate`(12000), `StageOutput`(보낼 카메라 잇기, 지연 표시 갱신) | |
@@ -167,7 +196,7 @@ flowchart LR
 | `BoneRotations` | `Quaternion[55]` | `HumanBodyBones` 순서의 정규화 로컬 회전 |
 | `BoneConfidence` | `float[55]`, 0\~1 | 관절별 신뢰도. 0이면 그 뼈는 이 프레임에 값이 없다(추적 안 함, 가림) |
 | `IsFilled` | bool | 클린업이 끊긴 동안 메운 프레임이면 true. 마지막 자세와 시각을 되풀이한다. 어댑터는 쓰지 않는다 |
-| `Face` | `FaceFrame` | 얼굴: `HasData`(얼굴이 잡힌 프레임에만 true), 블렌드셰이프 52개(0\~1, ARKit 이름 서수 순: 0 `browDownLeft` … 51 `tongueOut`), 머리 회전(정규화 세계 회전), 시선(머리 공간 단위 벡터). 지금은 웹캠 어댑터만 채우고(아래 "웹캠 어댑터"), 다른 입력은 비워 둔다 |
+| `Face` | `FaceFrame` | 얼굴: `HasData`(얼굴이 잡힌 프레임에만 true), 블렌드셰이프 52개(0\~1, ARKit 이름 서수 순: 0 `browDownLeft` … 51 `tongueOut`), 머리 회전(정규화 세계 회전), 시선(머리 공간 단위 벡터). 지금은 웹캠 어댑터만 채우고(아래 "웹캠 어댑터"), 다른 입력은 비워 둔다. 무대의 표정 단계가 읽는다(위 "표정") |
 
 - **정규화 로컬 회전:** Unity 좌표계(왼손, Y 위, +Z 정면, 미터)에서 기준 T자세일 때 모든 뼈가 identity이고, 각 회전은 휴머노이드 부모 뼈의 정규화 좌표계 기준이다. 아바타마다 다른 뼈 축과 기준 자세는 리타기팅이 흡수한다.
 - `MotionFrame`은 다시 쓰는 버퍼다. 한 번 만들고 `CopyFrom`으로 채워 프레임마다 할당하지 않는다.
