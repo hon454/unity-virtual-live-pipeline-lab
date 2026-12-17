@@ -12,7 +12,13 @@ namespace VirtualLive.Console
     /// <para>
     /// <see cref="ControlPort"/> 0 means the input has no fault control at all (a live tracker, not a
     /// sender): the section opens no socket, disables the buttons and says
-    /// <see cref="NoFaultControlText"/> instead of "응답 없음" and the sender hint.
+    /// <see cref="NoFaultControlText"/> (or <see cref="NoControlHint"/>) instead of "응답 없음" and
+    /// the sender hint.
+    /// </para>
+    /// <para>
+    /// <see cref="MotionInputSelector.Switch"/> moves the section to the new input's control port.
+    /// The texts for a port are made when the port changes, not in <see cref="Refresh"/>, so the tick
+    /// after a switch does not allocate.
     /// </para>
     /// </summary>
     public sealed class FaultSection : ConsoleSection
@@ -32,6 +38,7 @@ namespace VirtualLive.Console
         public const string NoSocketText = "제어 소켓 없음";
         public const string NoControlText = "없음";
         public const string NoFaultControlText = "이 입력에는 결함 제어가 없다";
+        public const string NotLaunchedText = "실행기가 이 입력의 송신기를 띄우지 않았다";
         static readonly string[] StatusText = { WaitingText, RespondingText, NotRespondingText, NoSocketText };
         static readonly string[] StatusClass =
             { "vl-status--waiting", "vl-status--receiving", "vl-status--stalled", "vl-status--stopped" };
@@ -47,6 +54,9 @@ namespace VirtualLive.Console
         int _controlPort = DefaultControlPort;
         double _pollInterval = SenderFaultControl.DefaultPollInterval;
         double _timeout = SenderFaultControl.DefaultTimeout;
+        string _noControlHint = NoFaultControlText;
+        string _portText;
+        string _senderHint;
 
         int _shownStatus = -1;
         int _shownReplies = -1;
@@ -66,6 +76,21 @@ namespace VirtualLive.Console
                 if (value == _controlPort) return;
                 _controlPort = value;
                 Reconnect();
+            }
+        }
+
+        /// <summary>
+        /// The caption shown while <see cref="ControlPort"/> is 0. <see cref="NoFaultControlText"/> by
+        /// default; the input selector says <see cref="NotLaunchedText"/> for a sender input the
+        /// launcher did not start.
+        /// </summary>
+        public string NoControlHint
+        {
+            get => _noControlHint;
+            set
+            {
+                _noControlHint = string.IsNullOrEmpty(value) ? NoFaultControlText : value;
+                if (_status != null && !HasFaultControl) _hint.text = _noControlHint;
             }
         }
 
@@ -130,6 +155,10 @@ namespace VirtualLive.Console
                 ShowNoFaultControl();
                 return;
             }
+            // 포트의 글은 여기서 만든다(Refresh는 할당하지 않는다)
+            var port = _controlPort.ToString(CultureInfo.InvariantCulture);
+            _portText = "UDP " + port;
+            _senderHint = $"송신기를 --control-port {port}로 띄우면 켜고 끌 수 있다. run_demo.py는 기본으로 연다";
             _control = new SenderFaultControl(_controlPort) { PollInterval = _pollInterval, Timeout = _timeout };
             if (!_control.IsOpen) Debug.LogWarning($"[Console] cannot open the fault control socket: {_control.OpenError}");
             _shownReplies = -1; // 버튼을 새 연결의 상태로 다시 맞춘다. 상태 글은 바뀌면 Refresh가 클래스까지 바꾼다
@@ -154,7 +183,7 @@ namespace VirtualLive.Console
             if (_shownStatus >= 0) _status.RemoveFromClassList(StatusClass[_shownStatus]);
             _status.text = NoControlText;
             _port.text = NoControlText;
-            _hint.text = NoFaultControlText;
+            _hint.text = _noControlHint;
             _hint.style.display = DisplayStyle.Flex;
             for (var i = 0; i < Faults.Length; i++)
             {
@@ -192,9 +221,8 @@ namespace VirtualLive.Console
             }
             if (_controlPort != _shownPort)
             {
-                var port = _controlPort.ToString(CultureInfo.InvariantCulture);
-                _port.text = "UDP " + port;
-                _hint.text = $"송신기를 --control-port {port}로 띄우면 켜고 끌 수 있다. run_demo.py는 기본으로 연다";
+                _port.text = _portText;
+                _hint.text = _senderHint;
                 _shownPort = _controlPort;
             }
             if (_control.ReplyCount == _shownReplies) return;

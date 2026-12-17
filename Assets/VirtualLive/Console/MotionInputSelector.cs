@@ -26,6 +26,14 @@ namespace VirtualLive.Console
     /// port of 0 says the input has no fault control (the webcam tracker); the section then says so
     /// instead of asking. Leaving the field out keeps the section's default port.
     /// </para>
+    /// <para>
+    /// During Play <see cref="Switch"/> changes the input without stopping (issue #19 decision 7 "가",
+    /// the console's input buttons): it opens the new input, puts it into the stage, then closes the
+    /// old one, and points the fault section at the new input's control port. A port that cannot be
+    /// opened keeps the old input with a warning (invariant 5). The request file may list every input
+    /// the launcher started (<c>inputs</c>, <c>run_demo.py --inputs</c>) with its port and control
+    /// port; a switch uses those, and an input the launcher did not start shows as Waiting.
+    /// </para>
     /// <para>A new input adds one line to <see cref="Inputs"/>.</para>
     /// </summary>
     [DefaultExecutionOrder(-1100)] // StageBootstrap(-1000)보다 먼저
@@ -34,18 +42,24 @@ namespace VirtualLive.Console
         public const string DefaultInput = "bvh";
         public const string RequestFileName = "demo-input.json";
 
-        /// <summary>One selectable input. <see cref="Open"/> null means the stage's own default input.</summary>
+        /// <summary>
+        /// One selectable input. <see cref="Open"/> null means the stage's own default input at Awake
+        /// (<see cref="Switch"/> then opens a BVH source itself). <see cref="FaultControl"/> false: the
+        /// input is a live tracker with no sender fault control.
+        /// </summary>
         public sealed class MotionInput
         {
             public readonly string Name;
             public readonly int DefaultPort;
             public readonly Func<int, IMotionSource> Open;
+            public readonly bool FaultControl;
 
-            public MotionInput(string name, int defaultPort, Func<int, IMotionSource> open)
+            public MotionInput(string name, int defaultPort, Func<int, IMotionSource> open, bool faultControl = true)
             {
                 Name = name;
                 DefaultPort = defaultPort;
                 Open = open;
+                FaultControl = faultControl;
             }
         }
 
@@ -55,8 +69,12 @@ namespace VirtualLive.Console
             new MotionInput("bvh", BvhUdpMotionSource.DefaultPort, null), // 무대가 직접 연다
             new MotionInput("mvn", MvnUdpMotionSource.DefaultPort, port => new MvnUdpMotionSource(port)),
             new MotionInput("vmc", VmcUdpMotionSource.DefaultPort, port => new VmcUdpMotionSource(port)),
-            new MotionInput("webcam", WebcamUdpMotionSource.DefaultPort, port => new WebcamUdpMotionSource(port)),
+            new MotionInput("webcam", WebcamUdpMotionSource.DefaultPort, port => new WebcamUdpMotionSource(port),
+                faultControl: false),
         };
+
+        // Play 중에 bvh로 바꿀 때 연다. 무대가 처음 연 기본 입력은 다른 입력으로 바꾸면 무대가 닫는다.
+        static readonly Func<int, IMotionSource> OpenBvh = port => new BvhUdpMotionSource(port);
 
         [Serializable]
         sealed class Request
@@ -64,6 +82,15 @@ namespace VirtualLive.Console
             public string input = "";
             public int port;
             public int controlPort = NoControlPortGiven; // 없으면 결함 칸의 기본 포트를 그대로 둔다
+            public Launched[] inputs = Array.Empty<Launched>(); // 실행기가 띄운 입력 모두(run_demo.py --inputs)
+        }
+
+        [Serializable]
+        sealed class Launched
+        {
+            public string input = "";
+            public int port;
+            public int controlPort = NoControlPortGiven;
         }
 
         const int NoControlPortGiven = -1;
@@ -78,6 +105,11 @@ namespace VirtualLive.Console
         IMotionSource _ownedSource;
         string _requestPath;
         int _requestedControlPort = NoControlPortGiven;
+        bool _hasRequest;
+        // Inputs와 같은 순서. 요청 파일이 띄웠다고 적은 입력의 포트와 결함 제어 포트(없으면 0, -1)
+        readonly bool[] _launched = new bool[Inputs.Length];
+        readonly int[] _launchedPort = new int[Inputs.Length];
+        readonly int[] _launchedControlPort = new int[Inputs.Length];
 
         /// <summary>The input name to use at Awake (from the inspector unless a request file overrides it).</summary>
         public string Input
@@ -115,7 +147,10 @@ namespace VirtualLive.Console
             set => _requestPath = value;
         }
 
-        /// <summary>Name of the input applied at Awake, or null before it or when nothing was applied.</summary>
+        /// <summary>
+        /// Name of the input applied at Awake or by the last <see cref="Switch"/>, or null before it or
+        /// when nothing was applied. One of the <see cref="Inputs"/> names (the same string instance).
+        /// </summary>
         public string ActiveInput { get; private set; }
 
         /// <summary>UDP port the applied input was asked to listen on, or -1.</summary>
@@ -130,6 +165,24 @@ namespace VirtualLive.Console
         /// <summary>The source this component opened and owns, or null (bvh is owned by the stage).</summary>
         public IMotionSource OwnedSource => _ownedSource;
 
+        /// <summary>
+        /// The input the stage is fed from now: <see cref="ActiveInput"/> while the stage's source is
+        /// the one this component applied, else null (a source set from outside, or none yet).
+        /// </summary>
+        public string CurrentInput
+        {
+            get
+            {
+                if (ActiveInput == null) return null;
+                var target = Stage;
+                if (target == null) return null;
+                var source = target.MotionSource;
+                if (_ownedSource != null) return source == _ownedSource ? ActiveInput : null;
+                // bvh를 무대가 연 경우: Build 전(소스 없음)이나 무대 자신의 기본 입력일 때
+                return source == null || target.CanReopenMotion ? ActiveInput : null;
+            }
+        }
+
         public static MotionInput Find(string name)
         {
             if (string.IsNullOrEmpty(name)) return null;
@@ -138,14 +191,118 @@ namespace VirtualLive.Console
             return null;
         }
 
+        static int IndexOf(MotionInput entry) => Array.IndexOf(Inputs, entry);
+
+        /// <summary>
+        /// UDP port <see cref="Switch"/> opens <paramref name="name"/> on: the launcher's port for it,
+        /// else its default. -1 for an unknown name.
+        /// </summary>
+        public int PortOf(string name)
+        {
+            var entry = Find(name);
+            if (entry == null) return -1;
+            var i = IndexOf(entry);
+            return _launched[i] && _launchedPort[i] > 0 ? _launchedPort[i] : entry.DefaultPort;
+        }
+
+        /// <summary>
+        /// Fault control port for <paramref name="name"/>: the launcher's value; else 0 for an input
+        /// without fault control, or for a sender input the launcher did not start while it started
+        /// others; else -1 (keep the fault section's port, as when Play started without the launcher).
+        /// </summary>
+        public int ControlPortOf(string name)
+        {
+            var entry = Find(name);
+            if (entry == null) return NoControlPortGiven;
+            var i = IndexOf(entry);
+            if (_launched[i]) return _launchedControlPort[i];
+            if (!entry.FaultControl) return 0;
+            return _hasRequest ? 0 : NoControlPortGiven;
+        }
+
+        /// <summary>True when the request file says the launcher started <paramref name="name"/>.</summary>
+        public bool WasLaunched(string name)
+        {
+            var entry = Find(name);
+            return entry != null && _launched[IndexOf(entry)];
+        }
+
         void Awake() => Apply();
 
         // 콘솔은 Awake에서 칸을 만들고 첫 Update에서 첫 요청을 보낸다. 그 사이(Start)에 결함 칸의 포트를 맞춘다.
         void Start()
         {
-            if (_requestedControlPort < 0 || !TryGetComponent(out OperatorConsole console)) return;
+            if (_requestedControlPort < 0) return;
+            PointFaultSection(_requestedControlPort, ActiveInput);
+        }
+
+        void PointFaultSection(int controlPort, string inputName)
+        {
+            if (!TryGetComponent(out OperatorConsole console)) return;
             var faults = console.GetSection<FaultSection>();
-            if (faults != null) faults.ControlPort = _requestedControlPort;
+            if (faults == null) return;
+            // 실행기가 띄우지 않은 송신기 입력은 제어할 송신기가 없다. 추적기와 다른 말로 보인다.
+            var entry = Find(inputName);
+            faults.NoControlHint = entry != null && entry.FaultControl && _hasRequest && !_launched[IndexOf(entry)]
+                ? FaultSection.NotLaunchedText
+                : FaultSection.NoFaultControlText;
+            if (controlPort >= 0) faults.ControlPort = controlPort;
+        }
+
+        /// <summary>
+        /// Changes the motion input during Play (the console's input buttons). Opens
+        /// <paramref name="name"/> on <paramref name="port"/> (0: <see cref="PortOf"/>), puts it into
+        /// <see cref="StageBootstrap.MotionSource"/> and then closes the previous input; the cleanup
+        /// blends from the last pose (issue #181). Points the fault section at the new input's control
+        /// port (<see cref="ControlPortOf"/>). Returns false and keeps the previous input, with a
+        /// warning and without throwing, for an unknown name or a port that cannot be opened
+        /// (invariant 5). Switching to the input already fed on the same port does nothing.
+        /// </summary>
+        public bool Switch(string name, int port = 0)
+        {
+            var target = Stage;
+            var entry = Find(name);
+            if (target == null || entry == null)
+            {
+                Debug.LogWarning(target == null
+                    ? "[Input] no StageBootstrap to give the motion input to"
+                    : $"[Input] unknown motion input '{name}'; keeping {ActiveInput ?? "the current input"}");
+                return false;
+            }
+
+            var usePort = port > 0 ? port : PortOf(entry.Name);
+            if (CurrentInput == entry.Name && ActivePort == usePort) return true;
+
+            IMotionSource next;
+            try
+            {
+                next = (entry.Open ?? OpenBvh)(usePort);
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning($"[Input] cannot open {entry.Name} on UDP {usePort}: {e.Message}; keeping {ActiveInput}");
+                return false;
+            }
+            if (next == null || next.Status == MotionSourceStatus.Stopped)
+            {
+                Debug.LogWarning($"[Input] cannot open {entry.Name} on UDP {usePort} (port taken?); keeping {ActiveInput}");
+                next?.Dispose();
+                return false;
+            }
+
+            // 새 입력을 무대에 넣은 뒤 이전 입력을 닫는다. 무대가 연 기본 입력은 무대가 닫는다(MotionSource).
+            var previous = _ownedSource;
+            target.MotionSource = next;
+            _ownedSource = next;
+            if (previous != null && previous != next) previous.Dispose();
+
+            var from = ActiveInput;
+            ActiveInput = entry.Name;
+            ActivePort = usePort;
+            PointFaultSection(ControlPortOf(entry.Name), entry.Name);
+            Debug.Log($"[Input] switched motion input {from ?? "none"} -> {entry.Name} on UDP {usePort}" +
+                      (WasLaunched(entry.Name) || !_hasRequest ? "" : " (the launcher did not start it; waiting)"));
+            return true;
         }
 
         /// <summary>
@@ -166,12 +323,19 @@ namespace VirtualLive.Console
             var requestedPort = port;
             var from = "inspector";
             _requestedControlPort = NoControlPortGiven;
+            _hasRequest = false;
+            Array.Clear(_launched, 0, _launched.Length);
             if (TryReadRequest(out var request))
             {
                 name = request.input;
                 requestedPort = request.port;
                 _requestedControlPort = Math.Max(request.controlPort, NoControlPortGiven);
                 from = RequestPath;
+                _hasRequest = true;
+                RememberLaunched(request.input, request.port, request.controlPort);
+                if (request.inputs != null)
+                    foreach (var launched in request.inputs)
+                        if (launched != null) RememberLaunched(launched.input, launched.port, launched.controlPort);
             }
 
             var entry = Find(name);
@@ -196,6 +360,16 @@ namespace VirtualLive.Console
             ActiveInput = entry.Name;
             ActivePort = usePort;
             Debug.Log($"[Input] motion input {entry.Name} on UDP {usePort} (from {from})");
+        }
+
+        void RememberLaunched(string name, int launchedPort, int controlPort)
+        {
+            var entry = Find(name);
+            if (entry == null) return;
+            var i = IndexOf(entry);
+            _launched[i] = true;
+            _launchedPort[i] = launchedPort;
+            _launchedControlPort[i] = Math.Max(controlPort, NoControlPortGiven);
         }
 
         bool TryReadRequest(out Request request)
