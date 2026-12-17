@@ -1,0 +1,73 @@
+{
+  "title": "M4 1분 시연: 네 입력, 결함과 클린업, 원격 디렉터 컷",
+  "length": 60,
+  "scenes": [
+    {
+      "at": 0,
+      "title": "녹화(BVH)",
+      "screen": "두 아바타가 같은 안무를 춘다. 왼쪽 운영자 콘솔의 입력 칸에 bvh가 켜져 있다",
+      "human": "",
+      "actions": [
+        {"at": 0, "input": "bvh"},
+        {"at": 4, "cut": "TwoShot"}
+      ]
+    },
+    {
+      "at": 8,
+      "title": "Xsens MVN 형식",
+      "screen": "입력 칸이 mvn으로 바뀌고 소스 ID와 포트(UDP 9763)가 바뀐다. 춤은 끊기지 않고 이어진다",
+      "human": "",
+      "actions": [
+        {"at": 8, "input": "mvn"},
+        {"at": 13, "cut": "LowAngle"}
+      ]
+    },
+    {
+      "at": 18,
+      "title": "웹캠",
+      "screen": "입력 칸이 webcam으로 바뀌고 두 아바타가 카메라 앞 사람의 상체와 표정을 따라 한다",
+      "human": "카메라 앞에 앉아 고개를 돌리고 팔을 들고 입을 벌린다",
+      "actions": [
+        {"at": 18, "input": "webcam"},
+        {"at": 19, "cut": "TwoShot"}
+      ]
+    },
+    {
+      "at": 30,
+      "title": "VMC",
+      "screen": "입력 칸이 vmc로 바뀌고 다시 녹화 안무가 들어온다",
+      "human": "카메라 앞에서 비켜난다",
+      "actions": [
+        {"at": 30, "input": "vmc"},
+        {"at": 31, "cut": "Wide"}
+      ]
+    },
+    {
+      "at": 38,
+      "title": "결함 넣고 빼기(클린업 전후)",
+      "screen": "결함 칸의 끊김, 가림, 떨림이 켜졌다 꺼진다. 켜진 동안 무대는 빈 프레임을 채우고 떨림을 눌러 춤을 잇는다",
+      "human": "",
+      "actions": [
+        {"at": 38, "input": "bvh"},
+        {"at": 39, "cut": "TwoShot"},
+        {"at": 40, "fault": "dropout", "on": true},
+        {"at": 40, "fault": "occlusion", "on": true},
+        {"at": 40, "fault": "jitter", "on": true},
+        {"at": 47, "fault": "dropout", "on": false},
+        {"at": 47, "fault": "occlusion", "on": false},
+        {"at": 47, "fault": "jitter", "on": false}
+      ]
+    },
+    {
+      "at": 50,
+      "title": "다른 클라이언트의 디렉터 컷",
+      "screen": "디렉터 창과 무대 송출이 나란히 보인다. 디렉터가 컷을 바꾸면 무대가 따라 바뀌고 역할 상자에 컷을 쥔 쪽이 디렉터로 보인다",
+      "human": "",
+      "actions": [
+        {"at": 51, "cut": "LowAngle"},
+        {"at": 54, "cut": "Wide"},
+        {"at": 57, "cut": "TwoShot"}
+      ]
+    }
+  ]
+}
