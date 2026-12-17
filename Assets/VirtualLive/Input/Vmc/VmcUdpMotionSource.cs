@@ -41,6 +41,7 @@ namespace VirtualLive.Input.Vmc
 
         readonly VmcPoseState _pose;
         readonly UdpFrameReceiver<VmcFrame> _receiver;
+        readonly VmcPoseClock _poseClock = new VmcPoseClock();
 
         /// <param name="port">UDP port to listen on; 0 picks a free one (see <see cref="Port"/>).
         /// A port that cannot be opened, or one outside 0..65535, leaves the source
@@ -67,8 +68,9 @@ namespace VirtualLive.Input.Vmc
             VmcFrameConverter.Convert(frame, destination);
             destination.SourceId = SourceId;
             destination.ReceiveTime = receiveTime;
-            // VMC carries no send time we can trust as t0: t0 is the receive time.
-            destination.SourceTime = receiveTime;
+            // VMC carries no send time we can trust as t0: t0 is the receive time of the first
+            // datagram of this pose that was read, so every read of one pose gets the same t0 (#176).
+            destination.SourceTime = _poseClock.SourceTime(frame.Pose, receiveTime);
             return true;
         }
 
@@ -88,6 +90,10 @@ namespace VirtualLive.Input.Vmc
     {
         /// <summary>Frame number the adapter gives, one per usable datagram. Wraps around.</summary>
         public uint Sequence;
+
+        /// <summary>Pose number: datagrams of one sent pose share it (see <see cref="VmcPoseState"/>,
+        /// #176). Wraps around.</summary>
+        public uint Pose;
 
         /// <summary><c>Bone/Pos</c> rotation per bone, indexed by <see cref="HumanBodyBones"/>.</summary>
         public readonly Quaternion[] LocalRotations = new Quaternion[MotionFrame.BoneCount];
@@ -120,9 +126,16 @@ namespace VirtualLive.Input.Vmc
     /// after the name, values past the 7th (MR scale and offset) are ignored.</item>
     /// <item><c>/VMC/Ext/Bone/Pos</c>: <see cref="HumanBodyBones"/> name, local position (3), local
     /// rotation (x, y, z, w). Values past these are ignored.</item>
+    /// <item><c>/VMC/Ext/T</c>: float. Not used as a clock, only to group datagrams into poses.</item>
     /// <item>Other addresses, unknown bone names, and messages whose arguments are too few or of
     /// another type are ignored.</item>
     /// </list>
+    /// <para>
+    /// Poses (#176): a datagram belongs to the current pose when it carries the same
+    /// <c>/VMC/Ext/T</c> value as the pose, within <see cref="FreshWindow"/> of the pose's first
+    /// datagram, or else when it arrived within <see cref="PoseWindow"/> of the previous datagram.
+    /// Otherwise it starts a new pose. <see cref="VmcFrame.Pose"/> carries the pose number.
+    /// </para>
     /// </summary>
     public sealed class VmcPoseState : IOscMessageHandler
     {
@@ -131,6 +144,14 @@ namespace VirtualLive.Input.Vmc
 
         public static readonly byte[] RootAddress = Encoding.ASCII.GetBytes("/VMC/Ext/Root/Pos");
         public static readonly byte[] BoneAddress = Encoding.ASCII.GetBytes("/VMC/Ext/Bone/Pos");
+        public static readonly byte[] TimeAddress = Encoding.ASCII.GetBytes("/VMC/Ext/T");
+
+        /// <summary>
+        /// #176: a datagram without a matching <c>/VMC/Ext/T</c> that arrives within this time of the
+        /// previous datagram belongs to the same pose. The bundles of one pose leave the sender back to
+        /// back (30–116 µs apart on loopback, #160), while poses are at least 8 ms apart up to 120 fps.
+        /// </summary>
+        public static readonly TimeSpan PoseWindow = TimeSpan.FromMilliseconds(2);
 
         /// <summary>VMC bone names are the <see cref="HumanBodyBones"/> names; ASCII, by bone index.</summary>
         static readonly byte[][] BoneNames = BuildBoneNames();
@@ -160,6 +181,7 @@ namespace VirtualLive.Input.Vmc
         public TimeSpan FreshWindow { get; }
 
         readonly long _freshTicks;
+        readonly long _poseWindowTicks = (long)(PoseWindow.TotalSeconds * Stopwatch.Frequency);
         readonly Quaternion[] _rotations = new Quaternion[MotionFrame.BoneCount];
         readonly long[] _goodTicks = new long[MotionFrame.BoneCount];
         Vector3 _hipsLocal;
@@ -168,6 +190,11 @@ namespace VirtualLive.Input.Vmc
         uint _sequence;
         long _now;
         bool _usable;
+        uint _pose;
+        long _poseStart = Never;
+        long _lastDatagram = Never;
+        float _poseTime = float.NaN;
+        float _datagramTime;
 
         /// <param name="freshWindow">See <see cref="FreshWindow"/>.</param>
         public VmcPoseState(TimeSpan freshWindow)
@@ -192,10 +219,13 @@ namespace VirtualLive.Input.Vmc
             if (frame == null) return false;
             _now = nowTicks;
             _usable = false;
+            _datagramTime = float.NaN;
             VmcOsc.ReadPacket(datagram, this);
+            GroupPose(nowTicks);
             if (!_usable) return false;
 
             frame.Sequence = ++_sequence;
+            frame.Pose = _pose;
             Array.Copy(_rotations, frame.LocalRotations, _rotations.Length);
             for (var b = 0; b < _goodTicks.Length; b++)
                 frame.Fresh[b] = _goodTicks[b] != Never && nowTicks - _goodTicks[b] <= _freshTicks;
@@ -205,10 +235,32 @@ namespace VirtualLive.Input.Vmc
             return true;
         }
 
+        /// <summary>
+        /// Puts the datagram just read into the current pose or starts a new one. Every datagram
+        /// counts, also one without a usable message (a sender may send <c>/VMC/Ext/T</c> alone).
+        /// </summary>
+        void GroupPose(long nowTicks)
+        {
+            var hasTime = !float.IsNaN(_datagramTime) && !float.IsInfinity(_datagramTime);
+            var sameTime = hasTime && _poseTime == _datagramTime && _poseStart != Never &&
+                           nowTicks - _poseStart >= 0 && nowTicks - _poseStart <= _freshTicks;
+            var gap = nowTicks - _lastDatagram;
+            var near = _lastDatagram != Never && gap >= 0 && gap <= _poseWindowTicks;
+            if (!sameTime && !near)
+            {
+                _pose++;
+                _poseStart = nowTicks;
+                _poseTime = float.NaN;
+            }
+            if (hasTime) _poseTime = _datagramTime;
+            _lastDatagram = nowTicks;
+        }
+
         void IOscMessageHandler.OnMessage(in OscMessage message)
         {
             if (message.AddressIs(BoneAddress)) ReadBone(in message);
             else if (message.AddressIs(RootAddress)) ReadRoot(in message);
+            else if (message.AddressIs(TimeAddress) && message.TryGetFloat(0, out var time)) _datagramTime = time;
         }
 
         void ReadBone(in OscMessage message)
@@ -250,6 +302,31 @@ namespace VirtualLive.Input.Vmc
             position = new Vector3(px, py, pz);
             rotation = new Quaternion(qx, qy, qz, qw);
             return true;
+        }
+    }
+
+    /// <summary>
+    /// t0 of VMC frames on the main thread (#176). VMC has no send time to trust, so t0 is a receive
+    /// time; this keeps the receive time of the first frame read of each pose and gives it to every
+    /// later read of the same pose. Two reads of one pose then have a t0 step of exactly 0, which
+    /// cleanup treats as no sender step and times with its read clock instead. Does not allocate.
+    /// </summary>
+    public sealed class VmcPoseClock
+    {
+        uint _pose;
+        bool _hasPose;
+        double _time;
+
+        /// <summary>t0 for a frame of pose <paramref name="pose"/> received at <paramref name="receiveTime"/>.</summary>
+        public double SourceTime(uint pose, double receiveTime)
+        {
+            if (!_hasPose || pose != _pose)
+            {
+                _hasPose = true;
+                _pose = pose;
+                _time = receiveTime;
+            }
+            return _time;
         }
     }
 

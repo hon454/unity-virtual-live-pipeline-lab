@@ -72,6 +72,8 @@ namespace VirtualLive.Tests
 
             public Datagram Root(Vector3 p, Quaternion q) => Pose("/VMC/Ext/Root/Pos", "root", p, q);
 
+            public Datagram Time(float seconds) => Raw("/VMC/Ext/T", "f", w => w.Float(seconds));
+
             Datagram Pose(string address, string name, Vector3 p, Quaternion q)
             {
                 _writer.BeginMessage(address, "sfffffff");
@@ -375,6 +377,120 @@ namespace VirtualLive.Tests
             TestContext.Out.WriteLine($"cross fixture: {compared} bones, worst {worst:F4}°");
         }
 
+        // ---- poses: datagrams of one sent pose share a pose number and t0 (#176) ----
+
+        static long Micros(long us) => us * Second / 1_000_000;
+
+        static byte[] Bundle(float? time, params string[] bones)
+        {
+            var d = new Datagram();
+            if (time.HasValue) d.Time(time.Value);
+            foreach (var bone in bones) d.Bone(bone, Quaternion.identity);
+            return d.Bytes();
+        }
+
+        uint PoseAfter(byte[] datagram, long ticks)
+        {
+            Assert.That(Apply(datagram, ticks), Is.True);
+            return _frame.Pose;
+        }
+
+        [Test]
+        public void TwoBundlesOfOnePose_GetTheSameT0()
+        {
+            // The sender's layout: /VMC/Ext/T only in the first bundle, the second 60 µs later.
+            var clock = new VmcPoseClock();
+            var first = PoseAfter(Bundle(1f, "Hips", "Spine"), Start);
+            var t0First = clock.SourceTime(first, 10.0);
+            var second = PoseAfter(Bundle(null, "LeftHand", "RightHand"), Start + Micros(60));
+            var t0Second = clock.SourceTime(second, 10.00006);
+
+            Assert.That(second, Is.EqualTo(first));
+            Assert.That(_frame.Sequence, Is.EqualTo(2u), "each usable datagram is still a frame");
+            Assert.That(t0Second, Is.EqualTo(t0First), "t0 step 0: cleanup falls back to its read clock");
+            Assert.That(t0First, Is.EqualTo(10.0), "t0 is the receive time of the pose's first read");
+
+            // The next pose, one 30 fps frame later.
+            var next = PoseAfter(Bundle(1.0333f, "Hips"), Start + Second / 30);
+            Assert.That(next, Is.Not.EqualTo(first));
+            Assert.That(clock.SourceTime(next, 10.0333), Is.EqualTo(10.0333));
+        }
+
+        [Test]
+        public void ReadingOnlyTheSecondBundle_T0IsItsReceiveTime()
+        {
+            var clock = new VmcPoseClock();
+            var a = PoseAfter(Bundle(1f, "Hips"), Start);
+            Assert.That(clock.SourceTime(a, 10.0), Is.EqualTo(10.0));
+            PoseAfter(Bundle(1.0333f, "Hips"), Start + Second / 30);
+            var b = PoseAfter(Bundle(null, "LeftHand"), Start + Second / 30 + Micros(60));
+            Assert.That(clock.SourceTime(b, 10.03336), Is.EqualTo(10.03336), "the first read of this pose");
+            Assert.That(clock.SourceTime(b, 10.034), Is.EqualTo(10.03336));
+        }
+
+        [Test]
+        public void SameTime_IsOnePose_EvenBeyondTheWindow()
+        {
+            var a = PoseAfter(Bundle(2f, "Hips"), Start);
+            var b = PoseAfter(Bundle(2f, "LeftHand"), Start + Micros(5000));
+            Assert.That(b, Is.EqualTo(a), "same /VMC/Ext/T 5 ms apart");
+            var c = PoseAfter(Bundle(2f, "RightHand"), Start + Micros(5000) + Micros(5000));
+            Assert.That(c, Is.EqualTo(a), "measured from the pose's first datagram");
+        }
+
+        [Test]
+        public void SameTime_BeyondTheFreshWindow_IsANewPose()
+        {
+            // A sender whose /VMC/Ext/T stops moving must not keep one t0 forever.
+            var a = PoseAfter(Bundle(2f, "Hips"), Start);
+            var b = PoseAfter(Bundle(2f, "Hips"), Start + Second / 5);
+            Assert.That(b, Is.Not.EqualTo(a));
+        }
+
+        [Test]
+        public void TimeChanges_StartsANewPose()
+        {
+            var a = PoseAfter(Bundle(1f, "Hips"), Start);
+            var b = PoseAfter(Bundle(1.0167f, "Hips"), Start + Micros(16_700));
+            var c = PoseAfter(Bundle(1.0333f, "Hips"), Start + Micros(33_300));
+            Assert.That(b, Is.Not.EqualTo(a));
+            Assert.That(c, Is.Not.EqualTo(b));
+        }
+
+        [Test]
+        public void NoTime_WithinTwoMilliseconds_IsOnePose_OutsideIsNot()
+        {
+            Assert.That(VmcPoseState.PoseWindow, Is.EqualTo(TimeSpan.FromMilliseconds(2)));
+            var a = PoseAfter(Bundle(null, "Hips"), Start);
+            var b = PoseAfter(Bundle(null, "LeftHand"), Start + Micros(1900));
+            Assert.That(b, Is.EqualTo(a), "1.9 ms after the previous datagram");
+            // The window is from the previous datagram: 4 bundles of 55 bones chain.
+            var c = PoseAfter(Bundle(null, "RightHand"), Start + Micros(3800));
+            Assert.That(c, Is.EqualTo(a), "1.9 ms after the second");
+            var d = PoseAfter(Bundle(null, "Hips"), Start + Micros(3800) + Micros(2100));
+            Assert.That(d, Is.Not.EqualTo(a), "2.1 ms after the previous datagram");
+        }
+
+        [Test]
+        public void TimeOnlyDatagram_StartsThePoseOfTheBonesThatFollow()
+        {
+            // A sender may send /VMC/Ext/T on its own: not a frame, but it counts for grouping.
+            var a = PoseAfter(Bundle(1f, "Hips"), Start);
+            Assert.That(Apply(Bundle(1.0333f), Start + Second / 30), Is.False);
+            var b = PoseAfter(Bundle(null, "Hips"), Start + Second / 30 + Micros(100));
+            var c = PoseAfter(Bundle(null, "LeftHand"), Start + Second / 30 + Micros(200));
+            Assert.That(b, Is.Not.EqualTo(a));
+            Assert.That(c, Is.EqualTo(b));
+        }
+
+        [Test]
+        public void ClockGoingBack_StartsANewPose()
+        {
+            var a = PoseAfter(Bundle(null, "Hips"), Start);
+            var b = PoseAfter(Bundle(null, "Hips"), Start - Micros(100));
+            Assert.That(b, Is.Not.EqualTo(a));
+        }
+
         // ---- allocation ----
 
         [Test]
@@ -391,6 +507,12 @@ namespace VirtualLive.Tests
             Assert.That(() => { Apply(bundle1, Start + 2); }, AllocIs.Not.AllocatingGCMemory());
             Assert.That(() => { Apply(bad, Start + 3); }, AllocIs.Not.AllocatingGCMemory());
             Assert.That(() => VmcFrameConverter.Convert(_frame, destination), AllocIs.Not.AllocatingGCMemory());
+
+            var timed = Bundle(3f, "Hips");
+            var clock = new VmcPoseClock();
+            clock.SourceTime(_frame.Pose, 1.0);
+            Assert.That(() => { Apply(timed, Start + Second); }, AllocIs.Not.AllocatingGCMemory());
+            Assert.That(() => { clock.SourceTime(_frame.Pose, 2.0); }, AllocIs.Not.AllocatingGCMemory());
         }
     }
 }
