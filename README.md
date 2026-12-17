@@ -16,6 +16,8 @@ https://github.com/user-attachments/assets/5476cd90-6efa-4cc5-be0d-e3555fb9a484
 
 - Python 송신기가 BVH 클립을 원래 속도로 UDP에 흘려보낸다. Unity는 그것을 실시간 입력처럼 받는다.
 - 입력 어댑터가 BVH 뼈 이름과 좌표계를 표준 모션 프레임(Humanoid 뼈 회전, 엉덩이 위치, 송신·수신 시각, 신뢰도)으로 바꾼다. 그 뒤 단계는 입력이 무엇인지 모른다.
+- 같은 녹화를 Xsens MVN 형식과 VMC 프로토콜로도 보내고, 웹캠 추적기가 사람의 상체와 얼굴을 보낸다. 네 입력이 같은 `IMotionSource`로 들어와 공통 코드를 고치지 않고 붙었다(아래 "구조"의 입력 표). Play 중에 콘솔에서 입력을 바꾸면 클린업이 마지막 자세에서 섞어 넘어간다.
+- 역할 세션: 에디터의 모션 오퍼레이터가 입힌 자세를 Photon Fusion 2 Shared 모드로 맥용 빌드의 카메라 디렉터에게 보내고, 디렉터가 컷하면 오퍼레이터의 송출 화면이 따라 바뀐다. 디렉터는 받은 자세를 지터 버퍼로 고르게 펴서 같은 클린업, 리타기팅, 무대에 넣는다.
 - Humanoid 근육 공간을 거쳐 키가 다른 두 아바타에 같은 프레임을 입힌다.
 - 무대(바닥, 툰 캐릭터 기준 조명: 디렉셔널 주광 하나와 약한 필·림, 포스트 프로세싱, 카메라 구도 3개)는 런타임에 코드로 만든다. 조명은 렌더링 레이어로 나눠, 캐릭터 조명은 아바타만, 세트 조명은 바닥, 단, 배경 벽, 빛 막대만 비춘다.
 - 아바타를 불러올 때 VRM의 툰 재질을 Unity Toon Shader로 바꾸고 그림자 경계, 림, 외곽선 값을 무대에 맞춘다. 아바타 파일은 바꾸지 않는다.
@@ -32,7 +34,7 @@ https://github.com/user-attachments/assets/5476cd90-6efa-4cc5-be0d-e3555fb9a484
 python3 Tools/run_demo.py
 ```
 
-BVH 송신기를 백그라운드로 켜고, 이 프로젝트를 연 Unity 에디터(없으면 새로 연다)에서 데모 장면을 열어 Play 모드로 들어간다. Ctrl+C로 끝내면 송신기와 Play 모드도 함께 멈춘다. `--input mvn`을 붙이면 같은 클립을 MVN 실시간 스트림 형식(UDP 9763)으로, `--input vmc`를 붙이면 VMC 프로토콜(OSC over UDP 39539)로 보내고 무대도 그 형식을 받는다. 어느 쪽이든 운영자 콘솔의 결함 칸이 송신기의 끊김·가림·떨림을 켜고 끈다. `--input webcam`을 붙이면 송신기 대신 웹캠 추적기(UDP 39700)를 전용 가상 환경의 Python으로 띄워 두 아바타가 사람의 상체와 얼굴을 따라 한다(`--camera`로 카메라 번호). 실제 입력이라 결함 옵션이 없고 콘솔의 결함 칸은 "이 입력에는 결함 제어가 없다"를 보인다. 처음 한 번은 가상 환경과 모델을 준비한다(`python3 -m venv Tools/webcam/.venv`, `Tools/webcam/.venv/bin/pip install -r Tools/webcam/requirements.txt`, `python3 Tools/fetch_webcam_models.py`). 카메라가 없거나 권한이 없어 추적기가 멈추면 그 이유를 한 줄로 찍고 끝난다. 아바타 파일이나 BVH 클립, 웹캠 가상 환경이나 모델이 없으면 준비 명령을 알려 주고 멈춘다. Photon SDK는 데모에 필요 없다. 옵션은 `--help`에 있다.
+BVH 송신기를 백그라운드로 켜고, 이 프로젝트를 연 Unity 에디터(없으면 새로 연다)에서 데모 장면을 열어 Play 모드로 들어간다. Ctrl+C로 끝내면 송신기와 Play 모드도 함께 멈춘다. `--input mvn`을 붙이면 같은 클립을 MVN 실시간 스트림 형식(UDP 9763)으로, `--input vmc`를 붙이면 VMC 프로토콜(OSC over UDP 39539)로 보내고 무대도 그 형식을 받는다. 어느 쪽이든 운영자 콘솔의 결함 칸이 송신기의 끊김·가림·떨림을 켜고 끈다. `--inputs bvh,vmc`처럼 여럿을 주면 송신기를 함께 띄우고, Play 중에 콘솔의 입력 버튼으로 바꾼다. `--input webcam`을 붙이면 송신기 대신 웹캠 추적기(UDP 39700)를 전용 가상 환경의 Python으로 띄워 두 아바타가 사람의 상체와 얼굴을 따라 한다(`--camera`로 카메라 번호). 실제 입력이라 결함 옵션이 없고 콘솔의 결함 칸은 "이 입력에는 결함 제어가 없다"를 보인다. 처음 한 번은 가상 환경과 모델을 준비한다(`python3 -m venv Tools/webcam/.venv`, `Tools/webcam/.venv/bin/pip install -r Tools/webcam/requirements.txt`, `python3 Tools/fetch_webcam_models.py`). 카메라가 없거나 권한이 없어 추적기가 멈추면 그 이유를 한 줄로 찍고 끝난다. 아바타 파일이나 BVH 클립, 웹캠 가상 환경이나 모델이 없으면 준비 명령을 알려 주고 멈춘다. Photon SDK는 데모에 필요 없다. 옵션은 `--help`에 있다.
 
 `--role-session`을 붙이면 에디터를 모션 오퍼레이터로, 맥용 빌드를 카메라 디렉터로 같은 Photon Fusion 세션에 띄운다(세션 이름은 `--session`, 없으면 실행마다 새로). 디렉터가 컷하면 오퍼레이터의 송출 화면이 따라 바뀐다. Photon SDK와 App ID(아래 "환경"), 빌드가 필요하고, 빌드가 없으면 빌드 명령을 알려 주고 멈춘다. `--receive-impairment wifi`처럼 프리셋(`none`, `lan`, `wifi`, `bad`)을 주면 디렉터가 받은 포즈에 지연·흔들림·잃음을 흉내 낸다. Photon 클라우드로 가는 실제 UDP에 거는 것은 `sudo python3 Tools/net_impair.py on wifi`(거둘 때 `off`)다.
 
@@ -47,37 +49,58 @@ BVH 송신기를 백그라운드로 켜고, 이 프로젝트를 연 Unity 에디
 ## 구조
 
 ```mermaid
-flowchart LR
+flowchart TB
     subgraph Sources["입력 (별도 프로세스)"]
+        direction LR
         Rec["BVH 송신기<br/>녹화 모캡 · 결함 주입"]
-        Xs["Xsens MVN 형식 송신기"]
-        Cam["웹캠 추적기"]
+        Xs["Xsens MVN 형식 송신기<br/>같은 녹화 · 같은 결함"]
+        VmcSend["VMC 형식 송신기<br/>같은 녹화 · 같은 결함"]
+        Cam["웹캠 추적기<br/>상체 · 얼굴"]
     end
-    subgraph Unity["Unity 제작 툴"]
-        Ad["입력 어댑터"] --> Std["표준 모션 프레임"]
+    subgraph Unity["Unity 제작 툴 (역할 세션에서는 모션 오퍼레이터)"]
+        direction LR
+        Ad["입력 어댑터<br/>IMotionSource"] --> Std["표준 모션 프레임"]
         Std --> Clean["클린업<br/>메우기 · 떨림 필터"]
         Clean --> Ret["Humanoid 리타기팅"]
         Ret --> IK["IK 보정<br/>발 고정"]
         IK --> Stage["무대<br/>VRM 아바타 2명 · 카메라"]
         Stage --> Out["Syphon 송출<br/>지연 표시"]
         Console["운영자 콘솔"] --- Stage
-        Net["Photon 역할 세션"] -.- Stage
+        Ret -- "입힌 프레임" --> Role["역할 세션"]
+        Role -- "디렉터 컷 · 컷 잠금" --> Stage
     end
     Rec -- "UDP 39600" --> Ad
-    Console -- "UDP 39601<br/>결함 제어" --> Rec
-    Xs -.-> Ad
-    Cam -.-> Ad
+    Xs -- "UDP 9763" --> Ad
+    VmcSend -- "UDP 39539 · OSC" --> Ad
+    Cam -- "UDP 39700" --> Ad
+    Console -- "UDP · 결함 제어" --> Rec
     Out --> OBS["OBS"]
-
-    classDef planned fill:#f2f2f2,stroke:#9e9e9e,stroke-dasharray:4 3,color:#8a8a8a
-    class Xs,Cam,Net planned
+    Role -- "포즈 패킷 · 비신뢰 RPC" --> Cloud["Photon 클라우드<br/>Fusion 2 Shared 모드"]
+    Cloud -- "컷 · 신뢰 RPC" --> Role
+    subgraph Director["카메라 디렉터 (맥용 빌드)"]
+        direction LR
+        Remote["원격 입력<br/>지터 버퍼 · 보간"] --> DStage["같은 클린업 · 리타기팅 · 무대"]
+        DCut["컷 키 1·2·3"] --- DStage
+    end
+    Cloud -- "포즈 패킷" --> Remote
+    DCut -- "컷" --> Cloud
 ```
 
-실선은 만든 것, 회색 점선은 만들지 않은 것이다.
+모든 상자와 선은 만든 것이다. 만들지 않은 것이 생기면 회색 점선으로 그린다.
 
-- **입력:** 송신기는 별도 프로세스다. UDP 패킷 형식과 표준 모션 프레임의 경계는 [ADR-0001](Docs/Decisions/0001-motion-input-wire-format.md)에 있다. BVH 뼈 이름과 좌표계는 입력 어댑터 안에만 있어, 다른 입력은 어댑터 하나로 붙는다.
+- **입력:** 송신기는 별도 프로세스다. UDP 패킷 형식과 표준 모션 프레임의 경계는 [ADR-0001](Docs/Decisions/0001-motion-input-wire-format.md)에 있다. BVH 뼈 이름과 좌표계는 입력 어댑터 안에만 있어, 다른 입력은 어댑터 하나로 붙는다(아래 입력 표).
 - **처리 순서:** 클린업과 리타기팅은 `Update`에서 컨트롤 리그를 움직이고, UniVRM이 `LateUpdate`에서 실제 뼈를 확정한 뒤 발 고정이 그 뼈를 고치고 무대 카메라와 송출이 따른다. 실행 순서는 `DefaultExecutionOrder`로 고정했다.
-- **어셈블리:** 한 방향으로만 참조한다. `Input`은 아무것도 참조하지 않고, `Cleanup`은 `Input`, `Retarget`은 `Input`과 `Cleanup`, `Stage`는 `Input`, `Retarget`, `Cleanup`을 참조한다. `Output`은 `Input`, `Retarget`, `Stage`를, `Console`은 `Input`, `Stage`, `Output`을 참조한다. 클린업은 아바타를, 리타기팅은 UniVRM을, 무대는 송출과 콘솔을 모른다.
+- **역할 세션:** 오퍼레이터는 리타기터가 입힌 프레임을 포즈 패킷 하나(모든 뼈와 얼굴, 388바이트)로 비신뢰 RPC에 싣고, 클린업이 메운 프레임은 보내지 않는다. 디렉터의 원격 입력도 `IMotionSource`라서 그 뒤 단계는 오퍼레이터와 같다. 컷은 잃으면 두 화면의 구도가 달라지므로 신뢰 RPC에 싣고, 디렉터가 있는 동안 오퍼레이터의 카메라 칸은 잠긴다. 패킷 형식은 [ADR-0004](Docs/Decisions/0004-pose-packet.md)에 있다.
+- **어셈블리:** 한 방향으로만 참조한다. `Input`은 아무것도 참조하지 않고, `Cleanup`은 `Input`, `Retarget`은 `Input`과 `Cleanup`, `Stage`는 `Input`, `Retarget`, `Cleanup`을 참조한다. `Output`은 `Input`, `Retarget`, `Stage`를, `Console`은 `Input`, `Stage`, `Output`을 참조한다. `Network`는 `Input`만 참조해 Photon SDK 없이 컴파일되고, Fusion을 쓰는 코드는 SDK가 있을 때만 컴파일되는 `Network.Fusion` 하나에 있다. 클린업은 아바타를, 리타기팅은 UniVRM을, 무대는 송출과 콘솔과 네트워크를 모른다.
+
+네 입력은 같은 경로(`IMotionSource` → 클린업 → 리타기팅)로 들어온다. 공통 코드 변경은 그 어댑터를 붙인 PR의 diff에서 표준 프레임, 공통 UDP 수신, 다른 어댑터, 클린업, 리타기팅, 무대 파일의 바뀐 줄을 센 것이다. 무대에 잇는 일은 콘솔의 입력 고르기 목록과 `run_demo.py`의 입력 목록에 한 줄씩 더하는 것이다([ARCHITECTURE.md](Docs/ARCHITECTURE.md) "운영자 콘솔").
+
+| 입력 | 전송 | 담는 칸 | 어댑터 파일 | 공통 코드 변경 | 결함을 넣는 자리 |
+| --- | --- | --- | --- | --- | --- |
+| 녹화(BVH) | UDP joint stream, 39600 | 몸(Humanoid 뼈 회전, 엉덩이 위치), 신뢰도(녹화라 1, 가린 관절만 0) | [`BvhUdpMotionSource.cs`](Assets/VirtualLive/Input/Bvh/BvhUdpMotionSource.cs) | 0줄(PR #43. 표준 프레임과 `IMotionSource`는 그 앞의 PR #34가 만들었다) | 송신기의 결함 단계(`Tools/sender_faults.py`): 끊김, 관절 묶음 가림, 떨림. 콘솔이 UDP로 켜고 끈다 |
+| Xsens MVN 형식 | UDP MVN 실시간 스트림, 9763 | 몸, 신뢰도(형식에 칸이 없어 실린 분절 1, 빠진 분절 0) | [`MvnUdpMotionSource.cs`](Assets/VirtualLive/Input/Mvn/MvnUdpMotionSource.cs) | 0줄(PR #156) | 같은 결함 단계를 거친 프레임을 이 형식으로 바꾼다. 가린 분절은 빼고 보낸다 |
+| VMC | OSC 1.0 over UDP, 39539 | 몸, 신뢰도(칸이 없어 0.1초 안에 받은 뼈 1, 아니면 0) | [`VmcOsc.cs`](Assets/VirtualLive/Input/Vmc/VmcOsc.cs), [`VmcUdpMotionSource.cs`](Assets/VirtualLive/Input/Vmc/VmcUdpMotionSource.cs) | 0줄(PR #164) | 같은 결함 단계를 거친 프레임을 이 형식으로 바꾼다. 가린 뼈는 빼고 보낸다 |
+| 웹캠 | UDP webcam stream, 39700 | 상체, 얼굴(블렌드셰이프 52개, 머리 회전, 시선), 신뢰도(점의 visibility와 presence). 다리는 신뢰도 0 | [`WebcamUdpMotionSource.cs`](Assets/VirtualLive/Input/Webcam/WebcamUdpMotionSource.cs) | 주석 +4 −3줄, 코드 0줄(PR #175. `MotionFrame.cs`의 얼굴 칸 설명) | 없음. 실제 입력이라 결함 옵션이 없다 |
 
 ## 잰 것
 
@@ -98,6 +121,20 @@ flowchart LR
 - **결과:** 받은 프레임이 아바타에 입혀지기까지(t1→t2) 섞인 결함에서 클린업을 끄면 평균 8.31 ms(p95 15.92 ms), 메우기+필터 기본값이면 평균 8.07 ms(p95 15.96 ms)였다. 결함 5종과 설정 3가지의 15조합 모두 평균 8.07\~9.23 ms, p95 15.88\~16.37 ms라 클린업이 더하는 시간은 보이지 않았다. 값의 대부분은 다음 Unity 프레임(60 fps, 16.7 ms)을 기다리는 시간이다.
 - **조건:** 위 클린업 비교와 같은 클립, 구간, 시드 24의 결함을 실시간 송신기로 보내 main 체크아웃에서 쟀다. 렌더가 없는 batch 모드 PlayMode 테스트에서 `Application.targetFrameRate`를 60으로 두었고, 기기는 Apple M1 Pro(macOS 27.2.1)다. 끊긴 동안 클린업이 메운 프레임은 표본에서 뺐다.
 - **재현:** `python3 Tools/measure_cleanup_latency.py`, 실행 라벨 `m2-cleanup-latency-1`. 결함별 줄은 [지연 표](Docs/Evidence/2026-12-16-cleanup-compare/latency.md)에 있다.
+
+### 역할 세션 원격 지연과 네트워크 흔들림
+
+- **결과:** 흔들림이 없을 때 디렉터 화면은 오퍼레이터가 받은 프레임보다 평균 188.3 ms(최대 214.7 ms) 늦었다. bad 프리셋에서는 평균 290.7 ms로 늘고 입력이 멈춘 프레임이 29.1초에 25개였다. 컷 지연(디렉터의 컷 → 오퍼레이터 송출 화면)은 흔들림 없이 평균 90.0 ms, 최대 96.3 ms였다.
+
+| 프리셋 | 건 흔들림(한 방향) | 잰 시간(s) | 원격 지연 평균(ms) | 최대(ms) | 받음 | 늦음 | 잃음(어림) | 멈춘 프레임 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| none | 0 ms ±0 ms, 잃음 0% | 29.1 | 188.3 | 214.7 | 850 | 11 | 18 | 9 |
+| lan | 20 ms ±5 ms, 잃음 0% | 30.1 | 187.4 | 217.6 | 861 | 7 | 39 | 0 |
+| wifi | 50 ms ±20 ms, 잃음 1% | 29.1 | 219.1 | 239.7 | 767 | 37 | 105 | 15 |
+| bad | 150 ms ±50 ms, 잃음 5% | 29.1 | 290.7 | 310.0 | 560 | 58 | 310 | 25 |
+
+- **조건:** 2026-12-17, 맥 한 대(arm64, macOS 27.2.1)에서 에디터 Play가 오퍼레이터, 맥용 빌드가 디렉터로 Photon 클라우드의 Shared 세션 하나에 붙었다. 입력은 BVH 녹화다. 원격 지연은 오퍼레이터의 수신(t1)부터 디렉터 화면의 렌더 끝(t4)까지다. `Tools/net_impair.py`가 이 맥에서 나가는 Photon UDP에만 흔들림을 걸어, 포즈는 오퍼레이터 → 클라우드에서 한 번 흔들린다. 프리셋마다 약 35초 걸고 앞 5초를 뺐다. 재생 지연은 자동(프레임 간격 2개, 66.7 ms)이다. 잃음은 건너뛴 수에서 순서 바뀜을 뺀 어림이고, 멈춘 프레임은 디렉터의 입력이 `Stalled`였던 Unity 프레임 수다. 표의 none은 흔들림만 건 둘째 구간이다. 첫 구간(289.6초)은 입력 전환과 결함 켜고 끄기를 함께 담아 뺐고, 컷 지연은 그 구간에서 쟀다. 정지 화면으로는 튐이 보이지 않았다. 흔들림이 없어도 원격 지연은 전송 바닥(47\~57 ms)과 재생 지연을 더한 값보다 50\~60 ms 크다. 같은 맥이라 두 프로세스와 에디터의 부하가 섞인다.
+- **재현:** `python3 Tools/run_demo.py --role-session --inputs bvh,vmc`로 두 클라이언트를 띄우고, 프리셋마다 `sudo python3 Tools/net_impair.py on <프리셋>`을 건 뒤(끝나면 `off`) `python3 Tools/net_check_table.py --label <실행 라벨>`로 표를 만든다. 실행 라벨 `m4-net-check-1`. 정의와 열은 [measurement.md](Docs/Guides/measurement.md) "흔들림 확인"과 "컷 지연"에, 모든 열을 담은 원래 표는 [이슈 #189의 결과 댓글](https://github.com/hon454/unity-virtual-live-pipeline-lab/issues/189#issuecomment-7808720435)에 있다.
 
 ## 범위
 
