@@ -410,6 +410,27 @@ class InputTests(unittest.TestCase):
             self.assertEqual((seen["input"], seen["port"]), expected, argv)
 
 
+class StopSignalTests(unittest.TestCase):
+    def test_sigterm_and_sighup_stop_like_ctrl_c(self):
+        handlers = {}
+        run_demo.install_stop_signals(lambda sig, handler: handlers.__setitem__(sig, handler))
+        self.assertEqual(set(handlers), {signal.SIGTERM, signal.SIGHUP})
+        for handler in handlers.values():
+            with self.assertRaises(KeyboardInterrupt):
+                handler(signal.SIGHUP, None)
+
+    def test_interrupt_after_request_removes_it_and_stops_sender(self):
+        demo = make_demo(FakeCli(), input_kind=run_demo.INPUTS["mvn"], port=9763)
+        demo.sender = FakeProcess()
+        demo.write_input_request()
+        try:
+            run_demo._stop(signal.SIGHUP, None)
+        except KeyboardInterrupt:
+            demo.cleanup()
+        self.assertFalse(demo.request_path.exists())
+        self.assertIsNotNone(demo.sender.returncode)
+
+
 class UnityCliTests(unittest.TestCase):
     def run_result(self, code, out):
         return mock.Mock(return_value=mock.Mock(returncode=code, stdout=out, stderr=""))

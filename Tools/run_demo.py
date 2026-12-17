@@ -8,7 +8,8 @@
 
 - 이 프로젝트 경로를 연 에디터가 있으면 그 에디터를 쓰고, 없으면 `unity open`으로 연다.
   다른 체크아웃(main이나 다른 워크트리)의 에디터는 건드리지 않는다. 모든 명령에 --project-path를 준다.
-- 끝나는 때: Ctrl+C, --duration이 지남, 에디터에서 Play를 끔, 에디터나 송신기가 꺼짐.
+- 끝나는 때: Ctrl+C(SIGTERM, 터미널 창을 닫는 SIGHUP도 같다), --duration이 지남, 에디터에서 Play를 끔,
+  에디터나 송신기가 꺼짐.
   끝나면 송신기를 멈추고, 아직 Play 중이면 Play를 끈다. --batchmode로 이 명령이 연 에디터는 닫는다.
   에디터가 열리는 중에 Ctrl+C를 눌러도 그 batchmode 에디터를 멈춘다. 창이 있는 에디터는 열어 둔다.
 - 결함 옵션(--seed, --fault-dropout, --fault-occlusion, --fault-jitter)은 송신기에 그대로 넘긴다.
@@ -449,6 +450,20 @@ def fault_args(args):
     return out
 
 
+def _stop(*_):
+    raise KeyboardInterrupt()
+
+
+# SIGTERM과 SIGHUP(터미널 창을 닫음)도 Ctrl+C처럼 정리하고 끝낸다. 송신기를 멈추고 요청 파일을 지운다.
+# 송신기는 새 세션이라 터미널이 닫혀도 SIGHUP을 받지 않으므로, 여기서 정리하지 않으면 남는다.
+STOP_SIGNALS = (signal.SIGTERM, signal.SIGHUP)
+
+
+def install_stop_signals(set_handler=signal.signal):
+    for sig in STOP_SIGNALS:
+        set_handler(sig, _stop)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--clip", default=str(DEFAULT_CLIP),
@@ -486,8 +501,7 @@ def main(argv=None):
     kind = INPUTS[args.input]
     demo = Demo(UnityCli(exe, ROOT), ROOT, args.clip, args.port or kind.port, args.batchmode,
                 fault_args=fault_args(args), control_port=args.control_port, input_kind=kind)
-    # SIGTERM도 Ctrl+C처럼 정리하고 끝낸다.
-    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
+    install_stop_signals()
     code = 0
     try:
         demo.ensure_editor(args.open_timeout)
