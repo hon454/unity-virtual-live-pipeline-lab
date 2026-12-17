@@ -49,14 +49,16 @@ BVH 송신기를 백그라운드로 켜고, 이 프로젝트를 연 Unity 에디
 ## 구조
 
 ```mermaid
-flowchart LR
+flowchart TB
     subgraph Sources["입력 (별도 프로세스)"]
+        direction LR
         Rec["BVH 송신기<br/>녹화 모캡 · 결함 주입"]
         Xs["Xsens MVN 형식 송신기<br/>같은 녹화 · 같은 결함"]
         VmcSend["VMC 형식 송신기<br/>같은 녹화 · 같은 결함"]
         Cam["웹캠 추적기<br/>상체 · 얼굴"]
     end
     subgraph Unity["Unity 제작 툴 (역할 세션에서는 모션 오퍼레이터)"]
+        direction LR
         Ad["입력 어댑터<br/>IMotionSource"] --> Std["표준 모션 프레임"]
         Std --> Clean["클린업<br/>메우기 · 떨림 필터"]
         Clean --> Ret["Humanoid 리타기팅"]
@@ -69,13 +71,14 @@ flowchart LR
     end
     Rec -- "UDP 39600" --> Ad
     Xs -- "UDP 9763" --> Ad
-    VmcSend -- "UDP 39539<br/>OSC" --> Ad
+    VmcSend -- "UDP 39539 · OSC" --> Ad
     Cam -- "UDP 39700" --> Ad
-    Console -- "UDP<br/>결함 제어" --> Rec
+    Console -- "UDP · 결함 제어" --> Rec
     Out --> OBS["OBS"]
-    Role -- "포즈 패킷<br/>비신뢰 RPC" --> Cloud["Photon 클라우드<br/>Fusion 2 Shared 모드"]
-    Cloud -- "컷<br/>신뢰 RPC" --> Role
+    Role -- "포즈 패킷 · 비신뢰 RPC" --> Cloud["Photon 클라우드<br/>Fusion 2 Shared 모드"]
+    Cloud -- "컷 · 신뢰 RPC" --> Role
     subgraph Director["카메라 디렉터 (맥용 빌드)"]
+        direction LR
         Remote["원격 입력<br/>지터 버퍼 · 보간"] --> DStage["같은 클린업 · 리타기팅 · 무대"]
         DCut["컷 키 1·2·3"] --- DStage
     end
