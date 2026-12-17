@@ -8,9 +8,13 @@ namespace VirtualLive.Cleanup
     /// (ARCHITECTURE.md "클린업"). Input adapters do not know it exists (invariants 1 and 2): it only
     /// reads standard frames through <see cref="IMotionSource.TryReadLatest"/>.
     /// <para>
-    /// Occlusion: a bone whose confidence is 0 (or whose rotation is unusable) keeps the last
-    /// rotation and confidence cleanup output for it. When the bone comes back, the output blends
-    /// from the held rotation to the live one over <see cref="BlendSeconds"/>.
+    /// Occlusion: a bone that is not trusted (confidence below <see cref="ConfidenceThreshold"/>,
+    /// or a rotation that is unusable) keeps the last rotation and confidence cleanup output for it.
+    /// A held bone is trusted again only at <see cref="ConfidenceThreshold"/> +
+    /// <see cref="ConfidenceHysteresis"/>, so confidence wavering around the threshold does not
+    /// flicker between held and live. When the bone comes back, the output blends from the held
+    /// rotation to the live one over <see cref="BlendSeconds"/>. Inputs that only send 0 or 1
+    /// behave as they did when only 0 was untrusted.
     /// </para>
     /// <para>
     /// Dropout: when no new frame has arrived for more than <see cref="GapSeconds"/>, every read
@@ -52,6 +56,19 @@ namespace VirtualLive.Cleanup
         /// </summary>
         public const float DefaultBlendSeconds = 0.3f;
 
+        /// <summary>
+        /// A bone below this confidence is treated as occluded (issue #21 decision 4). 0.5 is the
+        /// middle of a 0..1 confidence: an input sending only 0 or 1 is split exactly as before. The
+        /// webcam's visibility may move it (issue #171): change it here.
+        /// </summary>
+        public const float DefaultConfidenceThreshold = 0.5f;
+
+        /// <summary>
+        /// A held bone comes back only at the threshold plus this. Small enough that 1 still clears
+        /// it by far, large enough to absorb frame-to-frame noise around the threshold.
+        /// </summary>
+        public const float DefaultConfidenceHysteresis = 0.1f;
+
         const int BoneCount = MotionFrame.BoneCount;
 
         // Frame intervals outside this range (repeated or backward times, long gaps) are not used for
@@ -63,6 +80,8 @@ namespace VirtualLive.Cleanup
         readonly MotionFrame _input = new MotionFrame();
         readonly MotionFrame _output = new MotionFrame();
         readonly bool[] _held = new bool[BoneCount];
+        // Whether the last real frame trusted the bone: the threshold to trust it next depends on it.
+        readonly bool[] _trusted = new bool[BoneCount];
         readonly Quaternion[] _blendFrom = new Quaternion[BoneCount];
         readonly double[] _blendStart = new double[BoneCount];
         Vector3 _hipsBlendFrom;
@@ -98,6 +117,8 @@ namespace VirtualLive.Cleanup
         bool _enabled = true;
         float _gapSeconds = DefaultGapSeconds;
         float _blendSeconds = DefaultBlendSeconds;
+        float _confidenceThreshold = DefaultConfidenceThreshold;
+        float _confidenceHysteresis = DefaultConfidenceHysteresis;
 
         public MotionCleanup()
         {
@@ -200,6 +221,27 @@ namespace VirtualLive.Cleanup
             set => _blendSeconds = IsFinite(value) ? Mathf.Max(0f, value) : DefaultBlendSeconds;
         }
 
+        /// <summary>
+        /// A bone whose confidence falls below this is held like an occluded one. 0..1. With 0 here
+        /// and a <see cref="ConfidenceHysteresis"/> of 0, any positive confidence is trusted (the rule
+        /// before #165). Unusable values fall back to the default.
+        /// </summary>
+        public float ConfidenceThreshold
+        {
+            get => _confidenceThreshold;
+            set => _confidenceThreshold = IsFinite(value) ? Mathf.Clamp01(value) : DefaultConfidenceThreshold;
+        }
+
+        /// <summary>
+        /// How far above <see cref="ConfidenceThreshold"/> a held bone's confidence must rise to be
+        /// trusted again. 0 or more; unusable values fall back to the default.
+        /// </summary>
+        public float ConfidenceHysteresis
+        {
+            get => _confidenceHysteresis;
+            set => _confidenceHysteresis = IsFinite(value) ? Mathf.Max(0f, value) : DefaultConfidenceHysteresis;
+        }
+
         /// <summary>True while reads return filled frames (a dropout is being covered).</summary>
         public bool IsFilling => _filling;
 
@@ -222,9 +264,21 @@ namespace VirtualLive.Cleanup
             for (var i = 0; i < BoneCount; i++)
             {
                 _held[i] = false;
+                _trusted[i] = false;
                 _blendStart[i] = double.NaN;
             }
             ResetFilter();
+        }
+
+        // Updates and returns whether bone i is trusted at this confidence: a trusted bone stays
+        // trusted down to the threshold, an untrusted one needs the threshold plus the hysteresis.
+        // Confidence 0 (or NaN) is never trusted, whatever the threshold.
+        bool Trust(int i, float confidence)
+        {
+            var needed = _trusted[i] ? _confidenceThreshold : _confidenceThreshold + _confidenceHysteresis;
+            var trusted = confidence > 0f && confidence >= needed;
+            _trusted[i] = trusted;
+            return trusted;
         }
 
         void StopFade()
@@ -287,6 +341,7 @@ namespace VirtualLive.Cleanup
             {
                 var rotation = shown.BoneRotations[i];
                 var confidence = shown.BoneConfidence[i];
+                Trust(i, confidence); // 끈 동안에도 문턱 상태를 따라가, 켤 때 히스테리시스가 이어진다
                 if (confidence > 0f && TryNormalize(ref rotation))
                 {
                     _output.BoneRotations[i] = rotation;
@@ -387,7 +442,9 @@ namespace VirtualLive.Cleanup
             {
                 var rotation = _input.BoneRotations[i];
                 var confidence = _input.BoneConfidence[i];
-                if (!(confidence > 0f) || !TryNormalize(ref rotation))
+                var trusted = Trust(i, confidence);
+                if (trusted && !TryNormalize(ref rotation)) trusted = _trusted[i] = false;
+                if (!trusted)
                 {
                     if (_hasOutput && _output.BoneConfidence[i] > 0f)
                     {
