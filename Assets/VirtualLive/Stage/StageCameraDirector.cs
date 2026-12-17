@@ -36,6 +36,14 @@ namespace VirtualLive.Stage
 
         public bool HasShot(StageShot shot) => _shots.ContainsKey(shot);
 
+        /// <summary>
+        /// True when the brain is showing <paramref name="shot"/>'s camera now. After <see cref="Cut"/>
+        /// it turns true at the brain's next LateUpdate, before the output camera renders that
+        /// frame. For timing a cut to the frame it is seen in (#187). No allocation.
+        /// </summary>
+        public bool IsOnAir(StageShot shot) =>
+            Brain != null && _shots.TryGetValue(shot, out var camera) && ReferenceEquals(Brain.ActiveVirtualCamera, camera);
+
         // 등록하지 않은 구도를 고르면 아무것도 바꾸지 않고 false를 돌려준다. 송출 중에 예외를 던지지 않는다.
         public bool Cut(StageShot shot)
         {

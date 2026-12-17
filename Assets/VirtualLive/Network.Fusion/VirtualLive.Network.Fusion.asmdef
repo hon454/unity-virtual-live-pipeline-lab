@@ -8,7 +8,8 @@
     "VirtualLive.Network",
     "VirtualLive.Retarget",
     "VirtualLive.Stage",
-    "VirtualLive.Console"
+    "VirtualLive.Console",
+    "VirtualLive.Output"
   ],
   "includePlatforms": [],
   "excludePlatforms": [],

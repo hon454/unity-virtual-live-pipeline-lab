@@ -7,11 +7,16 @@ namespace VirtualLive.Console
     /// <summary>
     /// Camera cuts: one button per shot (<see cref="StageShot"/>) and keys 1, 2, 3 (top row or
     /// numpad) through <see cref="StageCameraDirector.Cut"/>. The live shot's button is
-    /// highlighted, also when something else cut. Buttons are disabled until the stage is ready.
+    /// highlighted, also when something else cut. Buttons are disabled until the stage is ready,
+    /// and while <see cref="StageBootstrap.CutsLocked"/> is set (a remote director cuts, #187):
+    /// then the keys do nothing and the caption says who cuts. The section reads only that flag,
+    /// not the network.
     /// </summary>
     public sealed class CameraSection : ConsoleSection
     {
         public const string LiveClass = "vl-button--live";
+        public const string KeysCaption = "키보드 1 · 2 · 3으로도 바꾼다";
+        public const string LockedCaption = "디렉터가 컷한다 · 디렉터가 나가면 다시 누를 수 있다";
 
         /// <summary>Shots in button and key order: key 1 is the first.</summary>
         public static readonly StageShot[] Shots = { StageShot.Wide, StageShot.TwoShot, StageShot.LowAngle };
@@ -22,8 +27,23 @@ namespace VirtualLive.Console
         readonly Button[] _buttons = new Button[Shots.Length];
         StageCameraDirector _shownDirector;
         int _shownLive = -2;
+        int _shownLocked = -1;
+        Label _caption;
 
         public override string Title => "카메라";
+
+        /// <summary>The caption under the buttons (for tests).</summary>
+        public string CaptionText => _caption?.text;
+
+        /// <summary>True while the stage's cuts are held by someone else and the buttons are off.</summary>
+        public bool Locked
+        {
+            get
+            {
+                var stage = Console != null ? Console.Stage : null;
+                return stage != null && stage.CutsLocked;
+            }
+        }
 
         /// <summary>The button of <paramref name="shot"/> (for tests).</summary>
         public Button ButtonOf(StageShot shot)
@@ -51,15 +71,15 @@ namespace VirtualLive.Console
                 button.SetEnabled(false);
                 _buttons[i] = button;
             }
-            AddCaption(body, "키보드 1 · 2 · 3으로도 바꾼다");
+            _caption = AddCaption(body, KeysCaption);
             Refresh();
         }
 
-        /// <summary>Cuts to <paramref name="shot"/>. False (no exception) when the stage is not ready.</summary>
+        /// <summary>Cuts to <paramref name="shot"/>. False (no exception) when the stage is not ready or the cuts are locked.</summary>
         public bool Cut(StageShot shot)
         {
             var director = Director;
-            if (director == null) return false;
+            if (director == null || Locked) return false;
             var cut = director.Cut(shot);
             Refresh();
             return cut;
@@ -76,7 +96,7 @@ namespace VirtualLive.Console
 
         public override void HandleKeys(Keyboard keyboard)
         {
-            if (keyboard == null) return;
+            if (keyboard == null || Locked) return;
             for (var i = 0; i < Shots.Length; i++)
             {
                 if (keyboard[TopRowKeys[i]].wasPressedThisFrame || keyboard[NumpadKeys[i]].wasPressedThisFrame)
@@ -91,12 +111,15 @@ namespace VirtualLive.Console
         {
             if (_buttons[0] == null) return;
             var director = Director;
-            if (director != _shownDirector)
+            var locked = Locked ? 1 : 0;
+            if (director != _shownDirector || locked != _shownLocked)
             {
-                // 무대를 다시 만들면 디렉터가 바뀐다. 그 무대에 있는 구도만 누를 수 있다.
+                // 무대를 다시 만들면 디렉터가 바뀐다. 그 무대에 있는 구도만 누를 수 있다. 잠기면 모두 끈다.
                 for (var i = 0; i < Shots.Length; i++)
-                    _buttons[i].SetEnabled(director != null && director.HasShot(Shots[i]));
+                    _buttons[i].SetEnabled(locked == 0 && director != null && director.HasShot(Shots[i]));
+                if (locked != _shownLocked) _caption.text = locked == 1 ? LockedCaption : KeysCaption;
                 _shownDirector = director;
+                _shownLocked = locked;
                 _shownLive = -2;
             }
             var live = director != null ? IndexOf(director.CurrentShot) : -1;

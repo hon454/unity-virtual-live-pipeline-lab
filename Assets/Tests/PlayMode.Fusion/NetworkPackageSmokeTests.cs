@@ -13,6 +13,7 @@ namespace VirtualLive.Tests
     public sealed class NetworkPackageSmokeTests
     {
         const int FramesToRun = 30;
+        const float TickTimeout = 3f;
 
         [UnityTest]
         public IEnumerator NetworkRunner_StartsInSingleMode_AndTicks()
@@ -30,8 +31,17 @@ namespace VirtualLive.Tests
             Assert.That(start.Result.Ok, Is.True, $"StartGame failed: {start.Result.ShutdownReason}");
             Assert.That(runner.IsRunning, Is.True);
 
+            // 프레임 수가 아니라 시간으로 기다린다. batch 모드는 프레임 제한이 없어 30프레임이 한 틱(1/60초)보다
+            // 짧을 수 있다(앞 테스트가 무거우면 그 뒤 프레임이 아주 빠르다, #187).
             var firstTick = runner.Tick;
-            for (var i = 0; i < FramesToRun; i++) yield return null;
+            var started = Time.realtimeSinceStartup;
+            var frames = 0;
+            while (frames < FramesToRun || ((int)runner.Tick <= (int)firstTick && Time.realtimeSinceStartup - started < TickTimeout))
+            {
+                frames++;
+                yield return null;
+            }
+            Debug.Log($"[NetworkPackageSmokeTests] tick {firstTick} -> {runner.Tick} after {frames} frames, {(Time.realtimeSinceStartup - started) * 1000f:F1} ms");
             Assert.That((int)runner.Tick, Is.GreaterThan((int)firstTick), "simulation did not advance");
 
             var shutdown = runner.Shutdown();

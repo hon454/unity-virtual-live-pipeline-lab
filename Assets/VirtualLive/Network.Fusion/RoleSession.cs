@@ -5,6 +5,7 @@ using Fusion;
 using Fusion.Photon.Realtime;
 using Fusion.Sockets;
 using UnityEngine;
+using UnityEngine.Rendering;
 using VirtualLive.Console;
 using VirtualLive.Input;
 using VirtualLive.Network;
@@ -41,6 +42,18 @@ namespace VirtualLive.Network.Roles
     /// away are logged and never throw: the director's input goes Stalled and its stage holds the
     /// last pose (invariant 5); the operator's stage and output never wait for the session.
     /// Sending and receiving do not allocate.
+    /// <para>
+    /// Camera cuts (#187, issue #19 decision 3 "가"): the director listens to its stage's
+    /// <see cref="StageCameraDirector.ShotChanged"/> and sends each cut, and the live shot again every
+    /// <see cref="DirectorCutBeacon.AnnounceInterval"/> seconds and when another client joins, over
+    /// <see cref="CutRelay"/> (reliable). The operator cuts its stage to the director's shot and sets
+    /// <see cref="StageBootstrap.CutsLocked"/> while the director holds the cuts
+    /// (<see cref="RemoteCutLock"/>), so its console stops cutting; when the director leaves the lock
+    /// is released and the operator cuts again. The operator times each new cut made while it was
+    /// already following the director (not the first command after joining) from the director's
+    /// <see cref="StageCameraDirector.Cut"/> to the first render of its output camera that shows it
+    /// (<see cref="CutLatency"/>, same Mac, same <see cref="MotionClock"/>).
+    /// </para>
     /// </summary>
     [DefaultExecutionOrder(HumanoidRetargeter.ExecutionOrder + 10)]
     public sealed class RoleSession : MonoBehaviour, INetworkRunnerCallbacks
@@ -55,6 +68,16 @@ namespace VirtualLive.Network.Roles
         bool _ownsRemoteInput;
         bool _warnedRefused, _warnedNotSent;
         double _nextPlayerCheck;
+
+        readonly DirectorCutBeacon _beacon = new DirectorCutBeacon();
+        readonly RemoteCutLock _cutLock = new RemoteCutLock();
+        Action<StageShot> _onShotChanged;
+        StageCameraDirector _watchedDirector;
+        bool _warnedUnknownShot, _warnedCutNotSent;
+        bool _cutPending;      // 오퍼레이터: 새 컷을 받았고 아직 송출 카메라에 보이지 않았다
+        StageShot _pendingShot;
+        double _pendingCutTime;
+        double _cutLatencySum;
 
         /// <summary>Seconds between counts of the other clients (join and leave callbacks do not come without a network scene).</summary>
         public const double PlayerCheckInterval = 0.5;
@@ -95,6 +118,39 @@ namespace VirtualLive.Network.Roles
 
         public NetworkRunner Runner => _runner;
 
+        /// <summary>The role session's box on the screen (made by <see cref="Attach"/>), or null.</summary>
+        public RoleOverlay Overlay { get; private set; }
+
+        /// <summary>Director: the live shot it announces and the number of its last cut.</summary>
+        public DirectorCutBeacon CutBeacon => _beacon;
+
+        /// <summary>Operator: whether the director holds the cuts, and its live shot.</summary>
+        public RemoteCutLock CutLock => _cutLock;
+
+        /// <summary>Director: cut commands Fusion took for sending (cuts and announcements).</summary>
+        public int CutsSent { get; private set; }
+
+        /// <summary>Director: cut commands Fusion did not take (no other client yet, or an error).</summary>
+        public int CutsNotSent { get; private set; }
+
+        /// <summary>Director: Fusion's result and payload size for the last cut command.</summary>
+        public RpcInvokeInfo LastCutSend { get; private set; }
+
+        /// <summary>Operator: cut commands with a shot this stage does not know (ignored).</summary>
+        public int UnknownShots { get; private set; }
+
+        /// <summary>
+        /// Operator: seconds from the director's <see cref="StageCameraDirector.Cut"/> to the end of
+        /// the first render of this stage's output camera that shows the shot (t4), for the last
+        /// new cut. NaN before the first.
+        /// </summary>
+        public double CutLatency { get; private set; } = double.NaN;
+
+        /// <summary>Operator: new cuts timed so far, and the largest and mean <see cref="CutLatency"/>.</summary>
+        public int CutLatencyCount { get; private set; }
+        public double CutLatencyMax { get; private set; } = double.NaN;
+        public double CutLatencyMean => CutLatencyCount > 0 ? _cutLatencySum / CutLatencyCount : double.NaN;
+
         /// <summary>
         /// Adds a role session to <paramref name="stage"/>'s GameObject for <paramref name="request"/>.
         /// Call before the stage builds (the startup hook runs after Awake, before Start). The
@@ -108,6 +164,8 @@ namespace VirtualLive.Network.Roles
             session.Stage = stage;
             session.Retargeter = stage.Retargeter;
             session.Configure(request.Role, request.SessionName);
+            // 역할, 세션 상태, 컷, 지연을 보이는 상자(화면 오른쪽 아래, Syphon에는 없다).
+            session.Overlay = RoleOverlay.Create(stage.transform, session);
             if (request.Role == SessionRole.Director)
             {
                 stage.MotionSource = session.RemoteInput;
@@ -160,11 +218,18 @@ namespace VirtualLive.Network.Roles
             }
         }
 
+        void OnEnable() => RenderPipelineManager.endCameraRendering += OnEndCameraRendering;
+
+        void OnDisable() => RenderPipelineManager.endCameraRendering -= OnEndCameraRendering;
+
         void Update()
         {
+            if (_role == SessionRole.Director) WatchStageDirector();
             if (State == RoleSessionState.Running)
             {
                 WatchPlayers();
+                if (_role == SessionRole.Director) UpdateDirectorCuts();
+                else if (_role == SessionRole.Operator) UpdateOperatorCuts();
                 return;
             }
             if (State != RoleSessionState.Starting || _start == null || !_start.IsCompleted) return;
@@ -184,6 +249,7 @@ namespace VirtualLive.Network.Roles
             }
             State = RoleSessionState.Running;
             CountOthers();
+            _beacon.AnnounceSoon();
             _nextPlayerCheck = Time.realtimeSinceStartupAsDouble + PlayerCheckInterval;
             Debug.Log($"[RoleSession] joined '{_sessionName}' as {RoleSessionRequest.RoleName(_role)} ({OtherPlayers} other client(s))");
         }
@@ -248,6 +314,131 @@ namespace VirtualLive.Network.Roles
             }
         }
 
+        /// <summary>Called by <see cref="CutRelay.RpcCut"/> on the receiving client (main thread).</summary>
+        internal static void DeliverCut(NetworkRunner runner, CutCommand cut)
+        {
+            var arrival = MotionClock.Seconds;
+            for (var i = 0; i < Active.Count; i++)
+            {
+                var session = Active[i];
+                if (session._runner == runner && session._role == SessionRole.Operator) session.ReceiveCut(cut, arrival);
+            }
+        }
+
+        // ---- 컷: 디렉터 ----
+
+        // 무대를 (다시) 만들면 StageCameraDirector가 새로 생긴다. 그 디렉터의 ShotChanged를 듣는다.
+        void WatchStageDirector()
+        {
+            var director = Stage != null && Stage.Status == StageStatus.Ready ? Stage.Director : null;
+            if (director == _watchedDirector) return;
+            if (_watchedDirector != null && _onShotChanged != null) _watchedDirector.ShotChanged -= _onShotChanged;
+            _watchedDirector = director;
+            if (director == null) return;
+            _onShotChanged ??= OnShotChanged; // 대리자는 한 번만 만든다
+            director.ShotChanged += _onShotChanged;
+            // 디렉터가 연결된 동안 디렉터의 구도가 송출 구도다. 아무도 컷하지 않았어도 지금 구도를 알린다.
+            _beacon.Cut((int)director.CurrentShot, MotionClock.Seconds);
+        }
+
+        void OnShotChanged(StageShot shot)
+        {
+            if (_role != SessionRole.Director) return;
+            _beacon.Cut((int)shot, MotionClock.Seconds); // 디렉터 Cut의 시각: 컷 지연의 시작
+            if (State == RoleSessionState.Running && _beacon.ShouldAnnounce(MotionClock.Seconds)) SendCut();
+        }
+
+        void UpdateDirectorCuts()
+        {
+            if (_beacon.ShouldAnnounce(MotionClock.Seconds)) SendCut();
+        }
+
+        void SendCut()
+        {
+            var runner = _runner;
+            if (runner == null || !runner.IsRunning) return;
+            var cut = new CutCommand { Shot = _beacon.Shot, Sequence = _beacon.Sequence, CutTime = _beacon.CutTime };
+            var info = CutRelay.RpcCut(runner, cut);
+            LastCutSend = info;
+            if (WasSent(info.SendMessageResult))
+            {
+                CutsSent++;
+                return;
+            }
+            CutsNotSent++;
+            if (OtherPlayers > 0 && !_warnedCutNotSent)
+            {
+                _warnedCutNotSent = true;
+                Debug.LogWarning($"[RoleSession] cut RPC not sent: {info}");
+            }
+        }
+
+        // ---- 컷: 오퍼레이터 ----
+
+        void ReceiveCut(CutCommand cut, double arrival)
+        {
+            if (!IsKnownShot(cut.Shot))
+            {
+                UnknownShots++;
+                if (!_warnedUnknownShot)
+                {
+                    _warnedUnknownShot = true;
+                    Debug.LogWarning($"[RoleSession] the director sent shot {cut.Shot}, which this stage does not know; ignored");
+                }
+                return;
+            }
+            var wasLocked = _cutLock.Locked;
+            // 이미 디렉터를 따르던 중의 새 컷만 잰다. 잠기기 전의 첫 명령(늦게 들어옴, 디렉터가 다시 들어옴)의 시각은
+            // 이 클라이언트가 세션에 없던 때라 컷 지연이 아니다.
+            if (_cutLock.Receive(cut.Shot, cut.Sequence, cut.CutTime, arrival) && wasLocked)
+            {
+                _pendingShot = (StageShot)cut.Shot;
+                _pendingCutTime = cut.CutTime;
+                _cutPending = true;
+            }
+            if (!wasLocked) Debug.Log($"[RoleSession] the director holds the camera cuts in '{_sessionName}'");
+            ApplyRemoteShot();
+        }
+
+        // 열거형 이름을 만들지 않고(할당 없이) 아는 구도인지 본다.
+        static bool IsKnownShot(int shot) =>
+            shot == (int)StageShot.Wide || shot == (int)StageShot.TwoShot || shot == (int)StageShot.LowAngle;
+
+        void UpdateOperatorCuts()
+        {
+            if (_cutLock.Update(OtherPlayers, MotionClock.Seconds) && !_cutLock.Locked)
+                Debug.Log($"[RoleSession] the director left '{_sessionName}'; the operator cuts again");
+            ApplyRemoteShot();
+        }
+
+        // 잠긴 동안 무대 구도를 디렉터의 구도에 맞춘다. 무대를 다시 만들어 구도가 돌아가도 다시 맞춘다.
+        void ApplyRemoteShot()
+        {
+            var stage = Stage;
+            if (stage == null) return;
+            stage.CutsLocked = _cutLock.Locked;
+            if (!_cutLock.Locked || _cutLock.Shot < 0 || stage.Status != StageStatus.Ready) return;
+            var director = stage.Director;
+            var shot = (StageShot)_cutLock.Shot;
+            if (director == null || !director.HasShot(shot) || director.CurrentShot == shot) return;
+            director.Cut(shot);
+        }
+
+        // 오퍼레이터 송출 카메라의 렌더가 끝날 때(t4): 받은 새 컷이 처음 보이는 렌더면 디렉터 Cut부터의 시간을 잰다.
+        void OnEndCameraRendering(ScriptableRenderContext context, Camera camera)
+        {
+            if (!_cutPending || camera == null) return;
+            var director = Stage != null ? Stage.Director : null;
+            if (director == null || camera != director.OutputCamera || !director.IsOnAir(_pendingShot)) return;
+            _cutPending = false;
+            var latency = MotionClock.Seconds - _pendingCutTime;
+            if (double.IsNaN(latency) || double.IsInfinity(latency)) return;
+            CutLatency = latency;
+            CutLatencyCount++;
+            _cutLatencySum += latency;
+            CutLatencyMax = CutLatencyCount == 1 ? latency : Math.Max(CutLatencyMax, latency);
+        }
+
         unsafe void Receive(PosePayload payload, double arrival)
         {
             var input = RemoteInput;
@@ -275,8 +466,16 @@ namespace VirtualLive.Network.Roles
             }
         }
 
+        void ReleaseCuts()
+        {
+            _cutLock.Release();
+            _cutPending = false;
+            if (Stage != null) Stage.CutsLocked = false;
+        }
+
         void Fail(string reason, string warning)
         {
+            ReleaseCuts();
             State = RoleSessionState.Failed;
             EndReason = reason;
             Debug.LogWarning(warning);
@@ -293,6 +492,7 @@ namespace VirtualLive.Network.Roles
             _nextPlayerCheck = now + PlayerCheckInterval;
             var before = OtherPlayers;
             CountOthers();
+            if (OtherPlayers > before) _beacon.AnnounceSoon(); // 늦게 들어온 클라이언트에 지금 구도를 알린다
             if (OtherPlayers > before)
                 Debug.Log($"[RoleSession] another client joined '{_sessionName}' ({OtherPlayers} other client(s))");
             else if (OtherPlayers < before)
@@ -331,6 +531,11 @@ namespace VirtualLive.Network.Roles
         void OnDestroy()
         {
             Active.Remove(this);
+            ReleaseCuts();
+            if (_watchedDirector != null && _onShotChanged != null) _watchedDirector.ShotChanged -= _onShotChanged;
+            _watchedDirector = null;
+            if (Overlay != null) Destroy(Overlay.gameObject);
+            Overlay = null;
             ShutdownRunner();
             if (_ownsRemoteInput && RemoteInput != null)
             {
@@ -351,6 +556,7 @@ namespace VirtualLive.Network.Roles
             if (runner != _runner && _runner != null) return;
             Active.Remove(this);
             OtherPlayers = 0;
+            ReleaseCuts();
             if (State == RoleSessionState.Running || State == RoleSessionState.Starting)
             {
                 State = RoleSessionState.Ended;

@@ -104,6 +104,15 @@ namespace VirtualLive.Stage
             }
         }
 
+        /// <summary>
+        /// True while someone else holds the camera cuts (#187: a remote camera director, issue #19
+        /// decision 3). The operator console's camera buttons and keys are off while it is set.
+        /// It only marks who cuts: <see cref="StageCameraDirector.Cut"/> still works, and whoever
+        /// set it calls it. Lives on the stage, not on <see cref="Director"/>, so it survives a
+        /// rebuild. The stage never sets it itself; off by default and not saved with the scene.
+        /// </summary>
+        public bool CutsLocked { get; set; }
+
         /// <summary>The filter's min cutoff, beta and derivative cutoff.</summary>
         public OneEuroSettings Smoothing
         {

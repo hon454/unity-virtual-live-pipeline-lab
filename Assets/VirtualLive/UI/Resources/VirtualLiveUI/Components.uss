@@ -65,6 +65,14 @@
     min-width: var(--vl-size-panel-min-width);
 }
 
+/* 역할 세션 상자(#187): 화면 오른쪽 아래 구석. 역할, 세션 상태, 컷, 지연. 콘솔과 지연 표시처럼 Syphon 화면에는 없다 */
+.vl-role-session {
+    position: absolute;
+    bottom: var(--vl-space-6);
+    right: var(--vl-space-6);
+    min-width: var(--vl-size-panel-min-width);
+}
+
 /* 최근 구간에 받은 프레임이 없을 때 */
 .vl-latency--idle .vl-value {
     color: var(--vl-color-text-muted);

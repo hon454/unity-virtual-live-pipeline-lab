@@ -74,14 +74,21 @@ namespace VirtualLive.Console
         /// <summary>The text shown for <paramref name="seconds"/> of latency, as the overlay shows it.</summary>
         public static string TextOf(double seconds) => TextOfTenths(TenthsOf(seconds));
 
+        /// <summary>
+        /// Makes the latency texts <see cref="TextOf"/> returns (once; allocates). Building this section
+        /// does it; call it before using <see cref="TextOf"/> elsewhere (the role session's box, #187).
+        /// </summary>
+        public static void PrepareTexts()
+        {
+            if (s_milliseconds != null) return;
+            var texts = new string[MaxTenths + 1];
+            for (var i = 0; i <= MaxTenths; i++) texts[i] = LatencyOverlay.FormatMilliseconds(i / 10000.0);
+            s_milliseconds = texts;
+        }
+
         protected override void Build(VisualElement body)
         {
-            if (s_milliseconds == null)
-            {
-                var texts = new string[MaxTenths + 1];
-                for (var i = 0; i <= MaxTenths; i++) texts[i] = LatencyOverlay.FormatMilliseconds(i / 10000.0);
-                s_milliseconds = texts;
-            }
+            PrepareTexts();
 
             var row = AddButtonRow(body);
             _clean = AddButton(row, "메우기", () => Toggle(Switch.Clean));

@@ -301,6 +301,51 @@ namespace VirtualLive.Tests
             AssertLive(section, director.CurrentShot);
         }
 
+        // 원격 디렉터가 컷하는 동안(#187): 무대의 잠금 표시만 읽어 카메라 버튼과 키를 끄고 누가 컷하는지 적는다.
+        // Fusion 없이 무대 값만 바꾼다. 잠금이 풀리면 다시 누를 수 있다. 잠긴 동안의 틱은 할당하지 않는다.
+        [UnityTest]
+        public IEnumerator Cut_WhileTheStageCutsAreLocked_ButtonsAndKeysAreOff_UntilReleased()
+        {
+            var source = new BvhUdpMotionSource(port: 0);
+            _disposables.Add(source);
+            StageBootstrap bootstrap = null;
+            OperatorConsole console = null;
+            yield return BuildStage("ConsoleCutLockTest", source, 0, (b, c) => (bootstrap, console) = (b, c));
+            var director = bootstrap.Director;
+            var section = console.GetSection<CameraSection>();
+            Assert.That(section.CaptionText, Is.EqualTo(CameraSection.KeysCaption));
+            Assert.That(section.Locked, Is.False);
+
+            bootstrap.CutsLocked = true;
+            yield return null;
+            Assert.That(section.Locked, Is.True);
+            foreach (var shot in CameraSection.Shots)
+                Assert.That(section.ButtonOf(shot).enabledSelf, Is.False, $"{shot} button is off while locked");
+            Assert.That(section.CaptionText, Is.EqualTo(CameraSection.LockedCaption));
+            Assert.That(section.Cut(StageShot.LowAngle), Is.False, "the console does not cut while locked");
+            Assert.That(director.CurrentShot, Is.EqualTo(StageLayout.FirstShot));
+
+            var keyboard = InputSystem.AddDevice<Keyboard>();
+            _devices.Add(keyboard);
+            yield return PressKey(keyboard, Key.Digit3);
+            Assert.That(director.CurrentShot, Is.EqualTo(StageLayout.FirstShot), "keys do nothing while locked");
+
+            // 잠근 쪽(역할 세션)은 무대 디렉터의 Cut을 그대로 부르고, 강조가 따라간다.
+            director.Cut(StageShot.TwoShot);
+            yield return null;
+            AssertLive(section, StageShot.TwoShot);
+            console.Tick(null);
+            Assert.That(() => console.Tick(keyboard), Is.Not.AllocatingGCMemory(), "a locked tick");
+
+            bootstrap.CutsLocked = false;
+            yield return null;
+            foreach (var shot in CameraSection.Shots)
+                Assert.That(section.ButtonOf(shot).enabledSelf, Is.True, $"{shot} button is back");
+            Assert.That(section.CaptionText, Is.EqualTo(CameraSection.KeysCaption));
+            yield return PressKey(keyboard, Key.Digit3);
+            Assert.That(director.CurrentShot, Is.EqualTo(StageShot.LowAngle), "the operator cuts again");
+        }
+
         // 가상 키보드로 키를 눌렀다 뗀다. 이벤트는 다음 프레임 처음에 입력 시스템이 처리하고, 같은 프레임의
         // 콘솔 Update가 Keyboard.current(이벤트를 받아 지금 키보드가 된 가상 키보드)에서 읽는다.
         static IEnumerator PressKey(Keyboard keyboard, Key key)
