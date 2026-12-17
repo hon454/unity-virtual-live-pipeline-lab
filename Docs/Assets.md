@@ -63,15 +63,15 @@ VRM1_Constraint_Twist_Sample은 크레딧이 필요 없지만(메타 `creditNota
 
 ## 웹캠 추적기 모델
 
-`Tools/webcam_tracker.py`(#166)가 쓰는 MediaPipe Tasks 모델 묶음(`.task`)이다. 2026-12-17에 배포 주소와 크기, 배포 서버가 알리는 MD5를 확인했다.
+`Tools/webcam_tracker.py`(#166)가 쓰는 MediaPipe Tasks 모델 묶음(`.task`)이다. 2026-12-17에 공식 주소에서 받아 크기, 배포 서버가 알리는 MD5, SHA-256을 확인했다.
 
 | 모델 | 쓰임 | 배포처 | 라이선스 | 저장소 |
 | --- | --- | --- | --- | --- |
-| Face Landmarker `face_landmarker.task`(float16, 버전 1, 3,758,596바이트) | 얼굴 블렌드셰이프 52개와 얼굴 변환 행렬 | [공식 모델 저장소](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task), [안내](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker) | 모델 카드는 Apache 2.0을 적는다. 묶음 전체(메타데이터 포함)에 그 라이선스가 걸리는지는 공개 질문에 답이 없다([포럼](https://discuss.ai.google.dev/t/mediapipe-face-landmarker-license-coverage-and-third-party-hosting-clarification/197824)) | 넣지 않음. `Tools/fetch_webcam_models.py`로 받음 |
-| Pose Landmarker full `pose_landmarker_full.task`(float16, 버전 1, 9,398,198바이트) | 몸 점 33개의 세계 좌표와 visibility·presence | [공식 모델 저장소](https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task), [안내](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker) | 위와 같다 | 넣지 않음. `Tools/fetch_webcam_models.py`로 받음 |
+| Face Landmarker `face_landmarker.task`(float16, 버전 1, 3,758,596바이트, SHA-256 `64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff`) | 얼굴 블렌드셰이프 52개와 얼굴 변환 행렬 | [공식 모델 저장소](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task), [안내](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker) | 모델 카드는 Apache 2.0을 적는다. 묶음 전체(메타데이터 포함)에 그 라이선스가 걸리는지는 공개 질문에 답이 없다([포럼](https://discuss.ai.google.dev/t/mediapipe-face-landmarker-license-coverage-and-third-party-hosting-clarification/197824)) | 넣지 않음. `Tools/fetch_webcam_models.py`로 받음 |
+| Pose Landmarker full `pose_landmarker_full.task`(float16, 버전 1, 9,398,198바이트, SHA-256 `5134a3aad27a58b93da0088d431f366da362b44e3ccfbe3462b3827a839011b1`) | 몸 점 33개의 세계 좌표와 visibility·presence | [공식 모델 저장소](https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task), [안내](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker) | 위와 같다 | 넣지 않음. `Tools/fetch_webcam_models.py`로 받음 |
 
 - 저장소에 넣지 않는 이유: 묶음 전체의 재배포 조건이 분명하지 않다(위 포럼 질문). 공식 주소에서 누구나 받을 수 있으므로 받는 스크립트로 충분하다. 받은 파일은 `Tools/webcam/models/`에 두고 이 폴더는 `.gitignore`에 있다.
-- 받는 스크립트는 버전 붙은 경로(`…/float16/1/…`)에서 받고 크기, MD5, SHA-256을 확인한다. SHA-256은 사람이 처음 받을 때(이슈 #167) 스크립트가 찍은 값을 `MODELS`에 적어 고정한다. 그전에는 크기와 MD5만 확인한다.
+- 받는 스크립트는 버전 붙은 경로(`…/float16/1/…`)에서 받고, `MODELS`에 고정한 SHA-256으로 확인한다. 크기와 MD5도 함께 본다. 하나라도 틀리면 받은 파일을 지우고 실패한다. 배포처가 같은 경로의 파일을 바꾸면 받기가 실패하므로, 그때 새 파일의 출처와 해시를 다시 확인하고 고친다.
 - Pose Landmarker는 lite·full·heavy가 있다. 상체 정확도와 CPU 지연 사이에서 full을 골랐다. 이 맥의 추론 시간은 이슈 #167에서 잰다.
 
 ## 그 밖의 에셋

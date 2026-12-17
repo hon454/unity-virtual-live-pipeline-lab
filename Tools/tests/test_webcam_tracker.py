@@ -310,10 +310,10 @@ class CommandLineTests(unittest.TestCase):
 
 
 class FetchTests(unittest.TestCase):
-    def model_for(self, data, pinned=True):
+    def model_for(self, data):
         md5 = base64.b64encode(hashlib.md5(data).digest()).decode("ascii")
         sha = hashlib.sha256(data).hexdigest()
-        return fetcher.Model("m.task", "https://example.invalid/m.task", len(data), md5, sha if pinned else None)
+        return fetcher.Model("m.task", "https://example.invalid/m.task", len(data), md5, sha)
 
     def fake_retrieve(self, data):
         def retrieve(url, path):
@@ -326,6 +326,9 @@ class FetchTests(unittest.TestCase):
             self.assertIn("/float16/1/", model.url)
             self.assertTrue(model.url.endswith("/" + model.name))
             self.assertGreater(model.size, 0)
+            self.assertRegex(model.sha256, r"^[0-9a-f]{64}$")
+        self.assertEqual(fetcher.FACE.sha256, "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff")
+        self.assertEqual(fetcher.POSE.sha256, "5134a3aad27a58b93da0088d431f366da362b44e3ccfbe3462b3827a839011b1")
 
     def test_models_dir_is_ignored(self):
         self.assertIn("/Tools/webcam/models/", (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines())
@@ -355,12 +358,23 @@ class FetchTests(unittest.TestCase):
                 mock.patch("sys.stderr", io.StringIO()):
             self.assertFalse(fetcher.fetch(wrong, Path(tmp), self.fake_retrieve(data)))
 
-    def test_unpinned_sha256_is_printed(self):
+    def test_sha256_is_checked_even_when_size_and_md5_match(self):
         data = b"model bytes"
-        model = self.model_for(data, pinned=False)
-        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()) as out:
+        model = self.model_for(data)
+        other = fetcher.Model(model.name, model.url, model.size, model.md5, hashlib.sha256(b"other").hexdigest())
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()), \
+                mock.patch("sys.stderr", io.StringIO()) as err:
+            self.assertFalse(fetcher.fetch(other, Path(tmp), self.fake_retrieve(data)))
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+        self.assertIn("sha256", err.getvalue())
+
+    def test_stale_file_is_fetched_again(self):
+        data = b"model bytes"
+        model = self.model_for(data)
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()):
+            (Path(tmp) / model.name).write_bytes(b"old model")
             self.assertTrue(fetcher.fetch(model, Path(tmp), self.fake_retrieve(data)))
-        self.assertIn(hashlib.sha256(data).hexdigest(), out.getvalue())
+            self.assertEqual((Path(tmp) / model.name).read_bytes(), data)
 
 
 class FixtureTests(unittest.TestCase):
