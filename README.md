@@ -34,6 +34,8 @@ python3 Tools/run_demo.py
 
 BVH 송신기를 백그라운드로 켜고, 이 프로젝트를 연 Unity 에디터(없으면 새로 연다)에서 데모 장면을 열어 Play 모드로 들어간다. Ctrl+C로 끝내면 송신기와 Play 모드도 함께 멈춘다. `--input mvn`을 붙이면 같은 클립을 MVN 실시간 스트림 형식(UDP 9763)으로, `--input vmc`를 붙이면 VMC 프로토콜(OSC over UDP 39539)로 보내고 무대도 그 형식을 받는다. 어느 쪽이든 운영자 콘솔의 결함 칸이 송신기의 끊김·가림·떨림을 켜고 끈다. `--input webcam`을 붙이면 송신기 대신 웹캠 추적기(UDP 39700)를 전용 가상 환경의 Python으로 띄워 두 아바타가 사람의 상체와 얼굴을 따라 한다(`--camera`로 카메라 번호). 실제 입력이라 결함 옵션이 없고 콘솔의 결함 칸은 "이 입력에는 결함 제어가 없다"를 보인다. 처음 한 번은 가상 환경과 모델을 준비한다(`python3 -m venv Tools/webcam/.venv`, `Tools/webcam/.venv/bin/pip install -r Tools/webcam/requirements.txt`, `python3 Tools/fetch_webcam_models.py`). 카메라가 없거나 권한이 없어 추적기가 멈추면 그 이유를 한 줄로 찍고 끝난다. 아바타 파일이나 BVH 클립, 웹캠 가상 환경이나 모델이 없으면 준비 명령을 알려 주고 멈춘다. Photon SDK는 데모에 필요 없다. 옵션은 `--help`에 있다.
 
+`--role-session`을 붙이면 에디터를 모션 오퍼레이터로, 맥용 빌드를 카메라 디렉터로 같은 Photon Fusion 세션에 띄운다(세션 이름은 `--session`, 없으면 실행마다 새로). 디렉터가 컷하면 오퍼레이터의 송출 화면이 따라 바뀐다. Photon SDK와 App ID(아래 "환경"), 빌드가 필요하고, 빌드가 없으면 빌드 명령을 알려 주고 멈춘다. `--receive-impairment wifi`처럼 프리셋(`none`, `lan`, `wifi`, `bad`)을 주면 디렉터가 받은 포즈에 지연·흔들림·잃음을 흉내 낸다. Photon 클라우드로 가는 실제 UDP에 거는 것은 `sudo python3 Tools/net_impair.py on wifi`(거둘 때 `off`)다.
+
 ## 개발 로그
 
 | 마일스톤 | 한 줄 | 글 |
@@ -119,6 +121,7 @@ flowchart LR
   1. Photon에 로그인한 브라우저로 [SDK 다운로드](https://doc.photonengine.com/fusion/current/getting-started/sdk-download)에서 Fusion 2.1.4 `.unitypackage`를 받는다.
   2. 에디터를 닫고 `Tools/import_photon_fusion.sh <받은 .unitypackage>`로 넣는다.
   3. [Photon 대시보드](https://dashboard.photonengine.com/)에서 Fusion 앱을 만들고, 에디터 메뉴 `Tools/Fusion/Realtime Settings`의 `App Id Fusion` 칸에 App ID를 넣는다. 값은 `Assets/Photon/Fusion/Resources/PhotonAppSettings.asset`에 저장되고, 이 파일은 `.gitignore`에 있어 커밋되지 않는다.
+- 맥용 빌드(`Builds/macOS/VirtualLive.app`)에는 그 체크아웃의 App ID가 들어간다. 빌드를 저장소에 넣거나 외부(공유 드라이브, 채팅, 릴리스 등)에 올리지 않는다. `Builds/`는 `.gitignore`에 있다.
 
 ## 더 읽을 거리
 

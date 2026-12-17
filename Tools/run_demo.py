@@ -43,6 +43,19 @@
   보인다. 첫 송신기 말고는 로그를 Logs/demo-sender-<입력>.log에, 결함 로그를 Logs/demo-faults-<입력>.jsonl에
   쓴다. 결함 옵션은 송신기마다 같이 넘기고 추적기에는 넘기지 않는다. --port는 입력이 하나일 때만 준다.
 
+- --role-session은 역할 세션(이슈 #19 결정 4)으로 띄운다. 송신기와 에디터 Play는 위와 같고, 에디터가
+  모션 오퍼레이터다(요청 파일 Logs/demo-role.json에 {"role": "operator", "session": 이름}). 무대가 준비되면
+  맥용 빌드(Builds/macOS/VirtualLive.app)를 카메라 디렉터로 띄운다(--role director --session 이름,
+  -avatarDirectory, 로그 Logs/demo-director.log). 둘은 Photon 클라우드의 같은 Shared 세션에 붙는다.
+  세션 이름은 --session으로 주거나, 주지 않으면 실행마다 새로 만든다(vl-날짜-시각-임의 4자리).
+  빌드가 없으면 빌드 명령을 알려 주고 아무것도 띄우지 않는다. 디렉터 코드를 고쳤으면 다시 빌드한다.
+  빌드에는 이 체크아웃의 Photon App ID가 들어가므로 빌드를 저장소나 외부에 올리지 않는다.
+  --receive-impairment 프리셋(none, lan, wifi, bad)은 디렉터가 받은 포즈에 받는 쪽 흔들림 흉내
+  (PacketImpairment)를 건다. 디렉터 앱에는 명령줄 --impairment로 넘기고 요청 파일에도 같은 키로 적는다.
+  sudo 없이 비교할 때 쓴다. 실제 Photon 길의 흔들림은 Tools/net_impair.py(sudo)가 건다.
+  끝나면 디렉터 앱을 멈추고 역할 요청 파일을 지운다(다음 보통 실행이 역할에 묶이지 않게). 디렉터 앱을
+  닫아도 데모가 끝난다.
+
 무대는 MotionSource가 비어 있으면 BVH 소스를 직접 연다(StageBootstrap). 다른 입력은 무대 밖의 입력 고르기가
 넣는다. 그래서 이 명령은 무대 코드를 바꾸지 않고 송신기, 요청 파일, 에디터만 다룬다.
 """
@@ -50,6 +63,7 @@
 import argparse
 import json
 import os
+import random
 import shutil
 import signal
 import subprocess
@@ -62,6 +76,23 @@ SCENE = "Scenes/Stage"  # Assets/ 기준, unity command scene open의 --path 형
 DEFAULT_CLIP = ROOT / "MotionData" / "BandaiNamco" / "dataset-1_dance-short_normal_001.bvh"
 SENDER = ROOT / "Tools" / "bvh_udp_sender.py"
 INPUT_REQUEST = ROOT / "Logs" / "demo-input.json"  # MotionInputSelector.RequestFileName
+ROLE_REQUEST = ROOT / "Logs" / "demo-role.json"  # RoleSessionRequest.FileName(역할 세션, 에디터)
+
+# 역할 세션(이슈 #188): 디렉터로 띄우는 맥용 빌드. PlayerBuild.BuildMac이 만든다.
+DIRECTOR_APP_REL = Path("Builds") / "macOS" / "VirtualLive.app"
+DIRECTOR_EXE_REL = DIRECTOR_APP_REL / "Contents" / "MacOS" / "VirtualLive"
+DIRECTOR_LOG_NAME = "demo-director.log"  # Logs/ 아래
+BUILD_MAC = ('/Applications/Unity/Hub/Editor/6000.7.0f1/Unity.app/Contents/MacOS/Unity -batchmode -nographics -quit '
+             '-projectPath "$PWD" -buildTarget OSXUniversal -executeMethod VirtualLive.Editor.PlayerBuild.BuildMac '
+             '-logFile Logs/build-mac.log  (에디터가 닫혀 있을 때. 열려 있으면 메뉴 VirtualLive/Build/Build macOS Player)')
+# RoleSessionRequest와 같은 인자 이름과 세션 이름 규칙(출력 가능한 ASCII 1~64자, 공백 없음)
+ROLE_ARGUMENT = "--role"
+SESSION_ARGUMENT = "--session"
+IMPAIRMENT_ARGUMENT = "--impairment"
+MAX_SESSION_NAME = 64
+# PacketImpairment.PresetNames, net_impair.PRESET_ORDER와 같다(테스트가 맞춰 본다)
+IMPAIRMENT_PRESETS = ("none", "lan", "wifi", "bad")
+AVATAR_DIRECTORY_ARGUMENT = "-avatarDirectory"  # StageLayout.AvatarDirectoryArgument
 
 
 WEBCAM_REL = Path("Tools") / "webcam"  # 프로젝트 루트 기준
@@ -385,6 +416,38 @@ def parse_inputs(text):
     return [INPUTS[name] for name in names]
 
 
+def valid_session_name(name):
+    """RoleSessionRequest.IsValidSessionName과 같다: 출력 가능한 ASCII(0x21~0x7E) 1~64자."""
+    return bool(name) and len(name) <= MAX_SESSION_NAME and all(0x21 <= ord(c) <= 0x7E for c in name)
+
+
+def new_session_name(now=None, rng=None):
+    """실행마다 새 세션 이름: vl-YYYYMMDD-HHMMSS-xxxx(임의 16진 4자리). 같은 초에 둘을 띄워도 겹치지 않게."""
+    now = time.localtime() if now is None else now
+    rng = rng or random.SystemRandom()
+    return f"vl-{time.strftime('%Y%m%d-%H%M%S', now)}-{rng.randrange(0x10000):04x}"
+
+
+def director_command(root, session, impairment=None):
+    """디렉터 앱을 띄우는 명령. 창 모드로 띄우고 아바타 폴더와 역할, 세션, 흉내 프리셋, 로그 파일을 준다."""
+    root = Path(root)
+    cmd = [str(root / DIRECTOR_EXE_REL),
+           AVATAR_DIRECTORY_ARGUMENT, str(root / AVATAR_DIR),
+           ROLE_ARGUMENT, "director", SESSION_ARGUMENT, session]
+    if impairment:
+        cmd += [IMPAIRMENT_ARGUMENT, impairment]
+    cmd += ["-screen-fullscreen", "0", "-logFile", str(root / "Logs" / DIRECTOR_LOG_NAME)]
+    return cmd
+
+
+def missing_director_build(root):
+    """디렉터 빌드가 없으면 (무엇, 명령), 있으면 None."""
+    exe = Path(root) / DIRECTOR_EXE_REL
+    if exe.is_file():
+        return None
+    return (f"디렉터로 띄울 맥용 빌드 ({DIRECTOR_APP_REL} 없음)", BUILD_MAC)
+
+
 class SenderStopped(Exception):
     """무대를 기다리는 중에 송신기나 추적기가 끝났다. 이유는 Demo.stop_reason에 있다."""
 
@@ -404,7 +467,8 @@ def last_line(path):
 class Demo:
     def __init__(self, cli, root, clip, port, batchmode, out=say, clock=time.monotonic,
                  sleep=time.sleep, popen=subprocess.Popen, fault_args=(), control_port=0,
-                 input_kind=None, request_path=INPUT_REQUEST, camera=0, extra_inputs=()):
+                 input_kind=None, request_path=INPUT_REQUEST, camera=0, extra_inputs=(),
+                 role_session=None, role_request_path=ROLE_REQUEST, impairment=None):
         self.cli = cli
         self.input = input_kind or INPUTS[DEFAULT_INPUT]
         self.request_path = Path(request_path)
@@ -420,6 +484,10 @@ class Demo:
         self.control_port = control_port  # 0이면 송신기의 결함 제어 포트를 열지 않는다
         self.camera = camera  # 추적기의 카메라 번호
         self.extra = list(extra_inputs)  # 함께 띄우는 다른 입력(Feed). 콘솔에서 Play 중에 바꾼다
+        self.role_session = role_session  # 역할 세션 이름. None이면 역할 세션 없이 지금처럼 돈다
+        self.role_request_path = Path(role_request_path)
+        self.impairment = impairment  # 디렉터가 받은 포즈에 거는 받는 쪽 흉내 프리셋. None이면 없음
+        self.director = None  # 디렉터 앱 프로세스
         self.sender = None
         self.sender_log = None
         self.sender_log_path = None
@@ -508,6 +576,51 @@ class Demo:
         except FileNotFoundError:
             pass
 
+    # 역할 세션
+    def write_role_request(self):
+        """에디터(오퍼레이터)가 Play 때 읽을 역할 요청 파일. 역할 세션이 아니면 옛 파일을 지운다.
+
+        지난 실행이 남긴 파일이 있으면 보통 실행도 역할에 묶이므로, 역할 세션이 아닐 때도 지운다.
+        """
+        if not self.role_session:
+            self.remove_role_request()
+            return
+        self.role_request_path.parent.mkdir(parents=True, exist_ok=True)
+        request = {"role": "operator", "session": self.role_session}
+        if self.impairment:
+            request["impairment"] = self.impairment  # 오퍼레이터는 쓰지 않는다. 디렉터와 같은 요청을 남긴다
+        self.role_request_path.write_text(json.dumps(request) + "\n", encoding="utf-8")
+        self.out(f"역할 세션: {self.role_session} (에디터 = 오퍼레이터, {self.role_request_path})")
+
+    def remove_role_request(self):
+        try:
+            self.role_request_path.unlink()
+        except FileNotFoundError:
+            pass
+
+    def start_director(self):
+        """맥용 빌드를 디렉터로 띄운다. 무대가 준비된 뒤 부른다."""
+        cmd = director_command(self.root, self.role_session, self.impairment)
+        Path(cmd[-1]).parent.mkdir(parents=True, exist_ok=True)
+        # 새 프로세스 그룹: 터미널의 Ctrl+C는 이 명령이 받고, 디렉터는 정리할 때 따로 멈춘다.
+        self.director = self.popen(cmd, cwd=str(self.root), stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.DEVNULL, start_new_session=True)
+        what = f", 받는 쪽 흉내 {self.impairment}" if self.impairment else ""
+        self.out(f"디렉터 앱 시작: pid {self.director.pid}, 세션 {self.role_session}{what} (로그 {cmd[-1]})")
+
+    def stop_director(self, grace=10):
+        if self.director is None:
+            return
+        if self.director.poll() is None:
+            self.director.terminate()  # 플레이어는 SIGTERM에 Application.Quit처럼 끝난다
+            try:
+                self.director.wait(timeout=grace)
+            except subprocess.TimeoutExpired:
+                self.director.kill()
+                self.director.wait()
+        self.out(f"디렉터 앱 멈춤: 종료 코드 {self.director.returncode}")
+        self.director = None
+
     def enter_play(self):
         status = self.cli.editor_status()
         if status.get("compiling"):
@@ -577,6 +690,9 @@ class Demo:
                     reason += f": {line}"
             self.stop_reason = reason
             return True
+        if self.director is not None and self.director.poll() is not None:
+            self.stop_reason = f"디렉터 앱이 끝났다(종료 코드 {self.director.returncode})"
+            return True
         return False
 
     def wait_until(self, predicate, timeout, what):
@@ -612,6 +728,9 @@ class Demo:
     def cleanup(self):
         # 요청 파일과 송신기를 먼저 정리한다. 출력은 그 뒤이고, 터미널이 닫혀 실패해도 넘어간다(self.out).
         self.remove_input_request()
+        if self.role_session:
+            self.remove_role_request()  # 다음 보통 실행이 역할에 묶이지 않게
+        self.stop_director()
         if self.sender is not None and self.sender.poll() is None:
             self.sender.send_signal(signal.SIGINT)  # 송신기는 Ctrl+C로 보낸 수를 찍고 끝난다
             try:
@@ -710,7 +829,25 @@ def main(argv=None):
     parser.add_argument("--control-port", type=int,
                         help=f"송신기의 결함 제어 포트 (기본 {DEFAULT_CONTROL_PORT}, 운영자 콘솔의 기본). 0이면 열지 않는다. "
                              "webcam에는 없다")
+    parser.add_argument("--role-session", action="store_true",
+                        help="에디터를 오퍼레이터로, 맥용 빌드를 디렉터로 같은 Photon 세션에 띄운다")
+    parser.add_argument("--session", metavar="NAME",
+                        help="--role-session의 세션 이름 (출력 가능한 ASCII 1~64자. 기본: 실행마다 새로 만든다)")
+    parser.add_argument("--receive-impairment", choices=IMPAIRMENT_PRESETS, metavar="PRESET",
+                        help="--role-session에서 디렉터가 받은 포즈에 거는 받는 쪽 흔들림 흉내 "
+                             f"({', '.join(IMPAIRMENT_PRESETS)}). 실제 길은 Tools/net_impair.py")
     args = parser.parse_args(argv)
+
+    if not args.role_session and (args.session is not None or args.receive_impairment):
+        print("--session과 --receive-impairment는 --role-session과 함께 준다.", file=sys.stderr)
+        return 2
+    session = None
+    if args.role_session:
+        session = args.session if args.session is not None else new_session_name()
+        if not valid_session_name(session):
+            print(f"세션 이름이 틀렸다: {session!r}. 출력 가능한 ASCII 1~{MAX_SESSION_NAME}자, 공백 없이 준다.",
+                  file=sys.stderr)
+            return 2
 
     if args.inputs is not None:
         try:
@@ -740,6 +877,10 @@ def main(argv=None):
         for item in missing_prerequisites(ROOT, args.clip, k):
             if item not in missing:
                 missing.append(item)
+    if args.role_session:
+        build = missing_director_build(ROOT)
+        if build:
+            missing.append(build)
     if missing:
         print("데모에 필요한 파일이 없다. 프로젝트 루트에서 아래 명령으로 준비한 뒤 다시 실행한다.", file=sys.stderr)
         for what, command in missing:
@@ -752,15 +893,18 @@ def main(argv=None):
 
     demo = Demo(UnityCli(exe, ROOT), ROOT, args.clip, ports[0], args.batchmode,
                 fault_args=faults, control_port=control_port, input_kind=kind, camera=args.camera,
-                extra_inputs=extra)
+                extra_inputs=extra, role_session=session, impairment=args.receive_impairment)
     install_stop_signals()
     code = 0
     try:
         demo.ensure_editor(args.open_timeout)
         demo.start_sender(ROOT / "Logs" / "demo-sender.log")
         demo.write_input_request()
-        cursor, session = demo.enter_play()
-        demo.wait_stage_ready(cursor, session)
+        demo.write_role_request()
+        cursor, console_session = demo.enter_play()
+        demo.wait_stage_ready(cursor, console_session)
+        if demo.role_session:
+            demo.start_director()
         if args.capture:
             demo.capture(args.capture)
         demo.watch(args.duration)

@@ -91,6 +91,86 @@ namespace VirtualLive.Tests
             }
         }
 
+        // ---- 받는 쪽 흔들림 프리셋(#188) ----
+
+        [Test]
+        public void Impairment_IsReadFromTheCommandLineAndTheFile()
+        {
+            Assert.That(RoleSessionRequest.TryParseArguments(
+                new[] { "--role", "director", "--session", "s", "--impairment", "WiFi" }, out var r, out var problem), Is.True);
+            Assert.That(problem, Is.Null);
+            Assert.That(r.Impairment, Is.EqualTo("wifi"));
+
+            Assert.That(RoleSessionRequest.TryParseArguments(new[] { "--role", "director", "--session", "s" }, out r, out _), Is.True);
+            Assert.That(r.Impairment, Is.Null, "no preset asked");
+
+            Assert.That(RoleSessionRequest.TryParseJson(
+                "{\"role\": \"director\", \"session\": \"s\", \"impairment\": \"bad\"}", "file", out r, out _), Is.True);
+            Assert.That(r.Impairment, Is.EqualTo("bad"));
+            Assert.That(RoleSessionRequest.TryParseJson("{\"role\": \"director\", \"session\": \"s\"}", "file", out r, out _), Is.True);
+            Assert.That(r.Impairment, Is.Null);
+        }
+
+        [Test]
+        public void Impairment_UnknownPreset_IsAProblem()
+        {
+            Assert.That(RoleSessionRequest.TryParseArguments(
+                new[] { "--role", "director", "--session", "s", "--impairment=awful" }, out _, out var problem), Is.False);
+            Assert.That(problem, Does.Contain("awful").And.Contain("wifi"));
+            Assert.That(RoleSessionRequest.TryParseJson(
+                "{\"role\": \"director\", \"session\": \"s\", \"impairment\": \"awful\"}", "file", out _, out problem), Is.False);
+            Assert.That(problem, Does.Contain("awful"));
+        }
+
+        [TestCase("none", 0.0, 0.0, 0.0)]
+        [TestCase("lan", 0.020, 0.005, 0.0)]
+        [TestCase("wifi", 0.050, 0.020, 0.01)]
+        [TestCase("bad", 0.150, 0.050, 0.05)]
+        public void Impairment_Presets_MatchTheIssue(string name, double delay, double jitter, double loss)
+        {
+            Assert.That(PacketImpairment.TryGetPreset(name, out var d, out var j, out var l), Is.True);
+            Assert.That(d, Is.EqualTo(delay).Within(1e-9));
+            Assert.That(j, Is.EqualTo(jitter).Within(1e-9));
+            Assert.That(l, Is.EqualTo(loss).Within(1e-9));
+
+            var impairment = new PacketImpairment { Reorder = 0.5 };
+            Assert.That(impairment.ApplyPreset(name), Is.True);
+            Assert.That(impairment.Delay, Is.EqualTo(delay).Within(1e-9));
+            Assert.That(impairment.Jitter, Is.EqualTo(jitter).Within(1e-9));
+            Assert.That(impairment.Loss, Is.EqualTo(loss).Within(1e-9));
+            Assert.That(impairment.Reorder, Is.EqualTo(0.0));
+        }
+
+        [Test]
+        public void Impairment_OnlyTheDirectorGetsOne_AndNoneIsNone()
+        {
+            Assert.That(new RoleSessionRequest(SessionRole.Director, "s", "t", "wifi").CreateImpairment(), Is.Not.Null);
+            Assert.That(new RoleSessionRequest(SessionRole.Director, "s", "t", "wifi").CreateImpairment().Loss, Is.EqualTo(0.01).Within(1e-9));
+            Assert.That(new RoleSessionRequest(SessionRole.Operator, "s", "t", "wifi").CreateImpairment(), Is.Null);
+            Assert.That(new RoleSessionRequest(SessionRole.Director, "s", "t", "none").CreateImpairment(), Is.Null);
+            Assert.That(new RoleSessionRequest(SessionRole.Director, "s", "t").CreateImpairment(), Is.Null);
+            Assert.That(PacketImpairment.TryGetPreset("awful", out _, out _, out _), Is.False);
+        }
+
+        [Test]
+        public void Impairment_WifiPreset_DelaysAndLosesPacketsThroughTheDirectorInput()
+        {
+            // 요청의 프리셋을 단 디렉터 입력: 패킷이 지연 뒤에야 버퍼에 들고, 1%쯤 잃는다.
+            var impairment = new RoleSessionRequest(SessionRole.Director, "s", "t", "wifi").CreateImpairment(seed: 3);
+            var packet = new byte[PosePacketCodec.MaxPacketSize];
+            impairment.Submit(new ReadOnlySpan<byte>(packet, 0, 64), 0.0);
+            Assert.That(impairment.TryDequeue(0.029, packet, out _, out _), Is.False, "nothing before delay - jitter");
+            Assert.That(impairment.TryDequeue(0.071, packet, out _, out var arrival), Is.True, "out by delay + jitter");
+            Assert.That(arrival, Is.InRange(0.03, 0.07));
+            for (var i = 1; i < 2000; i++)
+            {
+                impairment.Submit(new ReadOnlySpan<byte>(packet, 0, 64), i * 1.0);
+                while (impairment.TryDequeue(i + 0.5, packet, out _, out _)) { }
+            }
+            Assert.That(impairment.Lost, Is.InRange(5, 45), "about 1% of 2000");
+            Assert.That(impairment.Overflowed, Is.EqualTo(0));
+        }
+
         // ---- 보낼 프레임 ----
 
         static MotionFrame Frame(string id = "bvh-recorded")

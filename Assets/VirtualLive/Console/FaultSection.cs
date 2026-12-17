@@ -61,6 +61,7 @@ namespace VirtualLive.Console
         int _shownStatus = -1;
         int _shownReplies = -1;
         int _shownPort = -1;
+        bool _shownRemote;
 
         public override string Title => "결함 (송신기)";
 
@@ -119,6 +120,12 @@ namespace VirtualLive.Console
 
         /// <summary>False when <see cref="ControlPort"/> is 0: this input has no fault control.</summary>
         public bool HasFaultControl => _controlPort > 0;
+
+        /// <summary>
+        /// False while the section is hidden because the stage's motion is remote
+        /// (<see cref="StageBootstrap.MotionIsRemote"/>, a camera director, #188): no socket, no polling.
+        /// </summary>
+        public bool Shown => !_shownRemote;
 
         /// <summary>The button of <paramref name="fault"/>.</summary>
         public Button ButtonOf(SenderFault fault) => _buttons[(int)fault];
@@ -200,7 +207,26 @@ namespace VirtualLive.Console
 
         public override void Refresh()
         {
-            if (_status == null || _control == null) return;
+            if (_status == null) return;
+            // 원격 입력(디렉터, #188 결정): 결함을 걸 송신기가 없다. 칸을 숨기고 소켓을 닫아 묻지도 않는다.
+            // 같은 맥의 오퍼레이터 송신기가 기본 제어 포트에 있으니, 열어 두면 디렉터가 오퍼레이터의 결함을 건드린다.
+            var stage = Console != null ? Console.Stage : null;
+            var remote = stage != null && stage.MotionIsRemote;
+            if (remote != _shownRemote)
+            {
+                Root.style.display = remote ? DisplayStyle.None : DisplayStyle.Flex;
+                _shownRemote = remote;
+                if (remote)
+                {
+                    _control?.Dispose();
+                    _control = null;
+                }
+                else
+                {
+                    Reconnect(refresh: false);
+                }
+            }
+            if (remote || _control == null) return;
             var now = Now;
             _control.Update(now);
 
