@@ -142,6 +142,8 @@ crashlytics-build.properties
 # Python 송신기와 추적기
 .venv/
 __pycache__/
+# 웹캠 추적기 모델(재배포 조건이 분명하지 않다. Tools/fetch_webcam_models.py로 받는다, Docs/Assets.md)
+/Tools/webcam/models/
 # 로컬 비밀 설정(Photon App ID 등). 저장소에는 *.example 파일만 둔다
 .env
 *.local.json

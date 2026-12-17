@@ -61,6 +61,19 @@ VRM1_Constraint_Twist_Sample은 크레딧이 필요 없지만(메타 `creditNota
 - 데이터셋마다 BVH 뼈 이름이 다르다. 데이터셋별로 BVH 뼈와 Unity Humanoid 뼈를 잇는 매핑표를 입력 어댑터에 둔다([ADR-0001](Decisions/0001-motion-input-wire-format.md)).
 - 모션 데이터 폴더 이름을 `Recordings/`로 하지 않는다. Unity.gitignore의 `/[Rr]ecordings/` 규칙 때문에 커밋되지 않는다.
 
+## 웹캠 추적기 모델
+
+`Tools/webcam_tracker.py`(#166)가 쓰는 MediaPipe Tasks 모델 묶음(`.task`)이다. 2026-12-17에 공식 주소에서 받아 크기, 배포 서버가 알리는 MD5, SHA-256을 확인했다.
+
+| 모델 | 쓰임 | 배포처 | 라이선스 | 저장소 |
+| --- | --- | --- | --- | --- |
+| Face Landmarker `face_landmarker.task`(float16, 버전 1, 3,758,596바이트, SHA-256 `64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff`) | 얼굴 블렌드셰이프 52개와 얼굴 변환 행렬 | [공식 모델 저장소](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task), [안내](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker) | 모델 카드는 Apache 2.0을 적는다. 묶음 전체(메타데이터 포함)에 그 라이선스가 걸리는지는 공개 질문에 답이 없다([포럼](https://discuss.ai.google.dev/t/mediapipe-face-landmarker-license-coverage-and-third-party-hosting-clarification/197824)) | 넣지 않음. `Tools/fetch_webcam_models.py`로 받음 |
+| Pose Landmarker full `pose_landmarker_full.task`(float16, 버전 1, 9,398,198바이트, SHA-256 `5134a3aad27a58b93da0088d431f366da362b44e3ccfbe3462b3827a839011b1`) | 몸 점 33개의 세계 좌표와 visibility·presence | [공식 모델 저장소](https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task), [안내](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker) | 위와 같다 | 넣지 않음. `Tools/fetch_webcam_models.py`로 받음 |
+
+- 저장소에 넣지 않는 이유: 묶음 전체의 재배포 조건이 분명하지 않다(위 포럼 질문). 공식 주소에서 누구나 받을 수 있으므로 받는 스크립트로 충분하다. 받은 파일은 `Tools/webcam/models/`에 두고 이 폴더는 `.gitignore`에 있다.
+- 받는 스크립트는 버전 붙은 경로(`…/float16/1/…`)에서 받고, `MODELS`에 고정한 SHA-256으로 확인한다. 크기와 MD5도 함께 본다. 하나라도 틀리면 받은 파일을 지우고 실패한다. 배포처가 같은 경로의 파일을 바꾸면 받기가 실패하므로, 그때 새 파일의 출처와 해시를 다시 확인하고 고친다.
+- Pose Landmarker는 lite·full·heavy가 있다. 상체 정확도와 CPU 지연 사이에서 full을 골랐다. 이 맥의 추론 시간은 이슈 #167에서 잰다.
+
 ## 그 밖의 에셋
 
 - **음악:** 저작권 문제가 없는 무료 음원(YouTube 오디오 보관함 등). 사용자가 고른다. 데이터셋의 동작이 음악과 맞춰져 있지 않으므로 박자를 정확히 맞추지 않는다. 상업 음원은 쓰지 않는다.
@@ -68,7 +81,7 @@ VRM1_Constraint_Twist_Sample은 크레딧이 필요 없지만(메타 `creditNota
 - **카메라:** Cinemachine 3.1.8(`com.unity.cinemachine`)로 구도마다 카메라 한 대를 두고 컷으로 전환한다.
 - **무대:** Unity 기본 도형(바닥, 원형 단, 배경 벽, 빛 막대)과 조명, URP 포스트 프로세싱을 코드로 만든다([ADR-0002](Decisions/0002-visual-quality-budget.md)). 에셋 스토어에서 사는 것은 없다.
 - **운영자 화면 폰트:** Noto Sans KR Regular, Bold(`NotoSansKR-Regular.otf`, `NotoSansKR-Bold.otf`). [notofonts/noto-cjk](https://github.com/notofonts/noto-cjk) 저장소 커밋 `f8d1575`의 `Sans/SubsetOTF/KR/`에서 받았다(2026-12-16). 라이선스는 SIL Open Font License 1.1이고, 글꼴만 따로 팔지 않으면 재배포와 상업 이용을 허락한다. 저장소에 넣었다(Git LFS): `Assets/VirtualLive/UI/Resources/VirtualLiveUI/Fonts/`, 라이선스 원문은 같은 폴더의 `OFL.txt`. SHA-256은 Regular `69975a0ac8472717870aefeab0a4d52739308d90856b9955313b2ad5e0148d68`, Bold `5a6ceb287ed2fc6cfc6213144ebea68cbd94b20fc9eb873d8486493bf02d9bda`. 지연 표시(#10)와 M2 운영자 콘솔이 쓴다.
-- **Python:** BVH 읽기는 직접 구현했다(`Tools/bvh_reader.py`). 웹캠 추적기는 MediaPipe, VMC를 쓰면 python-osc를 쓴다.
+- **Python:** BVH 읽기는 직접 구현했다(`Tools/bvh_reader.py`). 웹캠 추적기는 MediaPipe 1.4.0(Apache 2.0, [PyPI](https://pypi.org/project/mediapipe/))과 OpenCV를 추적기 전용 가상 환경에 깐다(`Tools/webcam/requirements.txt`, 이슈 #21 결정 5 "가"). 패키지는 저장소에 넣지 않는다. 나머지 `Tools/`는 표준 라이브러리만 쓴다. VMC 송신기의 OSC는 직접 구현했다(`Tools/vmc_osc.py`).
 
 ## 확인할 것
 
