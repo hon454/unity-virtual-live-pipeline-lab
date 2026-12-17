@@ -225,6 +225,8 @@ namespace VirtualLive.Tests
             Assert.That(rig.Stage.MotionSource, Is.InstanceOf<VmcUdpMotionSource>());
             AssertLiveInput(rig.Source, "vmc");
             Assert.That(rig.Source.SwitchHintLabel, Is.Null);
+            // 입력 버튼으로 고른 입력은 "무대 밖에서 넣은 입력"이 아니다(#183에서 고친 안내).
+            Assert.That(rig.Source.ReopenHintLabel, Is.EqualTo(SourceSection.SelectedHintText));
 
             // mvn의 포트를 막고 mvn 버튼: 이전 입력(vmc)을 그대로 두고 칸에 적는다
             using var blocker = new UdpClient(new IPEndPoint(IPAddress.Loopback, rig.Selector.PortOf("mvn")));

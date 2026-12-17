@@ -253,6 +253,7 @@ namespace VirtualLive.Tests
             Assert.That(section.StatusLabel, Is.EqualTo(SourceSection.TextOf(MotionSourceStatus.Waiting)));
             Assert.That(section.ReopenButton.enabledSelf, Is.False);
             Assert.That(section.Root.Q<Label>(className: "vl-caption").resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
+            Assert.That(section.ReopenHintLabel, Is.EqualTo(SourceSection.ExternalHintText));
 
             source.Dispose(); // 넣은 쪽이 닫으면 콘솔은 닫힘으로 보이기만 한다
             yield return null;
@@ -316,6 +317,150 @@ namespace VirtualLive.Tests
             foreach (var shot in CameraSection.Shots)
                 Assert.That(section.ButtonOf(shot).ClassListContains(CameraSection.LiveClass), Is.EqualTo(shot == live),
                     $"{shot} button live highlight (live is {live})");
+        }
+
+        // 상태만 바꿔 보이는 입력(프레임은 내지 않는다). 콘솔이 상태에 따라 대기 자세를 권하는지 본다.
+        sealed class StatusSource : IMotionSource
+        {
+            public MotionSourceStatus Status { get; set; } = MotionSourceStatus.Waiting;
+            public string SourceId => "status-source";
+            public bool TryReadLatest(MotionFrame destination) => false;
+            public void Dispose() { }
+        }
+
+        // 대기 자세(#183): 버튼이 무대의 요청을 켜고 끄고, 켜면 강조한다. 입력이 멈춤·닫힘인 동안 꺼져 있으면
+        // 경고색으로 권하기만 하고 스스로 누르지 않는다.
+        [UnityTest]
+        public IEnumerator StandbyButton_TogglesTheRequest_AndIsSuggestedWhileTheInputIsCut()
+        {
+            var source = new StatusSource();
+            StageBootstrap bootstrap = null;
+            OperatorConsole console = null;
+            yield return BuildStage("ConsoleStandbyTest", source, 0, (b, c) => (bootstrap, console) = (b, c));
+            var section = console.GetSection<CleanupSection>();
+            var button = section.StandbyButton;
+            Assert.That(button, Is.Not.Null);
+            Assert.That(button.enabledSelf, Is.True);
+            Assert.That(bootstrap.StandbyPose, Is.False, "off by default");
+            Assert.That(button.ClassListContains(CleanupSection.OnClass), Is.False);
+            Assert.That(button.ClassListContains(CleanupSection.SuggestClass), Is.False, "waiting is not a cut");
+
+            foreach (var cut in new[] { MotionSourceStatus.Stalled, MotionSourceStatus.Stopped })
+            {
+                source.Status = cut;
+                for (var i = 0; i < 5; i++) yield return null;
+                Assert.That(button.ClassListContains(CleanupSection.SuggestClass), Is.True, $"{cut}: recommended");
+                Assert.That(bootstrap.StandbyPose, Is.False, $"{cut}: never pressed automatically");
+                Assert.That(bootstrap.Retargeter.Cleanup.Standby, Is.False);
+            }
+
+            Click(button);
+            yield return null;
+            Assert.That(bootstrap.StandbyPose, Is.True);
+            Assert.That(bootstrap.Retargeter.Cleanup.Standby, Is.True);
+            Assert.That(button.ClassListContains(CleanupSection.OnClass), Is.True, "on is highlighted");
+            Assert.That(button.ClassListContains(CleanupSection.SuggestClass), Is.False, "nothing to recommend once on");
+
+            // 입력이 돌아와도 무대는 대기 자세를 풀지 않는다.
+            source.Status = MotionSourceStatus.Receiving;
+            for (var i = 0; i < 5; i++) yield return null;
+            Assert.That(bootstrap.StandbyPose, Is.True);
+            Assert.That(button.ClassListContains(CleanupSection.OnClass), Is.True);
+
+            Click(button);
+            yield return null;
+            Assert.That(bootstrap.StandbyPose, Is.False);
+            Assert.That(bootstrap.Retargeter.Cleanup.Standby, Is.False);
+            Assert.That(button.ClassListContains(CleanupSection.OnClass), Is.False);
+            Assert.That(button.ClassListContains(CleanupSection.SuggestClass), Is.False, "receiving: nothing to recommend");
+
+            // 콘솔 밖에서 바꿔도 따라가고, SetStandby는 버튼과 같다.
+            bootstrap.StandbyPose = true;
+            yield return null;
+            Assert.That(button.ClassListContains(CleanupSection.OnClass), Is.True);
+            section.SetStandby(false);
+            Assert.That(bootstrap.StandbyPose, Is.False);
+
+            // 권하는 상태가 그대로인 틱은 할당하지 않는다.
+            source.Status = MotionSourceStatus.Stalled;
+            console.Tick(null);
+            console.Tick(null);
+            Assert.That(() => console.Tick(null), Is.Not.AllocatingGCMemory(), "standby recommended, values unchanged");
+        }
+
+        // 기록(#183): 녹화를 받다가 송신기가 멈춰 입력이 "멈춤"이 된 무대(마지막 자세를 지키고, 콘솔이 대기 자세를
+        // 경고색으로 권한다)와, 운영자가 "대기 자세"를 누르고 1초 넘게 지난 무대. 무대 카메라 위에 콘솔을 그린 1280x720 두 장.
+        [UnityTest, Explicit("Evidence capture"), Category("Evidence")]
+        public IEnumerator Evidence_StandbyPose_RendersHeldAndStandby()
+        {
+            var port = PlayModeTestSupport.FreeUdpPort();
+            StageBootstrap bootstrap = null;
+            OperatorConsole console = null;
+            StageOutput output = null;
+            yield return BuildStage("ConsoleStandbyEvidence", null, port, (b, c) =>
+            {
+                (bootstrap, console) = (b, c);
+                output = b.gameObject.AddComponent<StageOutput>();
+                output.ServerName = "VirtualLive Standby Evidence";
+            });
+            var sender = new PlayModeTestSupport.RecordingSender(PlayModeTestSupport.RetargetRecordingPath, port);
+            _disposables.Add(sender);
+
+            var rt = new RenderTexture(1280, 720, 24, RenderTextureFormat.ARGB32);
+            _destroy.Add(rt);
+            var camera = bootstrap.Director.OutputCamera;
+            var until = Time.realtimeSinceStartup + 2f;
+            while (output.Overlay == null && Time.realtimeSinceStartup < until) yield return null;
+            Assert.That(output.Overlay, Is.Not.Null);
+            camera.targetTexture = rt;
+            foreach (var panel in new[] { output.Overlay.PanelSettings, console.PanelSettings })
+            {
+                panel.targetTexture = rt;
+                panel.clearColor = false;
+            }
+            yield return PlayModeTestSupport.WaitForShaders(() => camera.Render());
+
+            var panelsRendered = true;
+            IEnumerator RenderFor(float seconds)
+            {
+                var end = Time.realtimeSinceStartup + seconds;
+                while (Time.realtimeSinceStartup < end)
+                {
+                    yield return null;
+                    camera.Render();
+                    if (Application.isBatchMode) panelsRendered &= PlayModeTestSupport.RenderOffscreenPanels();
+                }
+            }
+
+            const string outDir = "Logs/standby-pose";
+            Directory.CreateDirectory(outDir);
+            yield return RenderFor(4f);
+            if (!panelsRendered) Assert.Ignore("UI Toolkit internals changed; cannot draw the panels in batch mode");
+            var section = console.GetSection<CleanupSection>();
+
+            sender.Dispose(); // 송신기가 멈춘다: 무대는 마지막 자세를 지킨다
+            until = Time.realtimeSinceStartup + 5f;
+            while (bootstrap.MotionSource.Status != MotionSourceStatus.Stalled && Time.realtimeSinceStartup < until)
+                yield return RenderFor(0.1f);
+            yield return RenderFor(0.5f);
+            Assert.That(bootstrap.MotionSource.Status, Is.EqualTo(MotionSourceStatus.Stalled));
+            Assert.That(section.StandbyButton.ClassListContains(CleanupSection.SuggestClass), Is.True);
+            SaveRt(rt, Path.Combine(outDir, "held.png"));
+
+            Click(section.StandbyButton);
+            yield return RenderFor(1.5f);
+            Assert.That(bootstrap.Retargeter.Cleanup.StandbyWeight, Is.EqualTo(1f));
+            Assert.That(section.StandbyButton.ClassListContains(CleanupSection.OnClass), Is.True);
+            SaveRt(rt, Path.Combine(outDir, "standby.png"));
+            camera.targetTexture = null;
+        }
+
+        static void SaveRt(RenderTexture rt, string path)
+        {
+            var tex = PlayModeTestSupport.ReadTexture(rt);
+            PlayModeTestSupport.SavePng(tex, path);
+            Object.Destroy(tex);
+            Debug.Log($"[StandbyEvidence] {path}");
         }
 
         [UnityTest]
