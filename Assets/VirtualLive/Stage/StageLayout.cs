@@ -27,6 +27,13 @@ namespace VirtualLive.Stage
         }
     }
 
+    // 조명이 비추는 무리(#133). URP 렌더링 레이어로 나눈다.
+    public enum StageLightGroup
+    {
+        Character = 0, // 아바타 렌더러만
+        Set = 1,       // 바닥, 단, 배경 벽, 빛 막대만
+    }
+
     public readonly struct StageLightSpec
     {
         public readonly string Name;
@@ -38,10 +45,11 @@ namespace VirtualLive.Stage
         public readonly float Range;
         public readonly float SpotAngle;
         public readonly LightShadows Shadows;
+        public readonly StageLightGroup Group;
 
         // 디렉셔널 조명은 위치에서 목표로 가는 방향만 쓰고 range와 spotAngle은 무시한다.
         public StageLightSpec(string name, LightType type, Vector3 position, Vector3 target, Color color, float intensity,
-            float range, float spotAngle, LightShadows shadows)
+            float range, float spotAngle, LightShadows shadows, StageLightGroup group)
         {
             Name = name;
             Type = type;
@@ -52,6 +60,7 @@ namespace VirtualLive.Stage
             Range = range;
             SpotAngle = spotAngle;
             Shadows = shadows;
+            Group = group;
         }
     }
 
@@ -87,10 +96,21 @@ namespace VirtualLive.Stage
             new StageAvatarSpec("SampleC", "AvatarSample_C.vrm", 1.00f, 0.85f),
         };
 
-        // 툰 캐릭터 기준 조명(#126). 캐릭터 주광(KeyLight) 하나가 얼굴과 몸의 명암을 정한다.
+        // 렌더링 레이어(#133). 이름은 ProjectSettings/TagManager.asset의 m_RenderingLayers에 같은 순서로 있다.
+        // 캐릭터 조명은 아바타 렌더러만, 세트 조명은 세트 렌더러만 비춘다. 환경광(AmbientColor)은 레이어를 따르지 않아 둘 다에 닿는다.
+        // Unity Toon Shader 0.16.1은 URP의 _LIGHT_LAYERS 키워드로 주광과 추가 조명 모두 레이어를 맞춰 본다.
+        public const int CharacterRenderingLayer = 1;
+        public const int SetRenderingLayer = 2;
+        public static uint CharacterLayerMask => 1u << CharacterRenderingLayer;
+        public static uint SetLayerMask => 1u << SetRenderingLayer;
+        public static uint LayerMask(StageLightGroup group) =>
+            group == StageLightGroup.Character ? CharacterLayerMask : SetLayerMask;
+
+        // 툰 캐릭터 기준 조명(#126). 모두 캐릭터 조명이라 아바타만 비춘다(#133). 캐릭터 주광(KeyLight) 하나가 얼굴과 몸의 명암을 정한다.
         // - KeyLight: 오른쪽 앞 위에서 오는 디렉셔널 조명. 세기 1.0, 흰빛에 가까운 색이라 툰 재질 텍스처가
         //   만든 색 그대로 밝은 면이 된다. 거리 감쇠와 원뿔 가장자리가 없어서 안무가 무대 뒤(중심에서 1.9 m,
-        //   짧은 클립 처음 약 9초)나 앞으로 옮겨 가도 같은 밝기다. 그림자는 이 조명만 드리운다(툰 셰이더의 그림자 단계).
+        //   짧은 클립 처음 약 9초)나 앞으로 옮겨 가도 같은 밝기다. 캐릭터 조명 중 그림자는 이 조명만 드리운다(툰 셰이더의
+        //   그림자 단계). 바닥에 지는 아바타 그림자는 세트 조명 FloorPool이 맡는다.
         // - FillLight: 왼쪽 앞의 약한 스폿. 주광 그림자 쪽에 푸른 기를 조금 얹는 만큼이다. 무대 뒤까지 닿게
         //   멀리 두고 원뿔을 넓혔다.
         // - RimLightLeft·Right: 뒤에서 어깨와 머리 윤곽만 세운다. 정면에는 거의 닿지 않는다.
@@ -99,19 +119,27 @@ namespace VirtualLive.Stage
         public static readonly StageLightSpec[] Lights =
         {
             new StageLightSpec("KeyLight", LightType.Directional, new Vector3(2.0f, 4.0f, 4.5f), new Vector3(0f, 1.0f, 0f),
-                new Color(1.00f, 0.97f, 0.93f), 1.0f, 0f, 0f, LightShadows.Soft),
+                new Color(1.00f, 0.97f, 0.93f), 1.0f, 0f, 0f, LightShadows.Soft, StageLightGroup.Character),
             new StageLightSpec("FillLight", LightType.Spot, new Vector3(-3.6f, 2.0f, 5.0f), new Vector3(0f, 1.0f, -0.8f),
-                new Color(0.70f, 0.80f, 1.00f), 3f, 16f, 80f, LightShadows.None),
+                new Color(0.70f, 0.80f, 1.00f), 3f, 16f, 80f, LightShadows.None, StageLightGroup.Character),
             new StageLightSpec("RimLightLeft", LightType.Spot, new Vector3(3.0f, 3.0f, -4.0f), new Vector3(0.85f, 1.3f, -0.8f),
-                new Color(0.45f, 0.75f, 1.00f), 10f, 12f, 50f, LightShadows.None),
+                new Color(0.45f, 0.75f, 1.00f), 10f, 12f, 50f, LightShadows.None, StageLightGroup.Character),
             new StageLightSpec("RimLightRight", LightType.Spot, new Vector3(-3.0f, 3.0f, -4.0f), new Vector3(-0.85f, 1.3f, -0.8f),
-                new Color(1.00f, 0.70f, 0.90f), 7f, 12f, 50f, LightShadows.None),
+                new Color(1.00f, 0.70f, 0.90f), 7f, 12f, 50f, LightShadows.None, StageLightGroup.Character),
         };
 
-        // 배경 벽을 비추는 색 조명. 캐릭터 조명과 따로 두고 그림자는 없다.
-        public static readonly StageLightSpec BackdropWash = new StageLightSpec("BackdropWash", LightType.Spot,
-            new Vector3(0f, 0.2f, -2.2f), new Vector3(0f, 3.2f, -4.4f),
-            new Color(0.35f, 0.22f, 1.00f), 40f, 8f, 110f, LightShadows.None);
+        // 세트 조명(#133). 세트 렌더러만 비추고 아바타에는 닿지 않는다.
+        // - FloorPool: 주광과 같은 쪽(오른쪽 앞 위)에서 단 가운데를 비추는 스폿. 단 위에 빛 웅덩이를 만들고 가장자리와
+        //   바닥은 어둡게 남긴다. 바닥의 아바타 그림자를 드리운다. 비추는 것은 세트지만 그림자는 아바타만 드리우게
+        //   그림자 레이어를 Character로 둔다(빌더). 주광과 같은 방향이라 그림자가 몸의 명암과 같은 쪽으로 진다.
+        // - BackdropWash: 단 뒤 바닥에서 배경 벽을 올려 비추는 보라 조명. 그림자는 없다.
+        public static readonly StageLightSpec[] SetLights =
+        {
+            new StageLightSpec("FloorPool", LightType.Spot, new Vector3(2.0f, 4.0f, 4.5f), new Vector3(0f, 0f, -0.9f),
+                new Color(1.00f, 0.95f, 0.90f), 70f, 14f, 38f, LightShadows.Soft, StageLightGroup.Set),
+            new StageLightSpec("BackdropWash", LightType.Spot, new Vector3(0f, 0.2f, -2.2f), new Vector3(0f, 3.2f, -4.4f),
+                new Color(0.35f, 0.22f, 1.00f), 40f, 8f, 110f, LightShadows.None, StageLightGroup.Set),
+        };
 
         public static readonly StageShotSpec[] Shots =
         {
@@ -124,10 +152,11 @@ namespace VirtualLive.Stage
 
         public static readonly Color AmbientColor = new Color(0.11f, 0.11f, 0.13f);
         public static readonly Color BackgroundColor = new Color(0.015f, 0.015f, 0.025f);
-        // 디렉셔널 주광은 무대 전체를 고르게 비추므로 바닥, 단, 배경 벽을 어둡게 둔다. 바닥은 아바타 그림자를 받는다.
-        public static readonly Color FloorColor = new Color(0.020f, 0.020f, 0.025f);
-        public static readonly Color PlatformColor = new Color(0.050f, 0.050f, 0.060f);
-        public static readonly Color BackdropColor = new Color(0.010f, 0.010f, 0.018f);
+        // 세트 색은 #126 전 값으로 되돌렸다(#133). #126은 디렉셔널 주광이 세트까지 고르게 비춰 색을 어둡게 눌렀는데,
+        // 이제 주광이 세트에 닿지 않으므로 세트의 밝기와 대비는 세트 조명이 정한다. 단은 FloorPool 아래에서만 밝다.
+        public static readonly Color FloorColor = new Color(0.07f, 0.07f, 0.08f);
+        public static readonly Color PlatformColor = new Color(0.22f, 0.22f, 0.24f);
+        public static readonly Color BackdropColor = new Color(0.05f, 0.05f, 0.08f);
         public static readonly Color LightBarColor = new Color(0.05f, 0.15f, 1.0f); // 톤매핑이 없어 × 3.0의 파랑만 1을 넘기고 청록으로 보이지 않게(#131)
         public const float LightBarIntensity = 3.0f; // HDR 배수. 블룸이 걸리는 밝기다.
 

@@ -139,10 +139,31 @@ namespace VirtualLive.Tests
             Assert.That(key.type, Is.EqualTo(LightType.Directional));
             Assert.That(key.shadows, Is.Not.EqualTo(LightShadows.None));
             Assert.That(RenderSettings.sun, Is.SameAs(key));
-            Assert.That(rig.Lights.Where(l => l.shadows != LightShadows.None), Is.EqualTo(new[] { key }));
             Assert.That(rig.Lights.Count(l => l.type == LightType.Directional), Is.EqualTo(1));
             var urp = (UniversalRenderPipelineAsset)GraphicsSettings.currentRenderPipeline;
             Assert.That(urp.supportsMainLightShadows, Is.True, "directional key light needs main light shadows");
+
+            // 조명 레이어(#133): 캐릭터 조명은 아바타 렌더러만, 세트 조명은 세트 렌더러만 비춘다. 그림자는 캐릭터 조명 중
+            // 주광만, 세트 조명 중 FloorPool만 드리우고, 둘 다 아바타만 그림자를 드리운다(그림자 레이어 Character).
+            Assert.That(urp.useRenderingLayers, Is.True, "URP rendering layers must be on to split character and set lights");
+            var floorPool = rig.Lights.Single(l => l.name == "FloorPool");
+            Assert.That(rig.Lights.Where(l => l.shadows != LightShadows.None), Is.EquivalentTo(new[] { key, floorPool }));
+            foreach (var spec in StageLayout.Lights.Concat(StageLayout.SetLights))
+            {
+                var light = rig.Lights.Single(l => l.name == spec.Name);
+                var data = light.GetComponent<UniversalAdditionalLightData>();
+                Assert.That((uint)data.renderingLayers, Is.EqualTo(StageLayout.LayerMask(spec.Group)), $"{spec.Name} lights");
+                if (light.shadows != LightShadows.None)
+                    Assert.That((uint)light.renderingLayerMask, Is.EqualTo(StageLayout.CharacterLayerMask), $"{spec.Name} shadow casters");
+            }
+            Assert.That(StageLayout.Lights.All(l => l.Group == StageLightGroup.Character));
+            Assert.That(StageLayout.SetLights.All(l => l.Group == StageLightGroup.Set));
+            var setRenderers = rig.Root.transform.Find("Set").GetComponentsInChildren<Renderer>(true);
+            Assert.That(setRenderers.Length, Is.GreaterThan(3));
+            foreach (var r in setRenderers)
+                Assert.That(r.renderingLayerMask, Is.EqualTo(StageLayout.SetLayerMask), $"set renderer {r.name}");
+            foreach (var r in rig.Avatars.SelectMany(a => a.Instance.GetComponentsInChildren<Renderer>(true)))
+                Assert.That(r.renderingLayerMask, Is.EqualTo(StageLayout.CharacterLayerMask), $"avatar renderer {r.name}");
 
             // URP 포스트 프로세싱: 톤매핑을 끄고, 블룸은 빛 막대(HDR 발광)에 걸린다.
             var profile = rig.PostProcessVolume.sharedProfile;
@@ -215,6 +236,44 @@ namespace VirtualLive.Tests
             rig.Director.Cut(StageLayout.FirstShot);
         }
 
+        // 조명 레이어(#133): 세트 조명을 꺼도 아바타 픽셀이 그대로이고, 캐릭터 조명을 꺼도 세트 픽셀이 그대로다.
+        // 세트 조명은 세트를 실제로 밝힌다(꺼진 쪽보다 밝다).
+        [UnityTest]
+        public IEnumerator Stage_LightLayers_KeepCharacterAndSetLightingApart()
+        {
+            var bootstrap = NewBootstrap();
+            yield return BuildOrIgnore(bootstrap);
+            var rig = bootstrap.Rig;
+            yield return WaitForShaders(rig.Director.OutputCamera);
+            rig.Director.Cut(StageShot.Wide);
+            for (var i = 0; i < 3; i++) yield return null;
+
+            var characterLights = rig.Lights.Where(l => StageLayout.Lights.Any(s => s.Name == l.name)).ToArray();
+            var setLights = rig.Lights.Except(characterLights).ToArray();
+            Assert.That(characterLights.Length, Is.EqualTo(StageLayout.Lights.Length));
+            Assert.That(setLights.Length, Is.EqualTo(StageLayout.SetLights.Length));
+
+            var avatarOn = AvatarHdr(rig);
+            var setOn = SetHdr(rig);
+            foreach (var l in setLights) l.enabled = false;
+            var avatarNoSetLights = AvatarHdr(rig);
+            var setNoSetLights = SetHdr(rig);
+            foreach (var l in setLights) l.enabled = true;
+            foreach (var l in characterLights) l.enabled = false;
+            var setNoCharacterLights = SetHdr(rig);
+            foreach (var l in characterLights) l.enabled = true;
+
+            Debug.Log($"[StageTest] avatar HDR: all lights {avatarOn}; set lights off {avatarNoSetLights}");
+            Debug.Log($"[StageTest] set HDR: all lights {setOn}; character lights off {setNoCharacterLights}; set lights off {setNoSetLights}");
+            Assert.That(avatarNoSetLights.Mean, Is.EqualTo(avatarOn.Mean).Within(0.002f), "set lights reach the avatars");
+            Assert.That(avatarNoSetLights.P999, Is.EqualTo(avatarOn.P999).Within(0.002f), "set lights reach the avatars");
+            Assert.That(setNoCharacterLights.Mean, Is.EqualTo(setOn.Mean).Within(0.002f), "character lights reach the set");
+            Assert.That(setNoCharacterLights.P99, Is.EqualTo(setOn.P99).Within(0.002f), "character lights reach the set");
+            // 꺼진 쪽은 어두운 픽셀이 세는 문턱 밑으로 빠져 평균끼리는 비교할 수 없다. 픽셀 값의 합(빛의 양)을 본다.
+            // 빛 막대의 발광(선형 약 3)이 합의 상당 부분이라 문턱은 낮게 둔다.
+            Assert.That(setOn.Total, Is.GreaterThan(setNoSetLights.Total * 1.1f), "set lights barely light the set");
+        }
+
         // 안무 첫머리에 아바타는 무대 중심보다 1.9 m 뒤에 선다(짧은 클립 시퀀스 0~280, M2 시연 obs.mp4 첫 몇 초).
         // 그 깊이에서도 주광이 닿아 중심에 섰을 때만큼 밝아야 한다.
         public const float DanceStartDepth = -1.9f;
@@ -254,12 +313,19 @@ namespace VirtualLive.Tests
                 Max = max;
             }
 
+            public float Total => Mean * Pixels;
+
             public override string ToString() => string.Format(CultureInfo.InvariantCulture,
                 "pixels {0}, mean {1:0.000}, p99 {2:0.000}, p99.9 {3:0.000}, max {4:0.000}", Pixels, Mean, P99, P999, Max);
         }
 
         // 출력 카메라로 아바타만 그린 HDR 픽셀의 최대 채널 값(조명 결과, 포스트 프로세싱 전) 분포.
-        static HdrStats AvatarHdr(StageRig rig)
+        static HdrStats AvatarHdr(StageRig rig) => Hdr(rig, avatarsOnly: true);
+
+        // 같은 방법으로 아바타를 빼고(세트만) 그린 분포. 빛 막대의 발광도 들어간다.
+        static HdrStats SetHdr(StageRig rig) => Hdr(rig, avatarsOnly: false);
+
+        static HdrStats Hdr(StageRig rig, bool avatarsOnly)
         {
             const int probeLayer = 31, width = 960, height = 540;
             var camera = rig.Director.OutputCamera;
@@ -268,7 +334,7 @@ namespace VirtualLive.Tests
                 .Select(r => (r.gameObject, r.gameObject.layer)).Distinct().ToArray();
             var (mask, post, background) = (camera.cullingMask, data.renderPostProcessing, camera.backgroundColor);
             foreach (var (go, _) in layers) go.layer = probeLayer;
-            camera.cullingMask = 1 << probeLayer;
+            camera.cullingMask = avatarsOnly ? 1 << probeLayer : mask & ~(1 << probeLayer);
             data.renderPostProcessing = false;
             camera.backgroundColor = Color.clear;
 
@@ -292,7 +358,7 @@ namespace VirtualLive.Tests
             var values = tex.GetPixels().Select(c => Mathf.Max(c.r, Mathf.Max(c.g, c.b))).Where(v => v > 0.002f)
                 .OrderBy(v => v).ToArray();
             Object.Destroy(tex);
-            Assert.That(values.Length, Is.GreaterThan(1000), "avatars not in view");
+            Assert.That(values.Length, Is.GreaterThan(1000), avatarsOnly ? "avatars not in view" : "set not in view");
             float At(float q) => values[Mathf.Min(values.Length - 1, (int)(q * values.Length))];
             return new HdrStats(values.Length, values.Average(), At(0.99f), At(0.999f), values[values.Length - 1]);
         }
