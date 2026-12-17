@@ -261,6 +261,60 @@ namespace VirtualLive.Tests
             Assert.That(section.ReopenButton.enabledSelf, Is.False);
         }
 
+        // #188 결정: 디렉터(원격 입력) 화면은 결함 칸과 소스 다시 열기 안내를 숨긴다. 오퍼레이터는 그대로다.
+        [UnityTest]
+        public IEnumerator RoleOperator_LocalInput_ShowsFaultSectionAndReopenHint()
+        {
+            var source = new BvhUdpMotionSource(port: 0, sourceId: "outside-source");
+            _disposables.Add(source);
+            StageBootstrap bootstrap = null;
+            OperatorConsole console = null;
+            yield return BuildStage("ConsoleOperatorRoleTest", source, 0, (b, c) => (bootstrap, console) = (b, c));
+
+            Assert.That(bootstrap.MotionIsRemote, Is.False, "the stage never sets it itself");
+            var faults = console.GetSection<FaultSection>();
+            Assert.That(faults.Shown, Is.True);
+            Assert.That(faults.Root.resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
+            Assert.That(faults.Control, Is.Not.Null, "the operator asks its sender");
+            var sourceSection = console.GetSection<SourceSection>();
+            Assert.That(sourceSection.ReopenShown, Is.True);
+            Assert.That(sourceSection.ReopenButton.resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
+            Assert.That(sourceSection.ReopenHintLabel, Is.EqualTo(SourceSection.ExternalHintText));
+        }
+
+        [UnityTest]
+        public IEnumerator RoleDirector_RemoteInput_HidesFaultSectionAndReopenHint()
+        {
+            var source = new BvhUdpMotionSource(port: 0, sourceId: "remote");
+            _disposables.Add(source);
+            StageBootstrap bootstrap = null;
+            OperatorConsole console = null;
+            yield return BuildStage("ConsoleDirectorRoleTest", source, 0, (b, c) => (bootstrap, console) = (b, c));
+
+            bootstrap.MotionIsRemote = true; // 역할 세션이 디렉터 무대에 켜는 표시(Fusion 없이)
+            yield return null;
+            var faults = console.GetSection<FaultSection>();
+            Assert.That(faults.Shown, Is.False);
+            Assert.That(faults.Root.resolvedStyle.display, Is.EqualTo(DisplayStyle.None));
+            Assert.That(faults.Control, Is.Null, "no socket: the director must not reach the operator's sender");
+            Assert.That(faults.Toggle(SenderFault.Dropout), Is.False);
+            var sourceSection = console.GetSection<SourceSection>();
+            Assert.That(sourceSection.ReopenShown, Is.False);
+            Assert.That(sourceSection.ReopenHintLabel, Is.Null);
+            Assert.That(sourceSection.StatusLabel, Is.EqualTo(SourceSection.TextOf(MotionSourceStatus.Waiting)), "the state is still shown");
+            console.Tick(null);
+            Assert.That(() => console.Tick(null), Is.Not.AllocatingGCMemory(), "a director tick");
+
+            // 표시를 끄면(역할 세션이 없어짐) 오퍼레이터 화면으로 돌아온다.
+            bootstrap.MotionIsRemote = false;
+            yield return null;
+            Assert.That(faults.Shown, Is.True);
+            Assert.That(faults.Root.resolvedStyle.display, Is.EqualTo(DisplayStyle.Flex));
+            Assert.That(faults.Control, Is.Not.Null);
+            Assert.That(sourceSection.ReopenShown, Is.True);
+            Assert.That(sourceSection.ReopenHintLabel, Is.EqualTo(SourceSection.ExternalHintText));
+        }
+
         [UnityTest]
         public IEnumerator Cut_ByButtonAndKeyboard_ChangesLiveShot()
         {

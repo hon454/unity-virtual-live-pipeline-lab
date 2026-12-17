@@ -172,6 +172,8 @@ namespace VirtualLive.Network.Roles
                 var impairment = request.CreateImpairment();
                 if (impairment != null) session.RemoteInput.Buffer.Impairment = impairment;
                 stage.MotionSource = session.RemoteInput;
+                // 콘솔이 결함 칸과 다시 열기 안내를 숨긴다(#188 결정): 디렉터에는 결함을 걸 송신기도 다시 열 입력도 없다.
+                stage.MotionIsRemote = true;
                 // 디렉터는 입력을 열지 않는다. 입력 고르기가 연 소스는 그 컴포넌트가 지워질 때 닫힌다.
                 if (stage.TryGetComponent(out MotionInputSelector selector)) Destroy(selector);
             }
@@ -542,7 +544,11 @@ namespace VirtualLive.Network.Roles
             ShutdownRunner();
             if (_ownsRemoteInput && RemoteInput != null)
             {
-                if (Stage != null && Stage.MotionSource == RemoteInput) Stage.MotionSource = null;
+                if (Stage != null && Stage.MotionSource == RemoteInput)
+                {
+                    Stage.MotionSource = null;
+                    Stage.MotionIsRemote = false; // 원격 입력이 없어졌다. 콘솔이 결함 칸과 다시 열기를 다시 보인다
+                }
                 RemoteInput.Dispose();
             }
             RemoteInput = null;

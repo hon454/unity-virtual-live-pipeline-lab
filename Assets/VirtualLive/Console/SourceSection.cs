@@ -39,6 +39,7 @@ namespace VirtualLive.Console
         Label _status;
         Label _hint;
         Button _reopen;
+        VisualElement _reopenRow;
         Label _switchHint;
         readonly Button[] _inputButtons = new Button[MotionInputSelector.Inputs.Length];
         readonly bool[] _shownLive = new bool[MotionInputSelector.Inputs.Length];
@@ -56,6 +57,7 @@ namespace VirtualLive.Console
         int _shownPort = -1;
         bool _shownCanReopen;
         int _shownHint = -1; // 0 = 없음, 1 = 밖에서 넣음, 2 = 콘솔에서 고름
+        bool _shownRemote;
 
         public override string Title => "입력";
 
@@ -63,6 +65,12 @@ namespace VirtualLive.Console
         public string StatusLabel => _status?.text;
 
         public Button ReopenButton => _reopen;
+
+        /// <summary>
+        /// False while the reopen button is hidden because the stage's motion is remote
+        /// (<see cref="StageBootstrap.MotionIsRemote"/>, a camera director, #188).
+        /// </summary>
+        public bool ReopenShown => _reopenRow != null && _reopenRow.style.display != DisplayStyle.None;
 
         /// <summary>The button that switches to <paramref name="input"/>, or null for an unknown name.</summary>
         public Button InputButtonOf(string input)
@@ -97,6 +105,7 @@ namespace VirtualLive.Console
             _status = AddRow(body, "상태", NoSource);
             WarmPortTexts();
             var buttons = AddButtonRow(body);
+            _reopenRow = buttons;
             _reopen = AddButton(buttons, "다시 열기", Reopen);
             _reopen.name = "reopen";
             _reopen.SetEnabled(false);
@@ -204,8 +213,15 @@ namespace VirtualLive.Console
             }
             // 다시 열기는 무대가 연 기본 입력만 한다. 입력 버튼으로 고른 입력은 입력 버튼이 열고(#182),
             // 무대 밖에서 넣은 입력은 넣은 쪽이 연다. 콘솔은 그 둘의 상태만 보인다.
+            // 원격 입력(디렉터, #188 결정)은 다시 열 입력이 없다. 버튼과 안내를 숨긴다.
+            var remote = stage != null && stage.MotionIsRemote;
+            if (!_shownAny || remote != _shownRemote)
+            {
+                _reopenRow.style.display = remote ? DisplayStyle.None : DisplayStyle.Flex;
+                _shownRemote = remote;
+            }
             var selector = Selector;
-            var hint = source == null || canReopen ? 0 : selector != null && selector.OwnedSource == source ? 2 : 1;
+            var hint = remote || source == null || canReopen ? 0 : selector != null && selector.OwnedSource == source ? 2 : 1;
             if (!_shownAny || hint != _shownHint)
             {
                 _hint.text = hint == 2 ? SelectedHintText : hint == 1 ? ExternalHintText : "";

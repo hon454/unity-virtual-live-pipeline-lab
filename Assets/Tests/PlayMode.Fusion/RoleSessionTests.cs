@@ -224,6 +224,7 @@ namespace VirtualLive.Tests
             session.enabled = false; // Start가 Photon에 붙지 않게
             Assert.That(stage.MotionSource, Is.SameAs(session.RemoteInput));
             Assert.That(stage.MotionSource.SourceId, Is.EqualTo("remote"));
+            Assert.That(stage.MotionIsRemote, Is.True, "the console hides the fault section and the reopen hint (#188)");
             yield return null;
 
             Assert.That(go.GetComponent<MotionInputSelector>() == null, Is.True, "the director has no input selector");
@@ -235,6 +236,7 @@ namespace VirtualLive.Tests
             yield return null;
             Assert.That(input.Status, Is.EqualTo(MotionSourceStatus.Stopped));
             Assert.That(stage.MotionSource, Is.Null, "the stage no longer reads a disposed input");
+            Assert.That(stage.MotionIsRemote, Is.False);
         }
 
         // 오퍼레이터는 무대의 입력을 그대로 둔다.
@@ -252,6 +254,7 @@ namespace VirtualLive.Tests
             Assert.That(stage.MotionSource, Is.SameAs(before));
             Assert.That(session.Retargeter, Is.SameAs(stage.Retargeter));
             Assert.That(session.RemoteInput, Is.Null);
+            Assert.That(stage.MotionIsRemote, Is.False, "the operator console keeps its fault section and reopen hint");
         }
     }
 }

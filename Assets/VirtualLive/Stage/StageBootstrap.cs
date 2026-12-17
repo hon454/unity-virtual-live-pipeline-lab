@@ -113,6 +113,15 @@ namespace VirtualLive.Stage
         /// </summary>
         public bool CutsLocked { get; set; }
 
+        /// <summary>
+        /// True while the stage dances to another client's poses (#188: the remote camera director,
+        /// issue #19). There is then no local input to fault or reopen, so the operator console
+        /// hides its fault section and the source section's reopen button and hint. Set by whoever
+        /// put the remote input in (the role session), never by the stage; off by default and not
+        /// saved with the scene.
+        /// </summary>
+        public bool MotionIsRemote { get; set; }
+
         /// <summary>The filter's min cutoff, beta and derivative cutoff.</summary>
         public OneEuroSettings Smoothing
         {
