@@ -19,6 +19,7 @@ flowchart LR
         Vrm --> IK["아바타별 보정(IK)<br/>LateUpdate 11500"]
         IK --> Stage["무대 카메라<br/>LateUpdate 11500, 보정 다음"]
         Stage --> Out["송출 · 지연 표시<br/>LateUpdate 12000 · 렌더 끝"]
+        Ret -. "LastFrame" .-> VmcOut["VMC 출력(기본 꺼짐)<br/>LateUpdate 12100"]
         Console["운영자 콘솔<br/>Update · 화면 왼쪽 위"] --- Stage
         Net["역할 세션<br/>Photon Fusion (계획)"] --- Stage
     end
@@ -27,6 +28,7 @@ flowchart LR
     Xs -- "UDP 9763" --> Ad
     Cam -- "UDP 39700" --> Ad
     Out -- Syphon --> OBS["OBS"]
+    VmcOut -- "UDP 39539<br/>VMC" --> VmcTool["VMC 받는 도구"]
 ```
 
 ## 코드 지도
@@ -96,7 +98,7 @@ flowchart LR
 
 ## 송출
 
-`VirtualLive.Output` 어셈블리가 무대 카메라를 Syphon으로 OBS에 보내고, 화면 오른쪽 위 구석에 지연을 표시한다. `StageOutput`(`[DefaultExecutionOrder(12000)]`, 보정과 카메라 다음) 하나가 둘을 맡고, `StageBootstrap`, `HumanoidRetargeter`와 같은 GameObject에 붙는다.
+`VirtualLive.Output` 어셈블리가 무대 카메라를 Syphon으로 OBS에 보내고, 화면 오른쪽 위 구석에 지연을 표시한다. `StageOutput`(`[DefaultExecutionOrder(12000)]`, 보정과 카메라 다음) 하나가 둘을 맡고, `StageBootstrap`, `HumanoidRetargeter`와 같은 GameObject에 붙는다. 무대가 입힌 자세를 VMC로 보내는 일은 같은 어셈블리의 다른 컴포넌트가 맡는다(아래 "VMC 출력").
 
 - **보내는 카메라:** `SourceCamera`를 비우면(기본) 무대가 `Ready`가 된 뒤 `StageCameraDirector.OutputCamera`를 쓴다. 무대를 다시 만들어 카메라가 바뀌면 Syphon 서버를 새로 연다. 무대가 준비되지 않았으면 보내지 않는다.
 - **Syphon:** 자식 GameObject의 KlakSyphon `SyphonServer`가 카메라 캡처(`CaptureMethod.Camera`)로 보낸다. 서버 이름은 기본 `VirtualLive Stage`이고 OBS의 Syphon 소스 목록에는 `[앱 이름] VirtualLive Stage`로 보인다(에디터에서는 앱 이름이 `Unity`). 해상도는 Syphon 서버를 열 때 카메라의 픽셀 크기(게임 창이나 플레이어 창)로 고정된다. 그 뒤 창 크기를 바꿔도 서버를 다시 열기 전까지는 그대로다. macOS가 아니면 경고 한 번을 찍고 보내지 않는다. 블릿 셰이더는 장면에 넣은 `SyphonResources`에서 오고, 없으면 셰이더 이름으로 찾는다(에디터만 확실하다).
@@ -105,6 +107,17 @@ flowchart LR
 - **지연 표시:** `LatencyWindow`가 최근 2초 표본의 평균과 최대를 낸다(고정 크기 링 버퍼, 할당 없음). `LatencyOverlay`(UI Toolkit `UIDocument`)가 0.25초마다 "평균", "최대"를 ms로 보인다. 최근 2초에 표본이 없으면(입력이 끊김) 값 대신 "—"를 흐린 색으로 보인다. 다른 기능은 없다([ADR-0002](Decisions/0002-visual-quality-budget.md)).
 - **UI 테마:** `Assets/VirtualLive/UI/Resources/VirtualLiveUI/`의 `Theme.tss`가 `Tokens.uss`(색, 간격, 글자 크기 변수와 Noto Sans KR)와 `Components.uss`(부품과 지연 표시)를 불러온다. 색과 간격은 `Tokens.uss`의 `--vl-*` 변수에만 둔다. 운영자 콘솔도 같은 테마를 쓴다(아래 "운영자 콘솔"). 크기는 1080p 기준 px이고 `PanelSettings`가 화면 높이에 맞춰 늘리고 줄인다.
 - **입력이 끊기면:** 메운 프레임은 표본이 아니라서 표본이 쌓이지 않을 뿐 예외는 없다. Syphon은 마지막 자세를 그린 무대를 계속 보낸다(불변식 5).
+
+### VMC 출력
+
+`VmcMotionOutput`(`[DefaultExecutionOrder(12100)]`, `StageOutput` 다음)이 무대가 입힌 자세를 VMC(OSC 1.0 over UDP)로 보내, VMC를 받는 다른 도구가 이 파이프라인의 출력을 쓸 수 있게 한다(#159). `HumanoidRetargeter`와 같은 GameObject에 붙이거나 `Retargeter`로 정한다. 무대 코드와 입력 코드는 이 컴포넌트를 모른다. 장면에는 아직 붙어 있지 않다.
+
+- **켜기:** 기본은 꺼져 있다(`Sending`). 켜면 `Host`:`Port`(기본 `127.0.0.1`:39539, IPv4 주소만)로 보낸다. 주소나 포트를 바꾸면 다음 `LateUpdate`에서 소켓을 다시 연다. IPv4 주소가 아니거나 포트가 범위 밖이면 그 값마다 경고 한 번을 찍고 보내지 않는다.
+- **보내는 프레임(이슈 #37 결정 4 "가"):** `HumanoidRetargeter.LastFrame`, 곧 클린업을 지난 표준 프레임을 리타기터가 새 프레임을 입힌 Unity 프레임(`LastAppliedUnityFrame`)마다 한 번 보낸다. 메운 프레임(`IsFilled`)도 보내서, 받는 도구에서도 입력이 끊긴 동안 마지막 자세가 남는다. 아바타별 보정(발 고정)과 UniVRM 뒤의 실제 뼈가 아니라 그 앞의 표준 프레임이다.
+- **메시지:** 프레임마다 이 순서로 `/VMC/Ext/OK 1`, `/VMC/Ext/T`(이 컴포넌트가 처음 보낸 때부터 지난 초, `MotionClock`), `/VMC/Ext/Root/Pos "root"`(원점, identity), 신뢰도가 0보다 큰 뼈마다 `HumanBodyBones` 번호 순으로 `/VMC/Ext/Bone/Pos`(이름, 위치 3, 회전 x y z w)를 보낸다. VMC에는 신뢰도 칸이 없어서 신뢰도 0인 뼈와 회전을 쓸 수 없는 뼈(0, NaN)는 뺀다. 이 메시지들을 OSC 번들(시각 태그 1 = 바로)에 차례로 담고 번들 하나가 1500바이트를 넘지 않게 나눈다. 리그 뼈 22개면 번들 2개, 55개를 모두 보내면 번들 4개다. OSC 쓰기는 VMC 어댑터의 `OscWriter`다(위 "VMC 어댑터").
+- **회전과 위치(이슈 #37 결정 2 "가"):** 송신 모델은 리타기터의 정규화 리그다. 그 뼈는 T자세에서 모두 identity이고 Transform 부모가 휴머노이드 부모라서, 표준 프레임의 정규화 로컬 회전(정규화한 값)을 그대로 `Bone/Pos` 회전으로 보낸다. Hips의 위치는 프레임의 Hips 위치(미터, 루트가 원점이라 로컬과 같다. 유한하지 않으면 마지막 유한 값)이고, 다른 뼈의 위치는 정규화 리그의 T자세 로컬 위치(리그 밖 뼈는 0)다. 그래서 이 출력을 VMC 어댑터로 받으면 같은 자세가 된다(`VmcMotionOutputTests`, 리그 뼈 22개 0.01° 안, Hips 위치 0.1 mm 안).
+- **자기에게 보내기:** 무대의 입력(`HumanoidRetargeter.Source`)이 `VmcUdpMotionSource`이고 그 포트가 보낼 포트와 같으며 보낼 주소가 이 기기(루프백, 0.0.0.0, 이 기기 네트워크 인터페이스의 주소)이면, 무대가 자기 출력을 다시 받게 된다. 그동안은 보내지 않고(`IsSelfLoop`), 그런 상태가 시작될 때 경고 한 번을 찍는다. 다른 포트로 바꾸면 다시 보낸다.
+- **소켓, 예외, 할당:** 소켓은 블록하지 않고 받는 쪽 주소에 connect한 UDP다. 보내기는 `SocketError`를 돌려주는 오버로드라 받는 쪽이 없어도(ICMP 거부) 예외 없이 `SendErrorCount`만 늘고, 그 데이터그램은 버린다. OSC 버퍼와 데이터그램 버퍼, 뼈 이름과 메시지 크기는 미리 만들어 한 프레임 보내기가 할당하지 않는다(불변식 5, `VmcMotionOutputTests`). 끄거나 컴포넌트가 꺼지거나 파괴되면 소켓을 닫는다.
 
 ## 운영자 콘솔
 
@@ -133,6 +146,7 @@ flowchart LR
 | 아바타별 보정(IK) | `LateUpdate`(11500), `StageLateUpdate`. 기본은 발 고정(`FootLockCorrection`) | t3 |
 | 카메라 | `LateUpdate`(11500), 같은 `StageLateUpdate`에서 보정 다음(`CinemachineBrain.ManualUpdate`). 소품이 생기면 이 자리다 | |
 | 송출 준비 | `LateUpdate`(12000), `StageOutput`(보낼 카메라 잇기, 지연 표시 갱신) | |
+| VMC 출력(기본 꺼짐) | `LateUpdate`(12100), `VmcMotionOutput`. 이 프레임에 리타기터가 입힌 표준 프레임(`LastFrame`)을 UDP로 보낸다 | |
 | 렌더, 송출 | 송출 카메라의 렌더 끝(`endCameraRendering`) | t4 |
 
 스크립트 실행 순서는 `DefaultExecutionOrder`로 고정한다. 카메라만은 브레인의 실행 순서(패키지가 정한 100)를 쓰지 않고 `StageLateUpdate`가 직접 부른다. PlayMode 테스트(`StageOrderTests`)가 한 프레임 안에서 리타기팅 → UniVRM의 실제 뼈 쓰기 → 아바타마다 보정 → 카메라 → 렌더(t4)의 순서와 t2 < t3 < t4를 확인한다. 시각의 정의는 [measurement.md](Guides/measurement.md)에 있다.
@@ -285,7 +299,7 @@ UDP로 받는 어댑터는 `VirtualLive.Input.Udp`의 `UdpFrameReceiver<TFrame>`
 `VirtualLive.Input.Vmc`의 두 파일이 VMC 프로토콜(OSC 1.0 over UDP)의 자세 메시지를 표준 모션 프레임으로 바꾼다(#158). `Vmc/VmcOsc.cs`는 OSC 읽기·쓰기이고(이슈 #37 결정 1 "가", 라이브러리를 쓰지 않는다), `Vmc/VmcUdpMotionSource.cs`가 어댑터다. 공통 UDP 코드, 표준 프레임, BVH·MVN 어댑터, 클린업, 리타기팅, 무대는 고치지 않았다(불변식 1). VMC 주소와 뼈 이름에 관한 지식은 이 두 파일 밖으로 나가지 않는다(불변식 2).
 
 - `VmcUdpMotionSource`(`IMotionSource`): 공통 수신기를 하나 들고(기본 포트 39539, 소스 ID `vmc`, 끊김 0.25초) 데이터그램 처리기만 더한다. 받는 주소는 기본 루프백이고 생성자의 `address`로 바꾼다(다른 기기의 도구에서 받으려면 `IPAddress.Any`). 변환은 메인 스레드의 `TryReadLatest`에서 한다.
-- `VmcOsc`(수신 스레드): 메시지와 번들(중첩 포함, 깊이 8까지)을 할당 없이 푼다. 주소(`/`로 시작)와 형식 태그(`,`로 시작) 문자열의 NUL 끝과 4바이트 패딩, 알려진 형식 태그(`i f s S b h t d T F N I`), 인자 길이가 메시지 길이와 꼭 맞는지를 본다. 틀린 메시지는 그것만 버린다. 번들 원소 크기가 0 이하, 4의 배수가 아님, 번들 밖으로 나감이면 그 번들의 나머지를 버린다(앞 원소는 이미 쓴다). 깊이 8을 넘는 번들은 버린다. `OscWriter`는 고정 버퍼에 메시지와 번들을 쓴다(테스트, 이후 VMC 출력 #159).
+- `VmcOsc`(수신 스레드): 메시지와 번들(중첩 포함, 깊이 8까지)을 할당 없이 푼다. 주소(`/`로 시작)와 형식 태그(`,`로 시작) 문자열의 NUL 끝과 4바이트 패딩, 알려진 형식 태그(`i f s S b h t d T F N I`), 인자 길이가 메시지 길이와 꼭 맞는지를 본다. 틀린 메시지는 그것만 버린다. 번들 원소 크기가 0 이하, 4의 배수가 아님, 번들 밖으로 나감이면 그 번들의 나머지를 버린다(앞 원소는 이미 쓴다). 깊이 8을 넘는 번들은 버린다. `OscWriter`는 고정 버퍼에 메시지와 번들을 쓴다(테스트, 위 "송출"의 "VMC 출력").
 - `VmcPoseState`(수신 스레드): 데이터그램 사이에 자세를 쌓아 두고, 쓸 수 있는 메시지가 하나라도 든 데이터그램이 끝날 때마다 그 상태를 프레임 버퍼(`VmcFrame`)에 복사해 `UsableFrame`으로 낸다. 쓸 수 있는 메시지가 없는 데이터그램(`/VMC/Ext/OK`, `/VMC/Ext/T`만 있거나 깨진 것)은 `Ignored`다.
 - `VmcFrameConverter`(메인 스레드): 표준 프레임을 채운다. EditMode에서 따로 테스트한다.
 
@@ -323,4 +337,5 @@ PR 검증과 마일스톤 검토의 기준이다. 어기는 PR은 반려한다.
 | 웹캠 추적기 → Unity | UDP webcam stream(`VLWC`, 버전 1, 위 "UDP 패킷", 기본 39700 가안). MediaPipe Pose Landmarker 세계 좌표 33점과 visibility·presence, Face Landmarker 블렌드셰이프 52개와 얼굴 변환 행렬을 그대로 보낸다. 매핑과 좌표계 변환은 어댑터가 한다 | `Tools/webcam_tracker.py`, `Tools/webcam_stream.py`, `Tools/fetch_webcam_models.py`, 합성 고정값(`Assets/Tests/EditMode/Fixtures/make_webcam_fixture.py`) 있음. 이 맥에서 실제 카메라로 돌리기 (계획, 이슈 #167), 웹캠 어댑터 (계획, 이슈 #168) |
 | 운영자 콘솔 → 녹화 모캡 송신기 | 결함 제어. 루프백 UDP(기본 39601, `--control-port`)에 ASCII 명령 한 줄, 응답 한 줄(위 "UDP 패킷"의 결함 켜기·끄기, "운영자 콘솔"의 결함 칸) | `SenderFaultControl`, `Tools/sender_control.py` 있음 |
 | Unity → OBS | Syphon(KlakSyphon), 무대 카메라만(아래 "송출") | `StageOutput` 있음. 같은 프로세스의 Syphon 클라이언트로 받는 테스트 있음 |
+| Unity → VMC 받는 도구 | OSC 1.0 over UDP(기본 127.0.0.1:39539, 기본 꺼짐). 리타기터가 입힌 Unity 프레임마다 `/VMC/Ext/OK 1`, `/VMC/Ext/T`, `/VMC/Ext/Root/Pos`, 신뢰도가 있는 뼈마다 `/VMC/Ext/Bone/Pos`(`HumanBodyBones` 이름, 정규화 로컬 회전)를 1500바이트 이하 번들 여러 개로 보낸다(위 "송출"의 "VMC 출력") | `VmcMotionOutput` 있음. VMC 어댑터로 되받아 같은 자세인지 보는 테스트 있음. 장면에는 없음 |
 | 무대 클라이언트 ↔ 원격 클라이언트(같은 맥, Photon 클라우드 경유) | Photon Fusion 2, 포즈 패킷 직접 설계 | (계획) |
