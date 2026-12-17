@@ -9,6 +9,11 @@ namespace VirtualLive.Console
     /// sender through its control port (<see cref="SenderFaultControl"/>, Tools/sender_control.py). The
     /// faults stay in the sender; the console only asks. Buttons show the state the sender last reported
     /// (highlighted = on) and are disabled while the sender does not respond, which the section says.
+    /// <para>
+    /// <see cref="ControlPort"/> 0 means the input has no fault control at all (a live tracker, not a
+    /// sender): the section opens no socket, disables the buttons and says
+    /// <see cref="NoFaultControlText"/> instead of "응답 없음" and the sender hint.
+    /// </para>
     /// </summary>
     public sealed class FaultSection : ConsoleSection
     {
@@ -25,6 +30,8 @@ namespace VirtualLive.Console
         public const string RespondingText = "응답함";
         public const string NotRespondingText = "응답 없음";
         public const string NoSocketText = "제어 소켓 없음";
+        public const string NoControlText = "없음";
+        public const string NoFaultControlText = "이 입력에는 결함 제어가 없다";
         static readonly string[] StatusText = { WaitingText, RespondingText, NotRespondingText, NoSocketText };
         static readonly string[] StatusClass =
             { "vl-status--waiting", "vl-status--receiving", "vl-status--stalled", "vl-status--stopped" };
@@ -47,7 +54,10 @@ namespace VirtualLive.Console
 
         public override string Title => "결함 (송신기)";
 
-        /// <summary>The sender's control port on 127.0.0.1. Changing it reconnects.</summary>
+        /// <summary>
+        /// The sender's control port on 127.0.0.1. Changing it reconnects. 0 (or less) means the input
+        /// has no fault control: no socket, buttons off, <see cref="NoFaultControlText"/> shown.
+        /// </summary>
         public int ControlPort
         {
             get => _controlPort;
@@ -79,6 +89,12 @@ namespace VirtualLive.Console
         /// <summary>The sender state text shown now (for tests).</summary>
         public string StatusLabel => _status?.text;
 
+        /// <summary>The caption under the buttons, or null when it is hidden (for tests).</summary>
+        public string HintLabel => _hint != null && _hint.style.display != DisplayStyle.None ? _hint.text : null;
+
+        /// <summary>False when <see cref="ControlPort"/> is 0: this input has no fault control.</summary>
+        public bool HasFaultControl => _controlPort > 0;
+
         /// <summary>The button of <paramref name="fault"/>.</summary>
         public Button ButtonOf(SenderFault fault) => _buttons[(int)fault];
 
@@ -109,6 +125,11 @@ namespace VirtualLive.Console
             _control?.Dispose();
             _control = null;
             if (_status == null) return; // 아직 만들지 않았다. Build에서 연다
+            if (!HasFaultControl)
+            {
+                ShowNoFaultControl();
+                return;
+            }
             _control = new SenderFaultControl(_controlPort) { PollInterval = _pollInterval, Timeout = _timeout };
             if (!_control.IsOpen) Debug.LogWarning($"[Console] cannot open the fault control socket: {_control.OpenError}");
             _shownReplies = -1; // 버튼을 새 연결의 상태로 다시 맞춘다. 상태 글은 바뀌면 Refresh가 클래스까지 바꾼다
@@ -125,6 +146,27 @@ namespace VirtualLive.Console
             var now = Now;
             if (control == null || !control.IsResponding(now) || !control.IsAvailable(fault)) return false;
             return control.Set(fault, !control.IsEnabled(fault), now);
+        }
+
+        // 결함 제어가 없는 입력(추적기): 소켓을 열지 않고, 버튼을 끄고, 그렇다고 적는다.
+        void ShowNoFaultControl()
+        {
+            if (_shownStatus >= 0) _status.RemoveFromClassList(StatusClass[_shownStatus]);
+            _status.text = NoControlText;
+            _port.text = NoControlText;
+            _hint.text = NoFaultControlText;
+            _hint.style.display = DisplayStyle.Flex;
+            for (var i = 0; i < Faults.Length; i++)
+            {
+                _buttons[i].SetEnabled(false);
+                _buttons[i].EnableInClassList(LiveClass, false);
+                _shownEnabled[i] = false;
+                _shownLive[i] = false;
+            }
+            // 나중에 포트를 다시 주면 Refresh가 상태, 포트, 버튼을 처음부터 다시 맞춘다
+            _shownStatus = -1;
+            _shownPort = -1;
+            _shownReplies = -1;
         }
 
         public override void Refresh()
