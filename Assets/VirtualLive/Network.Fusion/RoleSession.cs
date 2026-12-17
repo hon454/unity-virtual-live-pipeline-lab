@@ -180,6 +180,9 @@ namespace VirtualLive.Network.Roles
                 stage.MotionSource = session.RemoteInput;
                 // 콘솔이 결함 칸과 다시 열기 안내를 숨긴다(#188 결정): 디렉터에는 결함을 걸 송신기도 다시 열 입력도 없다.
                 stage.MotionIsRemote = true;
+                // 디렉터 무대에서는 사람이 컷을 쥔다: 클립 경계에서 스스로 컷하지 않는다(#205, PR #209 결정). 그 컷이
+                // 오퍼레이터에게도 가서 아무도 고르지 않은 구도가 송출에 나가기 때문이다. 콘솔의 카메라 칸은 그대로 켜져 있다.
+                stage.BoundaryCuts = false;
                 // 디렉터는 입력을 열지 않는다. 입력 고르기가 연 소스는 그 컴포넌트가 지워질 때 닫힌다.
                 if (stage.TryGetComponent(out MotionInputSelector selector)) Destroy(selector);
             }
@@ -562,6 +565,7 @@ namespace VirtualLive.Network.Roles
                     Stage.MotionSource = null;
                     Stage.MotionIsRemote = false; // 원격 입력이 없어졌다. 콘솔이 결함 칸과 다시 열기를 다시 보인다
                 }
+                if (Stage != null) Stage.BoundaryCuts = true; // 디렉터 역할이 끝났다: 무대가 다시 경계에서 컷한다
                 RemoteInput.Dispose();
             }
             RemoteInput = null;

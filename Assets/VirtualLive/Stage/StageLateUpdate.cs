@@ -48,7 +48,7 @@ namespace VirtualLive.Stage
     /// one (<see cref="MotionCleanup.IsHipsJump"/>, the same rule cleanup uses not to blend it), the
     /// sender has moved to the next clip at that clip's own place. In that Unity frame the correction
     /// is reset (<see cref="IAvatarCorrection.ResetState"/>) before it runs, and unless
-    /// <see cref="CutsLocked"/> the stage cuts to another shot (<see cref="BoundaryShot"/>) before the
+    /// <see cref="CutsLocked"/> is set or <see cref="BoundaryCuts"/> is off the stage cuts to another shot (<see cref="BoundaryShot"/>) before the
     /// brain updates, so the jump is hidden by the cut. At most one such cut per
     /// <see cref="BoundaryCutCooldownSeconds"/>: an input that spreads one jump over two frames
     /// (the remote stage's interpolation) cuts once.
@@ -105,6 +105,12 @@ namespace VirtualLive.Stage
         /// clip boundary then only resets the correction and does not cut.
         /// </summary>
         public bool CutsLocked { get; set; }
+
+        /// <summary>
+        /// Whether a clip boundary cuts (<see cref="StageBootstrap.BoundaryCuts"/>). Off on the remote
+        /// camera director's stage, where a person holds the cuts; the correction still resets.
+        /// </summary>
+        public bool BoundaryCuts { get; set; } = true;
 
         /// <summary>Clip boundaries (hips jumps in the applied frames) seen so far.</summary>
         public int BoundaryCount { get; private set; }
@@ -218,8 +224,9 @@ namespace VirtualLive.Stage
                     Debug.LogException(e, this);
                 }
             }
-            // 디렉터가 컷을 쥐고 있으면(#187) 무대는 스스로 컷하지 않는다. 점프는 컷 없이 보인다.
-            if (CutsLocked) return;
+            // 디렉터가 컷을 쥐고 있으면(#187) 오퍼레이터 무대도(CutsLocked), 사람이 컷을 쥔 디렉터 무대도(BoundaryCuts 끔)
+            // 스스로 컷하지 않는다(PR #209 결정). 점프는 컷 없이 보인다.
+            if (CutsLocked || !BoundaryCuts) return;
             var now = Time.unscaledTimeAsDouble;
             if (now - _lastBoundaryCutTime < BoundaryCutCooldownSeconds) return;
             var director = _rig.Director;

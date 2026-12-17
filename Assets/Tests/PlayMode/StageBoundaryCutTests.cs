@@ -18,7 +18,8 @@ namespace VirtualLive.Tests
 {
     // 클립 경계의 컷(#205). 송신기는 다음 클립을 그 클립 자기 자리에서 시작하고, 무대는 입힌 프레임의 엉덩이가 한
     // 프레임에 멀리 뛴 것을 보고 같은 Unity 프레임에 구도를 바꾸고 발 고정을 처음부터 시작한다. 아바타는 미끄러지지
-    // 않고 그 프레임에 새 자리에 선다. 디렉터가 컷을 쥐고 있으면(#187) 구도는 그대로다.
+    // 않고 그 프레임에 새 자리에 선다. 디렉터가 컷을 쥐고 있으면(#187, 오퍼레이터 무대의 CutsLocked) 구도는 그대로고,
+    // 사람이 컷을 쥔 디렉터 무대(BoundaryCuts 끔, PR #209 결정)도 그대로다. 두 경우 모두 발 고정은 처음부터 시작한다.
     public sealed class StageBoundaryCutTests
     {
         // 긴 클립 끝 → 짧은 클립 처음처럼 2.7 m 옆으로 뛴다.
@@ -121,7 +122,8 @@ namespace VirtualLive.Tests
 
         static Vector2 Flat(Vector3 v) => new Vector2(v.x, v.z);
 
-        IEnumerator BuildStage(bool cutsLocked, StandingSource source, System.Action<StageBootstrap> built)
+        // free: 혼자 도는 무대. locked: 디렉터가 컷을 쥔 오퍼레이터 무대. director: 사람이 컷을 쥔 디렉터 무대.
+        IEnumerator BuildStage(string mode, StandingSource source, System.Action<StageBootstrap> built)
         {
             var host = new GameObject("StageBoundaryCutTest");
             _objects.Add(host);
@@ -129,18 +131,21 @@ namespace VirtualLive.Tests
             bootstrap.BuildOnStart = false;
             PlayModeTestSupport.IgnoreIfStageAvatarsMissing(bootstrap);
             bootstrap.MotionSource = source;
-            bootstrap.CutsLocked = cutsLocked;
+            bootstrap.CutsLocked = mode == "locked";
             yield return bootstrap.Build();
+            if (mode == "director") bootstrap.BoundaryCuts = false; // Build 뒤에 꺼도 무대에 닿는다
             Assert.That(bootstrap.Status, Is.EqualTo(StageStatus.Ready));
             built(bootstrap);
         }
 
         [UnityTest]
-        public IEnumerator HipsJump_CutsInTheSameFrame_AndAvatarsStandAtTheNewPlace([Values(false, true)] bool cutsLocked)
+        public IEnumerator HipsJump_CutsInTheSameFrame_AndAvatarsStandAtTheNewPlace([Values("free", "locked", "director")] string mode)
         {
             var source = new StandingSource();
             StageBootstrap bootstrap = null;
-            yield return BuildStage(cutsLocked, source, b => bootstrap = b);
+            yield return BuildStage(mode, source, b => bootstrap = b);
+            var noCut = mode != "free"; // 스스로 컷하지 않는 두 경우
+            Assert.That(bootstrap.CutsLocked, Is.EqualTo(mode == "locked"), "the director's stage keeps its console's camera buttons");
             var avatars = bootstrap.Rig.Avatars;
             var late = bootstrap.Rig.LateStep;
             var director = bootstrap.Director;
@@ -165,12 +170,12 @@ namespace VirtualLive.Tests
             Assert.That(late.BoundaryCount, Is.EqualTo(1));
             Assert.That(late.LastBoundaryUnityFrame, Is.EqualTo(jumpFrame), "the boundary is seen in the Unity frame of the jump");
 
-            var expected = cutsLocked ? startShot : StageLateUpdate.BoundaryShot(director, startShot);
+            var expected = noCut ? startShot : StageLateUpdate.BoundaryShot(director, startShot);
             Assert.That(after.Shot[jump - 1], Is.EqualTo(startShot));
-            Assert.That(after.Shot[jump], Is.EqualTo(expected), cutsLocked ? "locked: the stage does not cut" : "cut in the jump frame");
+            Assert.That(after.Shot[jump], Is.EqualTo(expected), noCut ? $"{mode}: the stage does not cut" : "cut in the jump frame");
             Assert.That(after.OnAir[jump], Is.True, "the brain shows that shot in the jump frame (rendered with it)");
-            Assert.That(late.BoundaryCutCount, Is.EqualTo(cutsLocked ? 0 : 1));
-            if (!cutsLocked) Assert.That(expected, Is.Not.EqualTo(startShot));
+            Assert.That(late.BoundaryCutCount, Is.EqualTo(noCut ? 0 : 1));
+            if (!noCut) Assert.That(expected, Is.Not.EqualTo(startShot));
             Assert.That(after.Shot.Skip(jump).All(s => s == expected), Is.True, "no further cut while standing at the new place");
 
             // 미끄러짐 없이 그 프레임에 새 자리에 선다: 점프 프레임부터 1초 동안 엉덩이가 옆으로 1 cm 넘게 움직이지 않는다.
@@ -188,7 +193,7 @@ namespace VirtualLive.Tests
                 for (var a = 0; a < avatars.Count; a++)
                     worstDrop = Mathf.Max(worstDrop, Mathf.Abs(after.Hips[f][a].y - before.HipsHeight[f][a]));
             var worstSpread = after.FootSpread.Skip(jump).Max();
-            Debug.Log($"[boundary-cut] locked={cutsLocked}: hips jumped {jumpDistance:0.00} m in Unity frame {jumpFrame}, " +
+            Debug.Log($"[boundary-cut] {mode}: hips jumped {jumpDistance:0.00} m in Unity frame {jumpFrame}, " +
                       $"shot {after.Shot[jump - 1]} -> {after.Shot[jump]}, slide after {worstSlide * 100f:0.00} cm, " +
                       $"hips height changed by the correction {worstDrop * 100f:0.00} cm, feet at most {worstSpread:0.00} m from the hips");
             Assert.That(jumpDistance, Is.GreaterThan(1.5f), "the avatars moved in the jump frame");
@@ -202,14 +207,14 @@ namespace VirtualLive.Tests
             yield return null;
             yield return null;
             Assert.That(late.BoundaryCount, Is.EqualTo(2));
-            var second = cutsLocked ? startShot : StageLateUpdate.BoundaryShot(director, expected);
-            Assert.That(late.BoundaryCutCount, Is.EqualTo(cutsLocked ? 0 : 2), "a boundary more than a second later cuts again");
+            var second = noCut ? startShot : StageLateUpdate.BoundaryShot(director, expected);
+            Assert.That(late.BoundaryCutCount, Is.EqualTo(noCut ? 0 : 2), "a boundary more than a second later cuts again");
             Assert.That(director.CurrentShot, Is.EqualTo(second));
             source.Hips = HipsAfter;
             yield return null;
             yield return null;
             Assert.That(late.BoundaryCount, Is.EqualTo(3));
-            Assert.That(late.BoundaryCutCount, Is.EqualTo(cutsLocked ? 0 : 2), "within a second of the last cut: no cut");
+            Assert.That(late.BoundaryCutCount, Is.EqualTo(noCut ? 0 : 2), "within a second of the last cut: no cut");
             Assert.That(director.CurrentShot, Is.EqualTo(second));
         }
 
@@ -281,7 +286,7 @@ namespace VirtualLive.Tests
         {
             var source = new StandingSource();
             StageBootstrap bootstrap = null;
-            yield return BuildStage(false, source, b => bootstrap = b);
+            yield return BuildStage("free", source, b => bootstrap = b);
             for (var i = 0; i < 10; i++) yield return null;
             var late = bootstrap.Rig.LateStep;
             late.enabled = false; // LateUpdate 대신 Tick을 직접 부른다. 아래는 yield 없이 한 Unity 프레임 안이다
