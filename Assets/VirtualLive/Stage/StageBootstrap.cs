@@ -210,7 +210,7 @@ namespace VirtualLive.Stage
         public string AvatarDirectory
         {
             get => string.IsNullOrEmpty(avatarDirectory)
-                ? Path.Combine(Application.dataPath, StageLayout.DefaultAvatarDirectory)
+                ? StageLayout.ResolveAvatarDirectory(System.Environment.GetCommandLineArgs(), Application.dataPath)
                 : avatarDirectory;
             set => avatarDirectory = value;
         }
@@ -235,8 +235,11 @@ namespace VirtualLive.Stage
             var missing = MissingAvatarFiles();
             if (missing != null)
             {
-                Debug.LogWarning($"[Stage] avatar files missing in {AvatarDirectory}: {missing}. " +
-                                 $"Run `{StageLayout.FetchCommand}` from the project root, then press Play again.");
+                Debug.LogWarning(Application.isEditor
+                    ? $"[Stage] avatar files missing in {AvatarDirectory}: {missing}. " +
+                      $"Run `{StageLayout.FetchCommand}` from the project root, then press Play again."
+                    : $"[Stage] avatar files missing in {AvatarDirectory}: {missing}. " +
+                      $"Start the app with `{StageLayout.AvatarDirectoryArgument} <folder with the .vrm files>`.");
                 Status = StageStatus.MissingAvatars;
                 yield break;
             }

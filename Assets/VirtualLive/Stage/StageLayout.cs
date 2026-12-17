@@ -1,3 +1,4 @@
+using System.IO;
 using UnityEngine;
 
 namespace VirtualLive.Stage
@@ -87,6 +88,21 @@ namespace VirtualLive.Stage
         public const string RootName = "VirtualLiveStage";
         public const string FetchCommand = "python3 Tools/fetch_avatars.py";
         public const string DefaultAvatarDirectory = "Avatars/Downloaded"; // Application.dataPath 기준
+        // 빌드한 앱에는 아바타가 들어 있지 않다(재배포 조건이 분명하지 않은 샘플). 앱을 띄울 때 이 인자로 폴더를 준다.
+        public const string AvatarDirectoryArgument = "-avatarDirectory";
+
+        /// <summary>
+        /// The avatar folder: the value after <see cref="AvatarDirectoryArgument"/> in the command line,
+        /// else <see cref="DefaultAvatarDirectory"/> under <paramref name="dataPath"/>.
+        /// </summary>
+        public static string ResolveAvatarDirectory(string[] args, string dataPath)
+        {
+            if (args != null)
+                for (var i = 0; i + 1 < args.Length; i++)
+                    if (args[i] == AvatarDirectoryArgument && !string.IsNullOrEmpty(args[i + 1]))
+                        return args[i + 1];
+            return Path.Combine(dataPath, DefaultAvatarDirectory);
+        }
 
         // #7 결정(2026-12-16 다시 엶): VRoid AvatarSample A(1.558 m)와 C(1.767 m). 키가 21 cm 달라
         // 스케일을 걸지 않는다. 화면 왼쪽(+X)에 키 큰 C를 세운다. 간격 1.7 m는 두 사람의 팔 길이(T자세 폭 평균 약 1.66 m)만큼이다.

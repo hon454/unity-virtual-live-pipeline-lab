@@ -27,9 +27,9 @@
 | Unity Test Framework | 1.9.0 | 에디터 내장 버전 | 통과 | | 2026-12-16 |
 
 - UniVRM 불러오기 테스트는 받은 샘플을 쓴다. 먼저 `python3 Tools/fetch_avatars.py`를 실행하고, 샘플이 없으면 그 테스트는 건너뛴다(Ignored). URP 프로젝트에서는 MToon이 `VRM10/Universal Render Pipeline/MToon10` 셰이더로 자동으로 바뀐다.
-- 무대 아바타는 불러올 때 MToon10에서 Unity Toon Shader로 바뀐다(`StageAvatarLoader`, #131). 그래서 `MToonOutlineRenderFeature`는 `PC_Renderer`, `Mobile_Renderer`에서 뗐다(메뉴 `VirtualLive/Stage/Remove MToon Outline Feature`, batch 모드: `-executeMethod VirtualLive.Editor.StageEditorSetup.RemoveOutlineFeature`). UniVRM 기본 경로로 불러온 MToon10 아바타(`AvatarPackageSmokeTests`의 Seed-san)는 이제 외곽선이 그려지지 않는다.
+- 무대 아바타는 불러올 때 MToon10에서 Unity Toon Shader로 바뀐다(`StageAvatarLoader`, #131). 그래서 `MToonOutlineRenderFeature`는 `PC_Renderer`, `Mobile_Renderer`에서 뗐다(뗀 메뉴는 할 일이 끝나 #30에서 지웠다). UniVRM 기본 경로로 불러온 MToon10 아바타(`AvatarPackageSmokeTests`의 Seed-san)는 이제 외곽선이 그려지지 않는다.
 - UTS 외곽선은 URP Depth Priming이 꺼져 있어야 보인다([Known issues](https://github.com/Unity-Technologies/com.unity.toonshader/blob/master/com.unity.toonshader/Documentation~/Known-issue.md)). 두 렌더러 모두 `m_DepthPrimingMode: 0`(꺼짐)이고 `StageTests`가 확인한다.
-- UTS 셰이더는 코드가 이름(`Toon/Toon`)으로 찾는다. 에디터에서는 늘 찾지만, 맥용 빌드(M4)에서는 셰이더와 쓰는 키워드 변형이 빌드에 들어가게 해야 한다(아직 확인 안 함).
+- UTS 셰이더는 코드가 이름(`Toon/Toon`)으로, UniVRM은 MToon10을 이름으로 찾는다. 빌드에는 `Assets/VirtualLive/Stage/Resources/ShaderKeep/`의 재질이 두 셰이더와 쓰는 키워드 변형을, 세트 재질의 틀(URP Lit)과 함께 남긴다. 변환기의 키워드를 바꾸면 메뉴 `VirtualLive/Build/Write Shader Keep Materials`(batch 모드: `-executeMethod VirtualLive.Editor.PlayerBuild.WriteShaderKeepMaterials`)로 다시 쓴다. 맞지 않으면 `PlayerBuildTests`가 깨지고 빌드가 멈춘다.
 - UniVRM은 VRM 1.0 패키지(`com.vrmc.vrm`)만 넣었다. VRM 0.x 파일도 이 패키지가 불러올 때 1.0으로 바꾼다. 0.x 전용 `com.vrmc.univrm`은 넣지 않았다.
 - Photon Fusion 2.1.4의 요구 사항에는 Unity 6.3.x까지만 적혀 있지만([SDK 다운로드](https://doc.photonengine.com/fusion/current/getting-started/sdk-download)) 6.7에서 컴파일과 Single 모드 실행을 확인했다. Shared 모드는 무료 등급 App ID로 Photon 서버(리전 kr)에 붙어 5초 안에 시작하고 틱이 진행되는 것을 확인했다(`NetworkSharedSmokeTests`, 에디터에서 실행). 이 테스트는 로컬 `PhotonAppSettings`에 App ID가 없으면 건너뛴다. Host 모드는 확인하지 않았다.
 - Fusion SDK는 Photon에 로그인한 브라우저로만 받을 수 있다. 로그인 없이 받으면 HTML 페이지가 온다.
@@ -42,7 +42,7 @@
 - KlakSyphon의 `SyphonServer`는 프레임 끝(`WaitForEndOfFrame`)에 텍스처를 게시한다. batch 모드(`unity test`)에서는 프레임 끝이 오지 않고 카메라도 그려지지 않는다. 그래서 `StageOutputTests`는 카메라를 직접 그리고 게시를 내부 필드(`SyphonServer._plugin`)로 부른다. 패키지를 올리면 이 테스트부터 확인한다.
 - `SyphonClient.ServerName`에 이름만 주면 앱 이름으로 읽힌다. 서버를 고를 때는 `SyphonServerDirectory`가 주는 "앱 이름/서버 이름"을 쓴다.
 - batch 모드는 UI Toolkit 패널도 그리지 않는다. 지연 표시의 기록 이미지는 테스트가 내부 함수(`UIElementsRuntimeUtility.RepaintPanels`, `RenderOffscreenPanels`)로 RenderTexture 패널을 그려 만든다. 함수가 없어지면 그 테스트는 건너뛴다.
-- OBS에서 받기: 소스 추가 → Syphon 클라이언트 → 서버 `[Unity] VirtualLive Stage`(빌드에서는 앱 이름). 무대 장면을 Play하면 서버가 생긴다.
+- OBS에서 받기: 소스 추가 → Syphon 클라이언트 → 서버 `[Unity] VirtualLive Stage`(빌드에서는 앱 이름 `VirtualLive`). 무대 장면을 Play하면 서버가 생긴다.
 
 ## 명령
 
@@ -72,6 +72,8 @@
 | 클린업 지연(t1 → t2) 표(실시간 송신기 15조합, batch 모드, 에디터가 닫혀 있을 때, 기록은 main 체크아웃에서만) | `python3 Tools/measure_cleanup_latency.py --label <실행 라벨> [--port P] [--target-fps N] [--kinds ...] [--settings off fill filter] [--count N]` |
 | 발 고정 전후 비교 표와 그림(에디터가 닫혀 있을 때) | `python3 Tools/make_fault_recordings.py --seed 12 --start 3700 --count 800 --kinds none mixed --out-dir Logs/foot-lock --label <실행 라벨>`, 그다음 `unity test --mode PlayMode --filter FootLockComparison_SameRecording_WritesTable -o Logs/foot-lock/results.xml .`(그림은 `--filter Evidence_FootLock_RendersOffAndOnFrames`) |
 | 콘솔 스위치 튐 표와 그림(에디터가 닫혀 있을 때) | `python3 Tools/make_fault_recordings.py --seed 12 --start 3800 --count 360 --kinds mixed --out-dir Logs/console-toggles --label <실행 라벨>`, 그다음 `unity test --mode PlayMode --filter ConsoleToggles_SameRecording_DoNotPop -o Logs/console-toggles/results.xml .`(그림은 `--filter Evidence_ConsoleToggles_RendersFrames`) |
+| 맥용 플레이어 빌드(에디터가 닫혀 있을 때, `Builds/macOS/VirtualLive.app`, 커밋 안 함) | `/Applications/Unity/Hub/Editor/6000.7.0f1/Unity.app/Contents/MacOS/Unity -batchmode -nographics -quit -projectPath "$PWD" -buildTarget OSXUniversal -executeMethod VirtualLive.Editor.PlayerBuild.BuildMac -logFile Logs/build-mac.log`(에디터 메뉴 `VirtualLive/Build/Build macOS Player`) |
+| 빌드한 앱 띄우기(아바타는 앱에 없어 폴더를 준다) | `Builds/macOS/VirtualLive.app/Contents/MacOS/VirtualLive -avatarDirectory "$PWD/Assets/Avatars/Downloaded"`, 송신기는 따로 `python3 Tools/bvh_udp_sender.py` |
 | Photon Fusion SDK 넣기(에디터가 닫혀 있을 때) | `Tools/import_photon_fusion.sh <받은 .unitypackage>` |
 
 - `unity open`으로 창이 있는 에디터를 처음 열면 Unity Editor Software Terms 창에서 멈춘다. 사람이 에디터 창에서 한 번 동의하면 그 뒤로는 묻지 않는다. `--batchmode`로 연 에디터는 이 창 없이 열린다.

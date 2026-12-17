@@ -91,9 +91,7 @@ namespace VirtualLive.Stage
 
             const int barCount = 7;
             var barMaterial = NewLit(assets, Color.black, 0.2f);
-            barMaterial.EnableKeyword("_EMISSION");
-            barMaterial.SetColor("_EmissionColor", StageLayout.LightBarColor * StageLayout.LightBarIntensity);
-            barMaterial.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+            SetLightBar(barMaterial);
             for (var i = 0; i < barCount; i++)
             {
                 var bar = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -123,12 +121,31 @@ namespace VirtualLive.Stage
             return go;
         }
 
-        // 기본 도형에 붙는 URP Lit 재질을 복제한다. Shader.Find에 기대지 않는다.
+        // 세트 재질의 틀(URP Lit). 에디터에서 기본 도형에 붙는 URP 기본 재질을 복제해 Resources에 둔 것이다(#30).
+        // 플레이어에서는 기본 도형에 URP 재질이 붙지 않아(빌트인 기본 재질) 화면이 마젠타가 되므로 틀을 Resources에서 읽는다.
+        // 틀이 없으면(에디터에서 아직 쓰지 않았을 때) 예전처럼 기본 도형의 재질을 복제한다. Shader.Find에 기대지 않는다.
+        public const string LitTemplateResource = "ShaderKeep/StageLit";
+
         static Material NewLit(StageRuntimeAssets assets, Color color, float smoothness)
         {
-            var probe = GameObject.CreatePrimitive(PrimitiveType.Quad);
-            var material = new Material(probe.GetComponent<MeshRenderer>().sharedMaterial) { name = "StageLit" };
-            Object.DestroyImmediate(probe);
+            var template = Resources.Load<Material>(LitTemplateResource);
+            Material material;
+            if (template != null) material = new Material(template);
+            else
+            {
+                var probe = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                material = new Material(probe.GetComponent<MeshRenderer>().sharedMaterial);
+                Object.DestroyImmediate(probe);
+            }
+            SetLit(material, color, smoothness);
+            assets.Owned.Add(material);
+            return material;
+        }
+
+        /// <summary>Set values and keywords of a stage set material (URP Lit).</summary>
+        public static void SetLit(Material material, Color color, float smoothness)
+        {
+            material.name = "StageLit";
             material.SetColor("_BaseColor", color);
             material.SetFloat("_Smoothness", smoothness);
             material.SetFloat("_Metallic", 0f);
@@ -136,8 +153,14 @@ namespace VirtualLive.Stage
             // 세트 전체가 고르게 푸른 회색으로 보였다(PR #129 검증 메모의 "고르게 회색"의 대부분). 이제 세트의 밝기는 세트 조명이 정한다.
             material.SetFloat("_EnvironmentReflections", 0f);
             material.EnableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
-            assets.Owned.Add(material);
-            return material;
+        }
+
+        /// <summary>Turns a stage set material into a light bar material (emission, no GI).</summary>
+        public static void SetLightBar(Material material)
+        {
+            material.EnableKeyword("_EMISSION");
+            material.SetColor("_EmissionColor", StageLayout.LightBarColor * StageLayout.LightBarIntensity);
+            material.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
         }
 
         // 조명마다 비추는 렌더링 레이어를 정한다(#133). 캐릭터 조명은 Character, 세트 조명은 Set 레이어만 비춘다.

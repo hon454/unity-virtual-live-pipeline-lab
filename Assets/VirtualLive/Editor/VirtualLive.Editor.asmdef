@@ -4,8 +4,6 @@
   "references": [
     "VirtualLive.Stage",
     "VRM10.MToon10",
-    "Unity.RenderPipelines.Core.Runtime",
-    "Unity.RenderPipelines.Universal.Runtime",
     "VirtualLive.Output",
     "VirtualLive.Console",
     "Klak.Syphon.Runtime"
