@@ -26,6 +26,7 @@ namespace VirtualLive.Stage
     // 클린업은 CleanMotion으로, 그 안의 떨림 필터(One Euro)는 SmoothMotion으로 끄고 켠다(둘 다 기본 켜짐).
     // MotionSource를 Build 전에 넣지 않으면 기본 입력(BVH 송신기, UDP 39600)을 직접 열고 닫는다.
     // 기본 입력이 포트를 열지 못해 Stopped로 남으면 ReopenMotion으로 다시 연다(운영자 콘솔의 "다시 열기").
+    // 표정: 같은 GameObject의 StageFaceExpressions가 리타기팅 다음 Update에서 입힌 프레임의 얼굴을 두 아바타의 VRM 표정으로 옮긴다.
     // LateUpdate: UniVRM이 실제 뼈를 쓴 뒤 무대의 StageLateUpdate가 AvatarCorrection을 아바타마다 돌리고 카메라를 갱신한다.
     // 기본 보정은 발 고정(FootLockCorrection)이고 LockFeet로 끄고 켠다(기본 켜짐).
     [DefaultExecutionOrder(-1000)]
@@ -49,6 +50,7 @@ namespace VirtualLive.Stage
         int _generation;
         IMotionSource _ownedSource;
         HumanoidRetargeter _retargeter;
+        StageFaceExpressions _face;
         FootLockCorrection _footLock;
         IAvatarCorrection _avatarCorrection;
         bool _avatarCorrectionSet;
@@ -207,6 +209,21 @@ namespace VirtualLive.Stage
             }
         }
 
+        /// <summary>
+        /// Drives the avatars' VRM expressions from the applied frame's face (ARCHITECTURE.md "표정").
+        /// Added next to the retargeter; Build gives it the avatars.
+        /// </summary>
+        public StageFaceExpressions Face
+        {
+            get
+            {
+                if (_face == null && !TryGetComponent(out _face))
+                    _face = gameObject.AddComponent<StageFaceExpressions>();
+                _face.Retargeter = Retargeter;
+                return _face;
+            }
+        }
+
         public string AvatarDirectory
         {
             get => string.IsNullOrEmpty(avatarDirectory)
@@ -292,6 +309,8 @@ namespace VirtualLive.Stage
             var retargeter = Retargeter;
             retargeter.ClearTargets();
             ApplyCleanup(retargeter.Cleanup);
+            var face = Face;
+            face.ClearTargets();
             foreach (var avatar in Rig.Avatars)
             {
                 // 런타임(컨트롤 리그)을 먼저 만든다. 컨트롤 리그가 있으면 Animator의 아바타가 정규화된
@@ -300,6 +319,8 @@ namespace VirtualLive.Stage
                 var animator = avatar.Instance.GetComponent<Animator>();
                 if (!retargeter.AddTarget(animator, avatar.Instance.transform))
                     Debug.LogWarning($"[Stage] {avatar.Spec.Name} has no humanoid animator; it will not dance.");
+                if (!face.AddTarget(avatar.Instance))
+                    Debug.LogWarning($"[Stage] {avatar.Spec.Name} has no VRM runtime; its face will not move.");
             }
             if (retargeter.Source == null && receiveMotion)
             {
@@ -312,6 +333,7 @@ namespace VirtualLive.Stage
         {
             _generation++;
             _retargeter?.ClearTargets();
+            if (_face != null) _face.ClearTargets();
             if (Rig?.Root != null) Destroy(Rig.Root);
             Rig = null;
             Status = StageStatus.NotBuilt;
