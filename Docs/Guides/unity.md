@@ -6,13 +6,13 @@
 
 1. 아바타 샘플을 받는다: `python3 Tools/fetch_avatars.py`.
 2. Play 모드 테스트로 환경을 확인한다. 데모와 테스트는 Photon SDK 없이 돈다. SDK가 없으면 Fusion 테스트(`Assets/Tests/PlayMode.Fusion/`)만 컴파일되지 않는다.
-3. 네트워크 작업을 하거나 Fusion 테스트까지 돌리려면 Photon Fusion SDK를 받아 넣는다: `Tools/import_photon_fusion.sh <받은 .unitypackage>`. SDK는 저장소에 없다. 받는 일은 로그인이 필요해 사람이 한다(`needs-human`).
+3. 네트워크 작업을 하거나 Fusion 테스트까지 돌리려면 Photon Fusion SDK를 받아 넣고(`Tools/import_photon_fusion.sh <받은 .unitypackage>`) App ID를 `Tools/Fusion/Realtime Settings`에 넣는다(README "환경"). SDK와 App ID는 저장소에 없다. 받는 일과 App ID는 로그인이 필요해 사람이 한다(`needs-human`).
 
 ## 에디터와 batch 모드
 
 - **에디터가 열려 있는지 먼저 본다:** `unity status`. 열려 있으면 `unity recompile`로 컴파일 오류를 받는다. 닫혀 있으면 `unity test`나 batch 모드를 쓴다.
 - 같은 프로젝트를 연 에디터가 있으면 batch 모드는 프로젝트 잠금 때문에 실패한다. 사용자의 에디터를 닫지 않는다.
-- 워크트리는 각자 `Library/`를 가진다. 처음 열 때 가져오기에 1분 안팎이 걸린다. 워크트리에서도 Photon SDK가 필요하면 main 체크아웃의 `Assets/Photon/`을 복사하거나 가져오기 스크립트를 돌린다.
+- 워크트리는 각자 `Library/`를 가진다. 처음 열 때 가져오기에 1분 안팎이 걸린다. Claude Code가 만드는 워크트리(`claude --worktree`, 데스크톱 앱의 워크트리 세션, 서브에이전트 워크트리)에는 main 체크아웃의 `Assets/Photon/`(SDK와 App ID가 든 `PhotonAppSettings.asset`)과 Fusion 테스트의 `csc.rsp`가 [`.worktreeinclude`](../../.worktreeinclude)대로 복사돼 온다. 그래서 새 워크트리에서도 batch 모드로 Fusion 테스트가 돈다. `git worktree add`로 만든 워크트리는 복사되지 않으니 main 체크아웃의 그 파일들을 손으로 복사한다.
 - 측정과 촬영은 무엇을 남기느냐에 따라 할 곳이 다르다. 워크트리의 세션들은 같은 CPU, GPU를 나눠 쓴다.
   - **수치 측정**(지연, fps, 처리 시간): main 체크아웃에서만 한다. 다른 세션의 부하가 값에 섞이기 때문이다.
   - **프레임 단위 렌더**(녹화한 입력의 자세를 프레임마다 확정한 뒤 렌더한다): 워크트리에서 해도 된다. 부하가 결과를 바꾸지 않는다. 전후를 같은 시각으로 비교할 때 쓴다(#75). 카메라는 HDR 텍스처(`ARGBHalf`)에 그린 뒤 8비트로 옮긴다(`PlayModeTestSupport.ReadCamera`). URP는 중간 버퍼 형식을 대상 텍스처에서 가져오므로, 8비트 텍스처에 바로 그리면 1을 넘는 밝기가 블룸 전에 잘려 송출 화면과 달라진다(#141).

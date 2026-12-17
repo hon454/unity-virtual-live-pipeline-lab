@@ -1,0 +1,8 @@
+# 새 워크트리에 복사할, git이 무시하는 로컬 파일(Claude Code가 만드는 워크트리만 해당).
+# 원본은 main 체크아웃이다. 값은 커밋되지 않고 복사만 된다. Docs/Guides/unity.md "워크트리".
+# Photon Fusion SDK와 App ID가 든 PhotonAppSettings.asset
+/Assets/Photon/**
+/Assets/Photon.meta
+# FusionTestsGate가 SDK가 있을 때 만드는 Fusion 테스트 컴파일 심볼
+/Assets/Tests/PlayMode.Fusion/csc.rsp
+/Assets/Tests/PlayMode.Fusion/csc.rsp.meta
