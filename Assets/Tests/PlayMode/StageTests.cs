@@ -261,6 +261,11 @@ namespace VirtualLive.Tests
             Assert.That(share, Is.GreaterThan(0.05f), "evidence render clips HDR before bloom");
         }
 
+        // 하얗게 날아간 아바타 화소(세 채널 모두 1.0 이상)의 상한(#31). 톤매핑이 없어 화면에서 1.0이 잘리는 경계다.
+        // #31 전후에 잰 값은 구도와 자세마다 0.45~0.71%로 눈에 띄지 않는다. 조명이나 림을 바꿔 두 배를 넘으면 실패한다.
+        // 한 채널만 넘는 화소(피부와 흰 옷의 빨강, 약 10~15%)는 색이 조금 바뀔 뿐이라 기록만 한다.
+        const float MaxClippedWhite = 0.015f;
+
         // 블룸은 톤매핑 전 HDR 색에서 임계를 넘는 픽셀만 번지게 한다(URP는 임계를 감마 값으로 받아 선형으로 바꾼다).
         // 아바타만 포스트 프로세싱 없이 HDR로 그려, 얼굴과 흰 옷을 포함한 아바타 픽셀이 임계 밑에 있는지 본다.
         [UnityTest]
@@ -280,6 +285,7 @@ namespace VirtualLive.Tests
                 var stats = AvatarHdr(rig);
                 Debug.Log($"[StageTest] {spec.Shot} avatar HDR max channel: {stats}, bloom threshold (linear) {threshold:0.000}");
                 Assert.That(stats.P999, Is.LessThan(threshold), $"{spec.Shot}: avatar pixels reach bloom");
+                Assert.That(stats.ClippedWhite, Is.LessThan(MaxClippedWhite), $"{spec.Shot}: avatar pixels clip to white");
             }
             rig.Director.Cut(StageLayout.FirstShot);
         }
@@ -374,6 +380,7 @@ namespace VirtualLive.Tests
                 var stats = AvatarHdr(rig);
                 Debug.Log($"[StageTest] dance start {spec.Shot} avatar HDR max channel: {stats}, bloom threshold (linear) {threshold:0.000}");
                 Assert.That(stats.Max, Is.LessThan(threshold), $"{spec.Shot}: avatar pixels at the back of the stage reach bloom");
+                Assert.That(stats.ClippedWhite, Is.LessThan(MaxClippedWhite), $"{spec.Shot}: avatar pixels at the back of the stage clip to white");
             }
             rig.Director.Cut(StageLayout.FirstShot);
         }
@@ -417,10 +424,15 @@ namespace VirtualLive.Tests
         {
             public readonly int Pixels;
             public readonly float Mean, P99, P999, Max;
+            // 톤매핑이 없어 화면에서 1.0을 넘는 값은 잘린다(#31). White는 세 채널이 모두 1.0 이상이라 하얗게 날아간
+            // 화소의 몫, AnyChannel은 한 채널이라도 1.0을 넘어 그 채널이 잘린(색이 조금 바뀐) 화소의 몫이다.
+            public readonly float ClippedWhite, ClippedAnyChannel;
 
-            public HdrStats(int pixels, float mean, float p99, float p999, float max)
+            public HdrStats(int pixels, float mean, float p99, float p999, float max, float clippedWhite, float clippedAnyChannel)
             {
                 Pixels = pixels;
+                ClippedWhite = clippedWhite;
+                ClippedAnyChannel = clippedAnyChannel;
                 Mean = mean;
                 P99 = p99;
                 P999 = p999;
@@ -430,7 +442,8 @@ namespace VirtualLive.Tests
             public float Total => Mean * Pixels;
 
             public override string ToString() => string.Format(CultureInfo.InvariantCulture,
-                "pixels {0}, mean {1:0.000}, p99 {2:0.000}, p99.9 {3:0.000}, max {4:0.000}", Pixels, Mean, P99, P999, Max);
+                "pixels {0}, mean {1:0.000}, p99 {2:0.000}, p99.9 {3:0.000}, max {4:0.000}, clipped white {5:0.00%}, any channel {6:0.00%}",
+                Pixels, Mean, P99, P999, Max, ClippedWhite, ClippedAnyChannel);
         }
 
         // 출력 카메라로 아바타만 그린 HDR 픽셀의 최대 채널 값(조명 결과, 포스트 프로세싱 전) 분포.
@@ -469,12 +482,14 @@ namespace VirtualLive.Tests
             data.renderPostProcessing = post;
             camera.backgroundColor = background;
 
-            var values = tex.GetPixels().Select(c => Mathf.Max(c.r, Mathf.Max(c.g, c.b))).Where(v => v > 0.002f)
-                .OrderBy(v => v).ToArray();
+            var pixels = tex.GetPixels().Where(c => Mathf.Max(c.r, Mathf.Max(c.g, c.b)) > 0.002f).ToArray();
+            var values = pixels.Select(c => Mathf.Max(c.r, Mathf.Max(c.g, c.b))).OrderBy(v => v).ToArray();
             Object.Destroy(tex);
             Assert.That(values.Length, Is.GreaterThan(1000), avatarsOnly ? "avatars not in view" : "set not in view");
             float At(float q) => values[Mathf.Min(values.Length - 1, (int)(q * values.Length))];
-            return new HdrStats(values.Length, values.Average(), At(0.99f), At(0.999f), values[values.Length - 1]);
+            var white = (float)pixels.Count(c => Mathf.Min(c.r, Mathf.Min(c.g, c.b)) >= 1f) / pixels.Length;
+            var anyChannel = (float)values.Count(v => v > 1f) / values.Length;
+            return new HdrStats(values.Length, values.Average(), At(0.99f), At(0.999f), values[values.Length - 1], white, anyChannel);
         }
 
         // 구도마다 한 번씩 그려 셰이더 컴파일을 일으키고, 끝나기를 기다린다.
