@@ -64,11 +64,12 @@
 - **명령(발 고정):** `python3 Tools/make_fault_recordings.py --seed 12 --start 3700 --count 800 --kinds none mixed --out-dir Logs/foot-lock --label <실행 라벨>`, 그다음 `unity test --mode PlayMode --filter FootLockComparison_SameRecording_WritesTable -o Logs/foot-lock/results.xml .`. 표는 `Logs/foot-lock/results.md`와 `results.csv`, 틱마다의 발목 위치는 `ticks-<결함>-<off|on>.csv`에 남는다. 그림은 `--filter Evidence_FootLock_RendersOffAndOnFrames`로 `frames-off/`, `frames-on/`에 찍는다.
 - **구간:** 시퀀스 3700~4499(26.7초)는 짧은 클립의 바퀴 경계(3802)와 무대 가운데로 걸어 나오는 동작을 담고, 시드 12의 섞음에서 끊김 2개, 가림 2개, 떨림 구간이 든다.
 - **재생:** "결함 비교"와 같다(틱마다 클린업 기본 설정으로 입히고 한 프레임 기다려 읽음). `Time.captureFramerate`를 30으로 둬서 보정의 deltaTime도 1/30초다. 두 번 돌리면 같은 CSV가 나온다.
-- **땅에 닿은 틱:** 같은 입력을 보정 끔으로 재생했을 때 발목이 기준(T자세) 높이 + 4.5 cm 아래이고 수평 속도(이웃 틱의 중앙 차분)가 0.3 m/s 아래인 틱이 3틱 이상 이어진 구간. 메운 틱과 끊김·가림에서 돌아온 뒤 15틱은 뺀다(입력이 따라잡는 움직임이라 미끄러짐이 아니다). 끔과 켬을 같은 틱에서 잰다.
+- **땅에 닿은 틱:** 같은 입력을 보정 끔으로 재생했을 때 원본 판정(`SourceFootContact`, ARCHITECTURE "발 고정")이 디딘 틱이 3틱 이상 이어진 구간. 두 아바타에 같은 틱을 쓴다. 메운 틱과 끊김·가림에서 돌아온 뒤 15틱은 뺀다(입력이 따라잡는 움직임이라 미끄러짐이 아니다). 끔과 켬을 같은 틱에서 잰다. 재생마다 원본 바닥을 0에서 시작한다. #206 전에는 아바타마다 끈 재생의 발목이 기준 높이 + 4.5 cm 아래이고 수평 속도(이웃 틱의 중앙 차분)가 0.3 m/s 아래인 틱이었다([발 고정 전후](../Evidence/2026-12-16-foot-lock/results.md)).
 - **미끄러짐:** 땅에 닿은 구간마다 발목의 수평 이동을 더해 닿은 시간으로 나눈 값(cm/s)과, 구간 첫 틱에서 가장 멀어진 수평 거리의 최대(cm).
 - **바닥 관통·뜸:** 땅에 닿은 틱의 발목 높이 − 기준 높이의 중앙값, 최저(음수면 관통), 최고.
-- **튐:** 이웃 틱 사이 발목 이동의 최대(cm/프레임). 전체와, 메운 틱·끊김과 가림에서 돌아온 뒤 15틱·바퀴 경계 뒤 60틱만 따로 적는다.
-- 첫 결과: [발 고정 전후](../Evidence/2026-12-16-foot-lock/results.md).
+- **튐:** 이웃 틱 사이 발목 이동의 최대(cm/프레임). 전체와, 메운 틱·끊김과 가림에서 돌아온 뒤 15틱·바퀴 경계 뒤 60틱만 따로 적는다 바퀴 경계의 엉덩이 점프 틱은 뺀다(무대가 그 틱에 컷한다, #205).
+- **고정 비율과 고정 중 높이:** 고정 비율은 켠 재생에서 발 고정이 디딘 틱의 몫(발 둘의 평균), 고정 중 최고는 고정이 다 들어간(가중치 1) 틱의 발목 높이 − 기준 높이의 최대(메운 틱 뺌), 상한 도달은 엉덩이 내림이 상한(5 cm)인 틱의 몫이다. 틱 CSV에는 원본 판정(`src_*_planted`)과 원본 높이·속도(다리 길이 단위)도 남는다.
+- 첫 결과: [발 고정 전후](../Evidence/2026-12-16-foot-lock/results.md). 캐릭터별 보정 뒤: [캐릭터별 보정 전후](../Evidence/2026-12-18-foot-calibration/results.md). 그림은 `--filter Evidence_FootCalibration_RendersMaleFeet`로 `frames-c-before/`(보정 전 코드) 또는 `frames-c-after/`에 찍는다.
 
 ## 스위치 튐
 

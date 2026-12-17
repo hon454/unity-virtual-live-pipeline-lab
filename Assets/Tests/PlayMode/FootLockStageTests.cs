@@ -48,7 +48,7 @@ namespace VirtualLive.Tests
                 destination.Clear();
                 destination.SourceId = SourceId;
                 destination.Sequence = ++_sequence;
-                destination.SourceTime = MotionClock.Seconds;
+                destination.SourceTime = _sequence / 30.0; // 송신기 시계(t0): 프레임마다 1/30초. 원본 디딤 판정(#206)의 속도가 이 간격으로 잰다
                 destination.ReceiveTime = MotionClock.Seconds;
                 _x += Speed / 30f;
                 destination.HipsPosition = new Vector3(_x, 0.86f, 0f); // 발목이 바닥 근처(조금 아래)
@@ -59,6 +59,35 @@ namespace VirtualLive.Tests
             }
 
             public void Dispose() { }
+        }
+
+        // 캐릭터별 보정(#206): 두 아바타의 엉덩이·발목 높이를 불러온 T자세에서 한 번 읽어 리타기터에 넣고,
+        // 두 아바타의 발 고정이 같은 원본 판정을 읽는다.
+        [UnityTest]
+        public IEnumerator Stage_CalibratesEachAvatarFromItsTPose_AndSharesSourceContact()
+        {
+            var host = new GameObject("FootCalibrationStageTest");
+            _objects.Add(host);
+            var bootstrap = host.AddComponent<StageBootstrap>();
+            bootstrap.BuildOnStart = false;
+            PlayModeTestSupport.IgnoreIfStageAvatarsMissing(bootstrap);
+            bootstrap.MotionSource = new SlidingSource { Speed = 0f };
+            yield return bootstrap.Build();
+            Assert.That(bootstrap.Status, Is.EqualTo(StageStatus.Ready));
+            // 기대값: ARCHITECTURE "리타기팅" 체형(엉덩이 A 0.895, C 1.027 m, 발목 A 0.086, C 0.130 m).
+            var expected = new Dictionary<string, (float Hips, float Ankle)> { ["SampleA"] = (0.895f, 0.086f), ["SampleC"] = (1.027f, 0.130f) };
+            for (var i = 0; i < 3; i++) yield return null;
+            foreach (var avatar in bootstrap.Rig.Avatars)
+            {
+                Assert.That(bootstrap.Retargeter.TryGetCalibration(avatar.Instance.transform, out var c), Is.True, avatar.Spec.Name);
+                var e = expected[avatar.Spec.Name];
+                Debug.Log($"[FootCalibration] {avatar.Spec.Name}: {c}, scale {c.ScaleFrom(AvatarCalibration.Source):0.000}");
+                Assert.That(c.HipsHeight, Is.EqualTo(e.Hips).Within(0.005f), avatar.Spec.Name + " hips");
+                Assert.That(c.AnkleHeight, Is.EqualTo(e.Ankle).Within(0.005f), avatar.Spec.Name + " ankle");
+                Assert.That(c.ScaleFrom(AvatarCalibration.Source), Is.EqualTo((e.Hips - e.Ankle) / 0.84f).Within(0.01f));
+                Assert.That(bootstrap.FootLock.TryGetLock(avatar, out var footLock), Is.True);
+                Assert.That(footLock.Contact, Is.SameAs(bootstrap.Retargeter.FootContact), avatar.Spec.Name + " reads the source contact");
+            }
         }
 
         [UnityTest]
