@@ -26,6 +26,7 @@ namespace VirtualLive.Stage
         public int ToonMaterials;   // Unity Toon Shader 재질(불러올 때 MToon10에서 바꾼 것)
         public int OutlinedMaterials;
         public int OtherMaterials;
+        public int BackFaceSubmeshes; // 양면 재질의 뒷면을 림 없이 그리려고 더한 서브메시(ToonBackFaces, #31)
     }
 
     // 런타임에 만든 재질과 프로필을 무대와 함께 정리한다.
@@ -278,6 +279,7 @@ namespace VirtualLive.Stage
         }
 
         // 아바타 렌더러를 Character 렌더링 레이어에 두고, 아바타 재질을 세어 보고, 외곽선이 없는 툰 재질(반투명 제외)에만 기준선 외곽선을 건다.
+        // 끝으로 양면 툰 재질의 뒷면을 림 없는 서브메시로 나눈다(ToonBackFaces). 나눈 뒷면 재질은 세지 않는다.
         // 재질은 StageAvatarLoader가 불러오면서 Unity Toon Shader로 바꿔 두었다. 런타임 재질 인스턴스만 바꾸고
         // 아바타 파일은 건드리지 않는다.
         public static void ApplyAvatarLook(StageAvatar avatar)
@@ -303,6 +305,11 @@ namespace VirtualLive.Stage
                     if (ToonMaterialConverter.HasOutline(material)) avatar.OutlinedMaterials++;
                 }
             }
+
+            var owned = avatar.Instance.gameObject.AddComponent<StageRuntimeAssets>().Owned; // 뒷면 재질은 아바타와 함께 정리한다
+            var backCopies = new Dictionary<Material, Material>();
+            foreach (var renderer in avatar.Instance.GetComponentsInChildren<Renderer>(true))
+                avatar.BackFaceSubmeshes += ToonBackFaces.Split(renderer, backCopies, owned);
         }
 
         // UTS 외곽선은 URP Depth Priming이 켜져 있으면 보이지 않는다(UTS Known issues). 렌더러마다 꺼져 있는지 본다.

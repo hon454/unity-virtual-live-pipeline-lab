@@ -205,7 +205,26 @@ namespace VirtualLive.Tests
                 var materialBinds = a.Instance.Vrm.Expression.Clips
                     .Sum(c => c.Clip.MaterialColorBindings.Length + c.Clip.MaterialUVBindings.Length);
                 Assert.That(materialBinds, Is.Zero, $"{a.Spec.Name}: expressions bind MToon material values; map them to UTS names");
-                Debug.Log($"[StageTest] {a.Spec.Name}: toon {a.ToonMaterials}, outlined {a.OutlinedMaterials}, other {a.OtherMaterials}");
+                Debug.Log($"[StageTest] {a.Spec.Name}: toon {a.ToonMaterials}, outlined {a.OutlinedMaterials}, other {a.OtherMaterials}, " +
+                          $"back-face submeshes {a.BackFaceSubmeshes}");
+
+                // 양면 재질의 뒷면(#31): 림을 켠 양면 재질이 남지 않고, 뒷면 서브메시는 앞면 재질의 림 없는 복사본으로 그린다.
+                Assert.That(a.BackFaceSubmeshes, Is.GreaterThan(0), $"{a.Spec.Name}: VRoid samples have double-sided rim materials");
+                var backFaces = 0;
+                foreach (var r in a.Instance.GetComponentsInChildren<Renderer>(true))
+                {
+                    var materials = r.sharedMaterials;
+                    foreach (var m in materials)
+                        Assert.That(ToonBackFaces.NeedsSplit(m), Is.False, $"{a.Spec.Name}/{r.name}/{m.name}: back faces still take the rim");
+                    foreach (var m in materials.Where(ToonBackFaces.IsBackFaceMaterial))
+                    {
+                        backFaces++;
+                        Assert.That(m.GetFloat("_RimLight"), Is.Zero, $"{m.name} rim");
+                        Assert.That(m.GetFloat("_CullMode"), Is.EqualTo((float)CullMode.Back), $"{m.name} cull");
+                        Assert.That(m.GetShaderPassEnabled(ToonMaterialConverter.OutlinePass), Is.False, $"{m.name} outline");
+                    }
+                }
+                Assert.That(backFaces, Is.EqualTo(a.BackFaceSubmeshes), a.Spec.Name);
             }
         }
 
