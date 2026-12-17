@@ -144,5 +144,68 @@ namespace VirtualLive.Network
         }
 
         static double Positive(double v) => v > 0 ? v : 0;
+
+        // ---- 프리셋(이슈 #188) ----
+        // Tools/net_impair.py의 PRESETS와 같은 이름과 숫자다(테스트가 맞춰 본다). 그 스크립트는 Photon 클라우드로
+        // 가는 UDP에 실제로 걸고, 여기는 같은 조건을 받는 쪽에서 sudo 없이 흉내 낸다.
+
+        /// <summary>No impairment: the packets pass straight through (a baseline for comparison).</summary>
+        public const string PresetNone = "none";
+
+        /// <summary>Wired LAN: 20 ms ± 5 ms, no loss.</summary>
+        public const string PresetLan = "lan";
+
+        /// <summary>Busy Wi-Fi: 50 ms ± 20 ms, 1% loss.</summary>
+        public const string PresetWifi = "wifi";
+
+        /// <summary>A bad link: 150 ms ± 50 ms, 5% loss.</summary>
+        public const string PresetBad = "bad";
+
+        /// <summary>The preset names, in order of worsening link.</summary>
+        public static readonly string[] PresetNames = { PresetNone, PresetLan, PresetWifi, PresetBad };
+
+        /// <summary>
+        /// Looks up a preset (case-insensitive): delay and jitter in seconds, loss as a probability.
+        /// Reordering is not a separate setting: jitter larger than the packet interval already
+        /// reorders, as it does on the real link.
+        /// </summary>
+        public static bool TryGetPreset(string name, out double delay, out double jitter, out double loss)
+        {
+            delay = jitter = loss = 0;
+            if (string.Equals(name, PresetNone, StringComparison.OrdinalIgnoreCase)) return true;
+            if (string.Equals(name, PresetLan, StringComparison.OrdinalIgnoreCase))
+            {
+                delay = 0.020; jitter = 0.005; loss = 0;
+                return true;
+            }
+            if (string.Equals(name, PresetWifi, StringComparison.OrdinalIgnoreCase))
+            {
+                delay = 0.050; jitter = 0.020; loss = 0.01;
+                return true;
+            }
+            if (string.Equals(name, PresetBad, StringComparison.OrdinalIgnoreCase))
+            {
+                delay = 0.150; jitter = 0.050; loss = 0.05;
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Sets <see cref="Delay"/>, <see cref="Jitter"/> and <see cref="Loss"/> from a preset and
+        /// turns <see cref="Reorder"/> off. Returns false (and changes nothing) for an unknown name.
+        /// </summary>
+        public bool ApplyPreset(string name)
+        {
+            if (!TryGetPreset(name, out var delay, out var jitter, out var loss)) return false;
+            lock (_gate)
+            {
+                Delay = delay;
+                Jitter = jitter;
+                Loss = loss;
+                Reorder = 0;
+            }
+            return true;
+        }
     }
 }

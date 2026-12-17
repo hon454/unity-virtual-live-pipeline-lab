@@ -168,6 +168,9 @@ namespace VirtualLive.Network.Roles
             session.Overlay = RoleOverlay.Create(stage.transform, session);
             if (request.Role == SessionRole.Director)
             {
+                // 받는 쪽 흔들림 흉내(#188): 요청에 프리셋이 있으면 받은 포즈가 그 지연·흔들림·잃음을 거친다.
+                var impairment = request.CreateImpairment();
+                if (impairment != null) session.RemoteInput.Buffer.Impairment = impairment;
                 stage.MotionSource = session.RemoteInput;
                 // 디렉터는 입력을 열지 않는다. 입력 고르기가 연 소스는 그 컴포넌트가 지워질 때 닫힌다.
                 if (stage.TryGetComponent(out MotionInputSelector selector)) Destroy(selector);
