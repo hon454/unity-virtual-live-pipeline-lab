@@ -71,6 +71,7 @@ namespace VirtualLive.Stage
         }
 
         // 무대 모델링 없이 기본 도형만 쓴다(ADR-0002): 바닥, 원형 단, 배경 벽, 블룸이 걸리는 빛 막대.
+        // 세트 렌더러는 모두 Set 렌더링 레이어에 두어 세트 조명만 받는다(#133).
         static void BuildSet(Transform root, StageRuntimeAssets assets)
         {
             var set = new GameObject("Set").transform;
@@ -103,6 +104,7 @@ namespace VirtualLive.Stage
                 var r = bar.GetComponent<MeshRenderer>();
                 r.sharedMaterial = barMaterial;
                 r.shadowCastingMode = ShadowCastingMode.Off;
+                r.renderingLayerMask = StageLayout.SetLayerMask;
                 Object.Destroy(bar.GetComponent<Collider>());
             }
         }
@@ -117,6 +119,7 @@ namespace VirtualLive.Stage
             r.sharedMaterial = NewLit(assets, color, smoothness);
             r.shadowCastingMode = ShadowCastingMode.Off;
             r.receiveShadows = true;
+            r.renderingLayerMask = StageLayout.SetLayerMask;
             return go;
         }
 
@@ -129,15 +132,21 @@ namespace VirtualLive.Stage
             material.SetColor("_BaseColor", color);
             material.SetFloat("_Smoothness", smoothness);
             material.SetFloat("_Metallic", 0f);
+            // 환경 반사를 끈다(#133). 하늘 상자가 없어도 기본 반사가 매끈한 바닥과 단에 비스듬히 비쳐, 조명과 상관없이
+            // 세트 전체가 고르게 푸른 회색으로 보였다(PR #129 검증 메모의 "고르게 회색"의 대부분). 이제 세트의 밝기는 세트 조명이 정한다.
+            material.SetFloat("_EnvironmentReflections", 0f);
+            material.EnableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
             assets.Owned.Add(material);
             return material;
         }
 
+        // 조명마다 비추는 렌더링 레이어를 정한다(#133). 캐릭터 조명은 Character, 세트 조명은 Set 레이어만 비춘다.
+        // 세트 조명의 그림자는 아바타만 드리우게 그림자 레이어를 Character로 따로 둔다.
         static void BuildLights(StageRig rig)
         {
             var lights = new GameObject("Lights").transform;
             lights.SetParent(rig.Root.transform, false);
-            foreach (var spec in StageLayout.Lights.Append(StageLayout.BackdropWash))
+            foreach (var spec in StageLayout.Lights.Concat(StageLayout.SetLights))
             {
                 var go = new GameObject(spec.Name);
                 go.transform.SetParent(lights, false);
@@ -154,9 +163,15 @@ namespace VirtualLive.Stage
                 light.shadowStrength = 1f;
                 light.renderMode = LightRenderMode.ForcePixel;
                 if (spec.Type == LightType.Directional) RenderSettings.sun = light; // URP의 주광(메인 라이트)
+                var data = go.AddComponent<UniversalAdditionalLightData>();
+                data.renderingLayers = StageLayout.LayerMask(spec.Group);
+                if (spec.Shadows != LightShadows.None && spec.Group != StageLightGroup.Character)
+                {
+                    data.customShadowLayers = true;
+                    data.shadowRenderingLayers = StageLayout.CharacterLayerMask;
+                }
                 if (spec.Shadows != LightShadows.None && spec.Type != LightType.Directional)
                 {
-                    var data = go.AddComponent<UniversalAdditionalLightData>();
                     data.additionalLightsShadowResolutionTier = UniversalAdditionalLightData.AdditionalLightsShadowResolutionTierHigh;
                     light.shadowBias = 0.02f;
                     light.shadowNormalBias = 0.3f;
@@ -239,7 +254,7 @@ namespace VirtualLive.Stage
             return director;
         }
 
-        // 아바타 재질을 세어 보고, 외곽선이 없는 툰 재질(반투명 제외)에만 기준선 외곽선을 건다.
+        // 아바타 렌더러를 Character 렌더링 레이어에 두고, 아바타 재질을 세어 보고, 외곽선이 없는 툰 재질(반투명 제외)에만 기준선 외곽선을 건다.
         // 재질은 StageAvatarLoader가 불러오면서 Unity Toon Shader로 바꿔 두었다. 런타임 재질 인스턴스만 바꾸고
         // 아바타 파일은 건드리지 않는다.
         public static void ApplyAvatarLook(StageAvatar avatar)
@@ -248,6 +263,7 @@ namespace VirtualLive.Stage
             foreach (var renderer in avatar.Instance.GetComponentsInChildren<Renderer>(true))
             {
                 renderer.shadowCastingMode = ShadowCastingMode.On;
+                renderer.renderingLayerMask = StageLayout.CharacterLayerMask; // 캐릭터 조명만 받는다(#133)
                 renderer.receiveShadows = true;
                 foreach (var material in renderer.sharedMaterials)
                 {
