@@ -1,24 +1,23 @@
 using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Net;
-using System.Net.Sockets;
 using System.Threading;
 using UnityEngine;
+using VirtualLive.Input.Udp;
 using VirtualLive.Input.Wire;
-using Debug = UnityEngine.Debug;
 
 namespace VirtualLive.Input.Bvh
 {
     /// <summary>
     /// <see cref="IMotionSource"/> for the recorded BVH sender (<c>Tools/bvh_udp_sender.py</c>).
-    /// A background thread receives joint stream packets (ARCHITECTURE.md "UDP 패킷") and stamps t1;
-    /// <see cref="TryReadLatest"/> on the main thread converts the newest frame with
-    /// <see cref="BvhJointStreamConverter"/>. Bad input never throws (invariant 5): malformed
-    /// packets and frames of an unknown skeleton are dropped, and a gap longer than
-    /// <see cref="StallTimeout"/> reports <see cref="MotionSourceStatus.Stalled"/> while the last
-    /// frame stays with the caller.
+    /// The shared <see cref="UdpFrameReceiver{TFrame}"/> receives on a background thread, stamps t1
+    /// and keeps the newest frame; this class adds only the joint stream packets (ARCHITECTURE.md
+    /// "UDP 패킷"): it parses them on the receive thread and converts the newest frame with
+    /// <see cref="BvhJointStreamConverter"/> in <see cref="TryReadLatest"/> on the main thread.
+    /// Bad input never throws (invariant 5): malformed packets and frames of an unknown skeleton
+    /// are dropped, and a gap longer than <see cref="StallTimeout"/> reports
+    /// <see cref="MotionSourceStatus.Stalled"/> while the last frame stays with the caller.
     /// </summary>
     public sealed class BvhUdpMotionSource : IMotionSource
     {
@@ -35,91 +34,53 @@ namespace VirtualLive.Input.Bvh
 
         /// <summary>
         /// t1 clock: <see cref="MotionClock.Seconds"/>. The receive thread stamps raw
-        /// <see cref="Stopwatch"/> ticks of the same clock. Later stage timestamps (t2..t4) use
-        /// <see cref="MotionClock"/> too, so they can be subtracted from t1.
+        /// <see cref="System.Diagnostics.Stopwatch"/> ticks of the same clock. Later stage timestamps
+        /// (t2..t4) use <see cref="MotionClock"/> too, so they can be subtracted from t1.
         /// </summary>
         public static double ClockSeconds => MotionClock.Seconds;
 
         public string SourceId { get; }
-        public TimeSpan StallTimeout { get; }
+        public TimeSpan StallTimeout => _receiver.StallTimeout;
 
         /// <summary>Bound UDP port (useful when constructed with port 0), or 0 when stopped.</summary>
-        public int Port { get; }
+        public int Port => _receiver.Port;
 
-        readonly Socket _socket;
-        readonly Thread _thread;
+        readonly UdpFrameReceiver<JointStreamFrame> _receiver;
         readonly BvhJointStreamConverter _converter = new BvhJointStreamConverter();
-        readonly object _gate = new object();
 
-        // Guarded by _gate. The receive thread fills _back and swaps it with _latest.
-        JointStreamFrame _back = new JointStreamFrame();
-        JointStreamFrame _latest = new JointStreamFrame();
-        JointStreamFrame _front = new JointStreamFrame();
-        double _latestReceiveTime;
-        bool _hasNew;
+        // Written by the receive thread, read on the main thread.
         JointStreamSkeleton _skeleton;
 
-        // Written by the receive thread, read by Status. Stopwatch ticks; 0 = none yet.
-        long _lastUsableTicks;
-        volatile bool _stopped;
+        // Receive thread only.
+        uint _receivedSkeletonId;
+        bool _haveSkeleton;
 
         bool _warnedNoHips;
 
-        /// <param name="port">UDP port to listen on; 0 picks a free one (see <see cref="Port"/>).</param>
+        /// <param name="port">UDP port to listen on; 0 picks a free one (see <see cref="Port"/>).
+        /// A port that cannot be opened, or one outside 0..65535, leaves the source
+        /// <see cref="MotionSourceStatus.Stopped"/> with a warning.</param>
         /// <param name="address">Address to bind. Defaults to loopback: the sender runs on the same machine.</param>
         public BvhUdpMotionSource(int port = DefaultPort, string sourceId = DefaultSourceId,
             TimeSpan? stallTimeout = null, IPAddress address = null)
         {
             SourceId = string.IsNullOrEmpty(sourceId) ? DefaultSourceId : sourceId;
-            StallTimeout = stallTimeout ?? DefaultStallTimeout;
-            try
-            {
-                _socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
-                _socket.Bind(new IPEndPoint(address ?? IPAddress.Loopback, port));
-                Port = ((IPEndPoint)_socket.LocalEndPoint).Port;
-            }
-            catch (SocketException e)
-            {
-                Debug.LogWarning($"[{SourceId}] cannot listen on UDP {port}: {e.Message}");
-                _socket?.Close();
-                _socket = null;
-                _stopped = true;
-                return;
-            }
-            _thread = new Thread(ReceiveLoop) { IsBackground = true, Name = $"{SourceId} receive" };
-            _thread.Start();
+            _receiver = new UdpFrameReceiver<JointStreamFrame>(SourceId, port, stallTimeout ?? DefaultStallTimeout,
+                JointStreamCodec.MaxPacketSize, HandlePacket, address);
         }
 
-        public MotionSourceStatus Status
-        {
-            get
-            {
-                if (_stopped) return MotionSourceStatus.Stopped;
-                var last = Interlocked.Read(ref _lastUsableTicks);
-                if (last == 0) return MotionSourceStatus.Waiting;
-                var age = (Stopwatch.GetTimestamp() - last) / (double)Stopwatch.Frequency;
-                return age > StallTimeout.TotalSeconds ? MotionSourceStatus.Stalled : MotionSourceStatus.Receiving;
-            }
-        }
+        public MotionSourceStatus Status => _receiver.Status;
 
         public bool TryReadLatest(MotionFrame destination)
         {
-            if (destination == null || _stopped) return false;
+            if (destination == null) return false;
+            if (!_receiver.TryTakeLatest(out var frame, out var receiveTime)) return false;
+            // The receive thread publishes a skeleton before any frame that names it.
+            var skeleton = Volatile.Read(ref _skeleton);
 
-            JointStreamSkeleton skeleton;
-            double receiveTime;
-            lock (_gate)
+            if (_converter.SkeletonId != frame.SkeletonId || !_converter.HasSkeleton)
             {
-                if (!_hasNew) return false;
-                (_front, _latest) = (_latest, _front);
-                _hasNew = false;
-                receiveTime = _latestReceiveTime;
-                skeleton = _skeleton;
-            }
-
-            if (_converter.SkeletonId != _front.SkeletonId || !_converter.HasSkeleton)
-            {
-                if (skeleton == null || skeleton.SkeletonId != _front.SkeletonId) return false;
+                if (skeleton == null || skeleton.SkeletonId != frame.SkeletonId) return false;
                 if (!_converter.SetSkeleton(skeleton))
                 {
                     if (!_warnedNoHips)
@@ -131,74 +92,42 @@ namespace VirtualLive.Input.Bvh
                 }
             }
 
-            _converter.Convert(_front, destination);
+            _converter.Convert(frame, destination);
             destination.SourceId = SourceId;
             destination.ReceiveTime = receiveTime;
             return true;
         }
 
-        void ReceiveLoop()
+        // Receive thread.
+        UdpPacketResult HandlePacket(ReadOnlySpan<byte> packet, JointStreamFrame back)
         {
-            var buffer = new byte[JointStreamCodec.MaxPacketSize];
-            uint skeletonId = 0;
-            var haveSkeleton = false;
-            while (!_stopped)
+            switch (JointStreamCodec.PeekType(packet))
             {
-                int length;
-                try
-                {
-                    length = _socket.Receive(buffer);
-                }
-                catch (SocketException)
-                {
-                    if (_stopped) return;
-                    continue; // e.g. ICMP port unreachable reported on some platforms
-                }
-                catch (ObjectDisposedException)
-                {
-                    return;
-                }
+                case JointStreamPacketType.Skeleton:
+                    // Repeated every second; parse (and allocate) only when the ID changes.
+                    var id = BinaryPrimitives.ReadUInt32LittleEndian(packet.Slice(6, 4));
+                    if (_haveSkeleton && id == _receivedSkeletonId) return UdpPacketResult.Ignored;
+                    if (!JointStreamCodec.TryReadSkeleton(packet, out var skeleton)) return UdpPacketResult.Ignored;
+                    if (skeleton.SourceId != SourceId) return UdpPacketResult.Ignored;
+                    Volatile.Write(ref _skeleton, skeleton);
+                    _receivedSkeletonId = skeleton.SkeletonId;
+                    _haveSkeleton = true;
+                    return UdpPacketResult.Ignored;
 
-                var t1Ticks = Stopwatch.GetTimestamp();
-                var packet = new ReadOnlySpan<byte>(buffer, 0, length);
-                switch (JointStreamCodec.PeekType(packet))
-                {
-                    case JointStreamPacketType.Skeleton:
-                        // Repeated every second; parse (and allocate) only when the ID changes.
-                        var id = BinaryPrimitives.ReadUInt32LittleEndian(packet.Slice(6, 4));
-                        if (haveSkeleton && id == skeletonId) break;
-                        if (!JointStreamCodec.TryReadSkeleton(packet, out var skeleton)) break;
-                        if (skeleton.SourceId != SourceId) break;
-                        lock (_gate) _skeleton = skeleton;
-                        skeletonId = skeleton.SkeletonId;
-                        haveSkeleton = true;
-                        break;
+                case JointStreamPacketType.Frame:
+                    if (!JointStreamCodec.TryReadFrame(packet, back)) return UdpPacketResult.Ignored;
+                    if (back.SourceId != SourceId) return UdpPacketResult.Ignored;
+                    // Usable only once its skeleton is known; otherwise the source is still waiting.
+                    return _haveSkeleton && back.SkeletonId == _receivedSkeletonId
+                        ? UdpPacketResult.UsableFrame
+                        : UdpPacketResult.Frame;
 
-                    case JointStreamPacketType.Frame:
-                        if (!JointStreamCodec.TryReadFrame(packet, _back)) break;
-                        if (_back.SourceId != SourceId) break;
-                        var frameSkeleton = _back.SkeletonId;
-                        lock (_gate)
-                        {
-                            (_back, _latest) = (_latest, _back);
-                            _latestReceiveTime = t1Ticks / (double)Stopwatch.Frequency;
-                            _hasNew = true;
-                        }
-                        // Usable only once its skeleton is known; otherwise the source is still waiting.
-                        if (haveSkeleton && frameSkeleton == skeletonId)
-                            Interlocked.Exchange(ref _lastUsableTicks, t1Ticks);
-                        break;
-                }
+                default:
+                    return UdpPacketResult.Ignored;
             }
         }
 
-        public void Dispose()
-        {
-            if (_stopped && _socket == null) return;
-            _stopped = true;
-            _socket?.Close(); // unblocks Receive
-            _thread?.Join(500);
-        }
+        public void Dispose() => _receiver.Dispose();
     }
 
     /// <summary>
