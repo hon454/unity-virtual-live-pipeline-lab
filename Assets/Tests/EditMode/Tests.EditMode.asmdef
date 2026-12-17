@@ -8,7 +8,9 @@
     "VirtualLive.Cleanup",
     "VirtualLive.Retarget",
     "VirtualLive.Output",
-    "VirtualLive.Editor"
+    "VirtualLive.Editor",
+    "VirtualLive.Stage",
+    "VRM10.MToon10"
   ],
   "includePlatforms": [
     "Editor"

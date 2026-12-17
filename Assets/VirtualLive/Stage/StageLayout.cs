@@ -88,9 +88,9 @@ namespace VirtualLive.Stage
         };
 
         // 툰 캐릭터 기준 조명(#126). 캐릭터 주광(KeyLight) 하나가 얼굴과 몸의 명암을 정한다.
-        // - KeyLight: 오른쪽 앞 위에서 오는 디렉셔널 조명. 세기 1.0, 흰빛에 가까운 색이라 MToon 텍스처가
+        // - KeyLight: 오른쪽 앞 위에서 오는 디렉셔널 조명. 세기 1.0, 흰빛에 가까운 색이라 툰 재질 텍스처가
         //   만든 색 그대로 밝은 면이 된다. 거리 감쇠와 원뿔 가장자리가 없어서 안무가 무대 뒤(중심에서 1.9 m,
-        //   짧은 클립 처음 약 9초)나 앞으로 옮겨 가도 같은 밝기다. 그림자는 이 조명만 드리운다(MToon의 그림자 단계).
+        //   짧은 클립 처음 약 9초)나 앞으로 옮겨 가도 같은 밝기다. 그림자는 이 조명만 드리운다(툰 셰이더의 그림자 단계).
         // - FillLight: 왼쪽 앞의 약한 스폿. 주광 그림자 쪽에 푸른 기를 조금 얹는 만큼이다. 무대 뒤까지 닿게
         //   멀리 두고 원뿔을 넓혔다.
         // - RimLightLeft·Right: 뒤에서 어깨와 머리 윤곽만 세운다. 정면에는 거의 닿지 않는다.
@@ -128,14 +128,14 @@ namespace VirtualLive.Stage
         public static readonly Color FloorColor = new Color(0.020f, 0.020f, 0.025f);
         public static readonly Color PlatformColor = new Color(0.050f, 0.050f, 0.060f);
         public static readonly Color BackdropColor = new Color(0.010f, 0.010f, 0.018f);
-        public static readonly Color LightBarColor = new Color(0.10f, 0.30f, 1.0f);
+        public static readonly Color LightBarColor = new Color(0.05f, 0.15f, 1.0f); // 톤매핑이 없어 × 3.0의 파랑만 1을 넘기고 청록으로 보이지 않게(#131)
         public const float LightBarIntensity = 3.0f; // HDR 배수. 블룸이 걸리는 밝기다.
 
         // 블룸 임계(URP는 감마 값으로 받는다. 1.3은 선형 약 1.78). 주광 아래 아바타의 가장 밝은 픽셀(선형 약 1.2)보다
         // 높고 빛 막대(파랑 채널 선형 3.0)보다 낮다. StageTests가 아바타 픽셀이 임계 밑인지 본다.
         public const float BloomThreshold = 1.3f;
 
-        // 원래 외곽선이 없는 MToon 재질에만 거는 기준선 외곽선(월드 단위, 미터).
+        // 원래 외곽선이 없는 툰 재질에만 거는 기준선 외곽선(월드 단위, 미터).
         public const float OutlineWidth = 0.0015f;
         public static readonly Color OutlineColor = new Color(0.08f, 0.06f, 0.08f);
     }

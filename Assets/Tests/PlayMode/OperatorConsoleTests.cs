@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Linq;
 using System.Collections.Generic;
 using System.IO;
 using System.Net;
@@ -406,15 +407,18 @@ namespace VirtualLive.Tests
             var path = Path.Combine(OutputDir, "stage-with-console.png");
             var tex = PlayModeTestSupport.ReadTexture(rt);
             PlayModeTestSupport.SavePng(tex, path);
-            // 콘솔 자리(왼쪽 위)는 반투명 패널이 얹혀 무대와 다르다: 패널 없이 같은 자리를 다시 그려 비교한다.
-            var withPanel = PlayModeTestSupport.Luma(tex, 40, 720 - 300, 200, 200);
+            // 콘솔 자리(왼쪽 위)는 반투명 패널과 글자가 얹혀 무대와 다르다: 패널 없이 같은 자리를 다시 그려 화소마다 비교한다.
+            // 평균 밝기끼리 비교하면 어두운 패널과 그 뒤의 밝은 빛 막대가 서로 지워져 차이가 거의 0이 될 수 있다(#131).
+            var withPanel = tex.GetPixels(40, 720 - 300, 200, 200);
             Object.Destroy(tex);
             camera.Render();
             var bare = PlayModeTestSupport.ReadTexture(rt);
-            var withoutPanel = PlayModeTestSupport.Luma(bare, 40, 720 - 300, 200, 200);
+            var withoutPanel = bare.GetPixels(40, 720 - 300, 200, 200);
             Object.Destroy(bare);
-            Debug.Log($"[ConsoleTest] {path}: console corner luma {withPanel:0.000} with panel, {withoutPanel:0.000} stage only");
-            Assert.That(Mathf.Abs(withPanel - withoutPanel), Is.GreaterThan(0.005f), "the console panel did not draw over the stage");
+            float L(Color c) => 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b;
+            var diff = withPanel.Zip(withoutPanel, (a, b) => Mathf.Abs(L(a) - L(b))).Average();
+            Debug.Log($"[ConsoleTest] {path}: console corner mean per-pixel luma difference {diff:0.000} (panel vs stage only)");
+            Assert.That(diff, Is.GreaterThan(0.01f), "the console panel did not draw over the stage");
             camera.targetTexture = null;
         }
     }

@@ -22,13 +22,14 @@ namespace VirtualLive.Editor
         [MenuItem("VirtualLive/Stage/Setup All")]
         public static void SetupAll()
         {
-            AddOutlineFeature();
+            RemoveOutlineFeature();
             CreateStageScene();
         }
 
-        // 품질 단계마다 쓰는 URP 렌더러에 MToon 외곽선 패스를 하나씩 붙인다. 이미 있으면 그대로 둔다.
-        [MenuItem("VirtualLive/Stage/Add MToon Outline Feature")]
-        public static void AddOutlineFeature()
+        // 아바타가 Unity Toon Shader로 바뀐 뒤(#131) 외곽선은 셰이더 안의 패스가 그린다. MToon 외곽선 렌더러 기능이
+        // 렌더러에 남아 있으면 떼어 낸다. 없으면 그대로 둔다.
+        [MenuItem("VirtualLive/Stage/Remove MToon Outline Feature")]
+        public static void RemoveOutlineFeature()
         {
             var assets = Enumerable.Range(0, QualitySettings.count)
                 .Select(QualitySettings.GetRenderPipelineAssetAt)
@@ -38,23 +39,27 @@ namespace VirtualLive.Editor
             foreach (var urp in assets)
             foreach (var data in urp.rendererDataList.ToArray())
             {
-                if (data == null || data.rendererFeatures.Any(f => f is MToonOutlineRenderFeature)) continue;
-                var feature = ScriptableObject.CreateInstance<MToonOutlineRenderFeature>();
-                feature.name = nameof(MToonOutlineRenderFeature);
-                AssetDatabase.AddObjectToAsset(feature, data);
-                AssetDatabase.TryGetGUIDAndLocalFileIdentifier(feature, out _, out long localId);
-
+                if (data == null) continue;
                 var so = new SerializedObject(data);
                 var features = so.FindProperty("m_RendererFeatures");
                 var map = so.FindProperty("m_RendererFeatureMap");
-                features.arraySize++;
-                features.GetArrayElementAtIndex(features.arraySize - 1).objectReferenceValue = feature;
-                map.arraySize++;
-                map.GetArrayElementAtIndex(map.arraySize - 1).longValue = localId;
+                var removed = false;
+                for (var i = features.arraySize - 1; i >= 0; i--)
+                {
+                    var feature = features.GetArrayElementAtIndex(i).objectReferenceValue;
+                    if (!(feature is MToonOutlineRenderFeature)) continue;
+                    features.GetArrayElementAtIndex(i).objectReferenceValue = null;
+                    features.DeleteArrayElementAtIndex(i);
+                    map.DeleteArrayElementAtIndex(i);
+                    AssetDatabase.RemoveObjectFromAsset(feature);
+                    Object.DestroyImmediate(feature, true);
+                    removed = true;
+                }
+                if (!removed) continue;
                 so.ApplyModifiedProperties();
                 data.SetDirty();
                 EditorUtility.SetDirty(data);
-                Debug.Log($"[StageSetup] added MToonOutlineRenderFeature to {AssetDatabase.GetAssetPath(data)}");
+                Debug.Log($"[StageSetup] removed MToonOutlineRenderFeature from {AssetDatabase.GetAssetPath(data)}");
             }
             AssetDatabase.SaveAssets();
         }

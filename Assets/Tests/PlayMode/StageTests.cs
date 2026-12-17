@@ -153,12 +153,21 @@ namespace VirtualLive.Tests
             Assert.That(lightBar.maxColorComponent, Is.GreaterThan(Mathf.GammaToLinearSpace(bloom.threshold.value)));
             Assert.That(rig.Director.OutputCamera.GetUniversalAdditionalCameraData().renderPostProcessing, Is.True);
 
-            // MToon 외곽선: 렌더러 패스가 있고, 아바타마다 외곽선 재질이 있다.
-            Assert.That(StageBuilder.HasOutlineFeature(), Is.True, "run menu VirtualLive/Stage/Add MToon Outline Feature");
+            // 툰 셰이더(#131): 아바타 재질이 모두 Unity Toon Shader로 바뀌었고, 외곽선 패스가 켜진 재질이 있다.
+            // UTS 외곽선은 URP Depth Priming이 꺼져 있어야 보인다.
+            Assert.That(StageBuilder.DepthPrimingIsOff(), Is.True, "URP depth priming hides Unity Toon Shader outlines");
             foreach (var a in rig.Avatars)
             {
+                Assert.That(a.ToonMaterials, Is.GreaterThan(0), a.Spec.Name);
+                Assert.That(a.OtherMaterials, Is.Zero, $"{a.Spec.Name}: materials not converted to {ToonMaterialConverter.ToonShaderName}");
                 Assert.That(a.OutlinedMaterials, Is.GreaterThan(0), a.Spec.Name);
-                Debug.Log($"[StageTest] {a.Spec.Name}: MToon {a.MToonMaterials}, outlined {a.OutlinedMaterials}, other {a.OtherMaterials}");
+                foreach (var m in a.Instance.GetComponentsInChildren<Renderer>(true).SelectMany(r => r.sharedMaterials))
+                    Assert.That(m.shader.isSupported, Is.True, $"{a.Spec.Name}/{m.name}: {m.shader.name} unsupported");
+                // 표정이 MToon 속성 이름으로 재질 값을 바꾸면 UTS 이름으로 다시 이어야 한다. 무대 아바타에는 그런 표정이 없다.
+                var materialBinds = a.Instance.Vrm.Expression.Clips
+                    .Sum(c => c.Clip.MaterialColorBindings.Length + c.Clip.MaterialUVBindings.Length);
+                Assert.That(materialBinds, Is.Zero, $"{a.Spec.Name}: expressions bind MToon material values; map them to UTS names");
+                Debug.Log($"[StageTest] {a.Spec.Name}: toon {a.ToonMaterials}, outlined {a.OutlinedMaterials}, other {a.OtherMaterials}");
             }
         }
 
@@ -335,7 +344,7 @@ namespace VirtualLive.Tests
             foreach (var c in rig.PostProcessVolume.sharedProfile.components)
                 sb.AppendLine($"volume {c.GetType().Name} active={c.active}");
             foreach (var a in rig.Avatars)
-                sb.AppendLine($"avatar {a.Spec.Name} mtoon={a.MToonMaterials} outlined={a.OutlinedMaterials} other={a.OtherMaterials}");
+                sb.AppendLine($"avatar {a.Spec.Name} toon={a.ToonMaterials} outlined={a.OutlinedMaterials} other={a.OtherMaterials}");
             return sb.ToString();
         }
     }
