@@ -28,6 +28,15 @@ namespace VirtualLive.Network
         /// <summary>Largest number of buffered packets ahead of the playout time at a read.</summary>
         public int DepthMax;
 
+        /// <summary>Buffered packets ahead of the playout time at the last read (0 before the first).</summary>
+        public int Depth;
+
+        /// <summary>
+        /// Sequence numbers jumped over when a packet raised the highest sequence (a gap of k adds k).
+        /// Packets that later fill a gap count as <see cref="Reordered"/>, so lost ≈ Skipped − Reordered.
+        /// </summary>
+        public int Skipped;
+
         /// <summary>t5 of the newest valid packet (<see cref="MotionClock"/> seconds), 0 before the first.</summary>
         public double LastArrivalTime;
 
@@ -292,9 +301,11 @@ namespace VirtualLive.Network
             {
                 var last = _stats.LastArrivalTime;
                 var transit = _stats.LastTransit;
+                var depth = _stats.Depth;
                 _stats = default;
                 _stats.LastArrivalTime = last;
                 _stats.LastTransit = transit;
+                _stats.Depth = depth;
                 _depthSum = 0;
                 _depthSamples = 0;
             }
@@ -345,6 +356,11 @@ namespace VirtualLive.Network
             }
             else
             {
+                if (_hasHighest)
+                {
+                    var gap = (int)(sequence - _highestSequence) - 1;
+                    if (gap > 0) _stats.Skipped += gap;
+                }
                 if (_hasHighest && sequence == _highestSequence + 1)
                 {
                     var interval = t1 - _highestTime;
@@ -461,6 +477,7 @@ namespace VirtualLive.Network
         {
             _depthSum += depth;
             _depthSamples++;
+            _stats.Depth = depth;
             if (depth > _stats.DepthMax) _stats.DepthMax = depth;
         }
 

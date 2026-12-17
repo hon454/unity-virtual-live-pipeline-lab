@@ -47,6 +47,8 @@
   모션 오퍼레이터다(요청 파일 Logs/demo-role.json에 {"role": "operator", "session": 이름}). 무대가 준비되면
   맥용 빌드(Builds/macOS/VirtualLive.app)를 카메라 디렉터로 띄운다(--role director --session 이름,
   -avatarDirectory, 로그 Logs/demo-director.log). 둘은 Photon 클라우드의 같은 Shared 세션에 붙는다.
+  디렉터는 1초마다 원격 지연과 지터 버퍼의 수를 Logs/net-director.csv에 쓴다(--net-log, 이슈 #189,
+  표는 Tools/net_check_table.py).
   세션 이름은 --session으로 주거나, 주지 않으면 실행마다 새로 만든다(vl-날짜-시각-임의 4자리).
   빌드가 없으면 빌드 명령을 알려 주고 아무것도 띄우지 않는다. 디렉터 코드를 고쳤으면 다시 빌드한다.
   빌드에는 이 체크아웃의 Photon App ID가 들어가므로 빌드를 저장소나 외부에 올리지 않는다.
@@ -82,6 +84,8 @@ ROLE_REQUEST = ROOT / "Logs" / "demo-role.json"  # RoleSessionRequest.FileName(�
 DIRECTOR_APP_REL = Path("Builds") / "macOS" / "VirtualLive.app"
 DIRECTOR_EXE_REL = DIRECTOR_APP_REL / "Contents" / "MacOS" / "VirtualLive"
 DIRECTOR_LOG_NAME = "demo-director.log"  # Logs/ 아래
+NET_LOG_NAME = "net-director.csv"  # Logs/ 아래. 디렉터가 1초마다 원격 지연과 버퍼 수를 쓴다(이슈 #189)
+NET_LOG_ARGUMENT = "--net-log"  # RoleSessionRequest.NetLogArgument
 BUILD_MAC = ('/Applications/Unity/Hub/Editor/6000.7.0f1/Unity.app/Contents/MacOS/Unity -batchmode -nographics -quit '
              '-projectPath "$PWD" -buildTarget OSXUniversal -executeMethod VirtualLive.Editor.PlayerBuild.BuildMac '
              '-logFile Logs/build-mac.log  (에디터가 닫혀 있을 때. 열려 있으면 메뉴 VirtualLive/Build/Build macOS Player)')
@@ -429,13 +433,14 @@ def new_session_name(now=None, rng=None):
 
 
 def director_command(root, session, impairment=None):
-    """디렉터 앱을 띄우는 명령. 창 모드로 띄우고 아바타 폴더와 역할, 세션, 흉내 프리셋, 로그 파일을 준다."""
+    """디렉터 앱을 띄우는 명령. 창 모드로 띄우고 아바타 폴더와 역할, 세션, 흉내 프리셋, 원격 수치 로그, 로그 파일을 준다."""
     root = Path(root)
     cmd = [str(root / DIRECTOR_EXE_REL),
            AVATAR_DIRECTORY_ARGUMENT, str(root / AVATAR_DIR),
            ROLE_ARGUMENT, "director", SESSION_ARGUMENT, session]
     if impairment:
         cmd += [IMPAIRMENT_ARGUMENT, impairment]
+    cmd += [NET_LOG_ARGUMENT, str(root / "Logs" / NET_LOG_NAME)]
     cmd += ["-screen-fullscreen", "0", "-logFile", str(root / "Logs" / DIRECTOR_LOG_NAME)]
     return cmd
 
@@ -606,7 +611,8 @@ class Demo:
         self.director = self.popen(cmd, cwd=str(self.root), stdout=subprocess.DEVNULL,
                                    stderr=subprocess.DEVNULL, start_new_session=True)
         what = f", 받는 쪽 흉내 {self.impairment}" if self.impairment else ""
-        self.out(f"디렉터 앱 시작: pid {self.director.pid}, 세션 {self.role_session}{what} (로그 {cmd[-1]})")
+        net_log = cmd[cmd.index(NET_LOG_ARGUMENT) + 1]
+        self.out(f"디렉터 앱 시작: pid {self.director.pid}, 세션 {self.role_session}{what} (로그 {cmd[-1]}, 원격 수치 {net_log})")
 
     def stop_director(self, grace=10):
         if self.director is None:

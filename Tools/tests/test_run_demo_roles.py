@@ -110,6 +110,7 @@ class DirectorTests(unittest.TestCase):
         self.assertEqual(cmd[cmd.index("-screen-fullscreen") + 1], "0")
         self.assertEqual(cmd[-2:], ["-logFile", "/work/p/Logs/demo-director.log"])
         self.assertNotIn("--impairment", run_demo.director_command("/work/p", "s"))
+        self.assertEqual(cmd[cmd.index("--net-log") + 1], "/work/p/Logs/net-director.csv")  # 이슈 #189
 
     def test_start_director_in_its_own_session_and_stop_it_on_cleanup(self):
         demo = make_role_demo(root=tempfile.mkdtemp(), impairment="lan")

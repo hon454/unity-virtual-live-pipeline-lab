@@ -111,6 +111,31 @@ namespace VirtualLive.Tests
             Assert.That(r.Impairment, Is.Null);
         }
 
+        // 흔들림 확인(#189): 디렉터가 원격 수치를 쓸 CSV 경로.
+        [Test]
+        public void NetLog_IsReadFromTheCommandLineAndTheFile()
+        {
+            Assert.That(RoleSessionRequest.TryParseArguments(
+                new[] { "--role", "director", "--session", "s", "--net-log", "/tmp/a b/net.csv" }, out var r, out var problem), Is.True);
+            Assert.That(problem, Is.Null);
+            Assert.That(r.NetLog, Is.EqualTo("/tmp/a b/net.csv"));
+            Assert.That(r.ToString(), Does.Contain("net log '/tmp/a b/net.csv'"));
+
+            Assert.That(RoleSessionRequest.TryParseArguments(new[] { "--role=director", "--session=s", "--net-log=Logs/x.csv" }, out r, out _), Is.True);
+            Assert.That(r.NetLog, Is.EqualTo("Logs/x.csv"));
+
+            Assert.That(RoleSessionRequest.TryParseArguments(new[] { "--role", "director", "--session", "s" }, out r, out _), Is.True);
+            Assert.That(r.NetLog, Is.Null, "no log asked");
+            Assert.That(RoleSessionRequest.TryParseArguments(new[] { "--role", "director", "--session", "s", "--net-log", " " }, out r, out _), Is.True);
+            Assert.That(r.NetLog, Is.Null, "a blank path is no log");
+
+            Assert.That(RoleSessionRequest.TryParseJson(
+                "{\"role\": \"director\", \"session\": \"s\", \"netLog\": \"Logs/net.csv\"}", "file", out r, out _), Is.True);
+            Assert.That(r.NetLog, Is.EqualTo("Logs/net.csv"));
+            Assert.That(RoleSessionRequest.TryParseJson("{\"role\": \"director\", \"session\": \"s\"}", "file", out r, out _), Is.True);
+            Assert.That(r.NetLog, Is.Null);
+        }
+
         [Test]
         public void Impairment_UnknownPreset_IsAProblem()
         {

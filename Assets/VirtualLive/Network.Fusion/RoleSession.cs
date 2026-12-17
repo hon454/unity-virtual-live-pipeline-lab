@@ -118,6 +118,9 @@ namespace VirtualLive.Network.Roles
 
         public NetworkRunner Runner => _runner;
 
+        /// <summary>Director: the CSV log of its remote numbers (made by <see cref="Attach"/> when the request names one), or null.</summary>
+        public NetCheckRecorder NetCheck { get; private set; }
+
         /// <summary>The role session's box on the screen (made by <see cref="Attach"/>), or null.</summary>
         public RoleOverlay Overlay { get; private set; }
 
@@ -171,6 +174,9 @@ namespace VirtualLive.Network.Roles
                 // 받는 쪽 흔들림 흉내(#188): 요청에 프리셋이 있으면 받은 포즈가 그 지연·흔들림·잃음을 거친다.
                 var impairment = request.CreateImpairment();
                 if (impairment != null) session.RemoteInput.Buffer.Impairment = impairment;
+                // 흔들림 확인(#189): 요청에 net log가 있으면 창마다 원격 지연, 버퍼 수, 깊이를 CSV로 남긴다.
+                if (request.NetLog != null)
+                    session.NetCheck = NetCheckRecorder.Create(stage.gameObject, session.RemoteInput.Buffer, request.NetLog);
                 stage.MotionSource = session.RemoteInput;
                 // 콘솔이 결함 칸과 다시 열기 안내를 숨긴다(#188 결정): 디렉터에는 결함을 걸 송신기도 다시 열 입력도 없다.
                 stage.MotionIsRemote = true;
@@ -541,6 +547,13 @@ namespace VirtualLive.Network.Roles
             _watchedDirector = null;
             if (Overlay != null) Destroy(Overlay.gameObject);
             Overlay = null;
+            // 원격 입력을 닫기 전에 남은 창을 쓰고 파일을 닫는다.
+            if (NetCheck != null)
+            {
+                NetCheck.Close();
+                Destroy(NetCheck);
+            }
+            NetCheck = null;
             ShutdownRunner();
             if (_ownsRemoteInput && RemoteInput != null)
             {

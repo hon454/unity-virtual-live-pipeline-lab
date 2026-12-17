@@ -91,6 +91,15 @@
 - **표본:** 원격 무대의 "지연 표시"와 같은 규칙이다. 보간한 프레임의 t1은 두 패킷의 t1을 섞은 값(재생 시각)이다. 버퍼가 비어 원격 클린업이 메운 프레임은 표본이 아니다.
 - **함께 적을 것:** 흔들림 조건(흉내 `PacketImpairment`의 지연·흔들림·잃음·순서 바꿈과 시드, 또는 실제 경로 스크립트의 설정), `PlayoutDelay`(자동이면 그 값), 늦은 수와 버퍼 깊이(`Stats`).
 
+### 흔들림 확인
+
+같은 맥의 두 클라이언트(에디터 오퍼레이터, 맥용 빌드 디렉터)를 Photon 클라우드로 잇고 `Tools/net_impair.py`로 프리셋을 바꿔 가며 디렉터의 원격 수치를 남긴다(이슈 #189). 사람이 sudo로 돌린다. 순서는 이슈 #189의 댓글에 있다.
+
+- **기록:** `run_demo.py --role-session`이 디렉터에 `--net-log Logs/net-director.csv`를 넘긴다. 디렉터는 1초 창마다 한 줄을 쓴다([ARCHITECTURE.md](../ARCHITECTURE.md) "역할 세션"의 원격 수치 로그). 열은 `wall_time`(창이 끝난 때의 Unix 초), `clock`(`MotionClock`), `window_s`, `frames`, `latency_samples`·`latency_mean_ms`·`latency_max_ms`(위 "원격 지연"의 표본, 표본이 없으면 비움), `received`·`discarded`·`late`·`skipped`·`reordered`·`filled`(그 창에 늘어난 `Stats`의 수), `depth_mean`·`depth_max`(프레임마다의 버퍼 깊이), `stalled_frames`(입력이 Stalled였던 프레임), `transit_floor_ms`·`playout_delay_ms`·`playout_lag_ms`(창 끝 값)다. 실행마다 새로 쓴다.
+- **표시:** `net_impair.py on 프리셋`과 `off`가 성공할 때마다 `Logs/net-impair-marks.csv`에 한 줄(Unix 초, on/off, 프리셋)을 더한다. 디렉터 로그와 같은 벽시계라 둘을 맞출 수 있다.
+- **표:** `python3 Tools/net_check_table.py --label <실행 라벨>`. 로그가 덮는 시간 안의 `on` 표시마다 구간 하나다. 표시 뒤 5초(`--settle`, 버퍼의 재생 지연이 새 길에 맞추는 시간)를 빼고 다음 표시까지(`--length`로 줄임) 창이 다 들어간 줄만 모은다. 지연 평균은 표본 수로, 깊이 평균은 프레임 수로 가중하고, 최대는 최대, 수는 합이다. 잃음은 `skipped − reordered`로 어림한다(늦게 온 패킷도 순서 바뀜으로 세므로 낮게 잡힐 수 있다). 재생 지연·전송 바닥·lag은 중앙값이다. Stalled 프레임이 있던 창은 "튄 곳 후보"(구간 시작부터 초)로 적고, "눈에 띄게 튄 곳"은 화면을 본 사람이 채운다. 결과는 `Logs/net-check/results.md`와 `results.csv`다.
+- **한계:** 흔들림은 이 맥에서 나가는 Photon UDP에만 걸리므로 포즈는 오퍼레이터 → 클라우드에서 한 번 흔들린다(클라우드 → 디렉터는 그대로). 같은 맥이라 두 프로세스의 부하가 섞인다. 오퍼레이터가 에디터라 에디터 부하도 섞인다. 창은 디렉터의 Unity 프레임으로 끊으므로 1초에서 한 프레임만큼 길다.
+
 ### 컷 지연
 
 - **구간:** 디렉터의 `StageCameraDirector.Cut` → 오퍼레이터 송출 카메라가 그 구도를 처음 그린 렌더의 끝(오퍼레이터 t4). 시작 시각은 디렉터가 `ShotChanged`를 받은 때의 `MotionClock`이고 컷 명령에 실린다. 같은 맥이라 두 프로세스의 시계가 같다(위 t5와 같은 이유).
