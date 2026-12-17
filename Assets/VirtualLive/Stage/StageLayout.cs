@@ -113,9 +113,14 @@ namespace VirtualLive.Stage
         //   그림자 단계). 바닥에 지는 아바타 그림자는 세트 조명 FloorPool이 맡는다.
         // - FillLight: 왼쪽 앞의 약한 스폿. 주광 그림자 쪽에 푸른 기를 조금 얹는 만큼이다. 무대 뒤까지 닿게
         //   멀리 두고 원뿔을 넓혔다.
-        // - RimLightLeft·Right: 뒤에서 어깨와 머리 윤곽만 세운다. 정면에는 거의 닿지 않는다.
+        // - RimLightLeft·Right: 뒤에서 어깨와 머리 윤곽만 세운다. 정면에는 거의 닿지 않는다. RimLightLeft는 주광과 같은
+        //   +x 쪽(화면 왼쪽), RimLightRight는 반대쪽이다. Unity Toon Shader는 추가 조명을 림이 아니라 명암 단계로 그려
+        //   윤곽이 거의 서지 않으므로, 두 색을 툰 재질의 림(주광 쪽, 반대쪽)으로도 옮긴다(ToonMaterialConverter, #134).
         // 이전의 BackLight(뒤 위)는 림 두 개와 겹쳐 머리와 어깨를 하얗게 날렸고, 키(스폿)는 무대 중심만
         // 비춰 무대 뒤에 선 아바타가 거의 검게 보였다(M2 시연 obs.mp4 첫 몇 초).
+        public static readonly Color RimKeySideColor = new Color(0.45f, 0.75f, 1.00f);
+        public static readonly Color RimShadowSideColor = new Color(1.00f, 0.70f, 0.90f);
+
         public static readonly StageLightSpec[] Lights =
         {
             new StageLightSpec("KeyLight", LightType.Directional, new Vector3(2.0f, 4.0f, 4.5f), new Vector3(0f, 1.0f, 0f),
@@ -123,9 +128,9 @@ namespace VirtualLive.Stage
             new StageLightSpec("FillLight", LightType.Spot, new Vector3(-3.6f, 2.0f, 5.0f), new Vector3(0f, 1.0f, -0.8f),
                 new Color(0.70f, 0.80f, 1.00f), 3f, 16f, 80f, LightShadows.None, StageLightGroup.Character),
             new StageLightSpec("RimLightLeft", LightType.Spot, new Vector3(3.0f, 3.0f, -4.0f), new Vector3(0.85f, 1.3f, -0.8f),
-                new Color(0.45f, 0.75f, 1.00f), 10f, 12f, 50f, LightShadows.None, StageLightGroup.Character),
+                RimKeySideColor, 10f, 12f, 50f, LightShadows.None, StageLightGroup.Character),
             new StageLightSpec("RimLightRight", LightType.Spot, new Vector3(-3.0f, 3.0f, -4.0f), new Vector3(-0.85f, 1.3f, -0.8f),
-                new Color(1.00f, 0.70f, 0.90f), 7f, 12f, 50f, LightShadows.None, StageLightGroup.Character),
+                RimShadowSideColor, 7f, 12f, 50f, LightShadows.None, StageLightGroup.Character),
         };
 
         // 세트 조명(#133). 세트 렌더러만 비추고 아바타에는 닿지 않는다.
