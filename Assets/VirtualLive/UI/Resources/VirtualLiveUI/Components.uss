@@ -165,6 +165,15 @@
     border-bottom-color: var(--vl-color-accent);
 }
 
+/* 눌러 보라고 권하는 버튼(입력이 끊긴 동안의 대기 자세): 경고색 테두리 */
+.vl-button--suggest {
+    color: var(--vl-color-warning);
+    border-left-color: var(--vl-color-warning);
+    border-right-color: var(--vl-color-warning);
+    border-top-color: var(--vl-color-warning);
+    border-bottom-color: var(--vl-color-warning);
+}
+
 /* 소스 상태 색: 받는 중은 강조, 기다림은 흐리게, 멈춤은 경고, 닫힘은 위험 */
 .vl-console .vl-status--receiving {
     color: var(--vl-color-accent);

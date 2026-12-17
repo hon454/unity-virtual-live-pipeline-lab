@@ -24,6 +24,10 @@ namespace VirtualLive.Console
         public const string NoValue = "—";
         public const string LiveClass = CameraSection.LiveClass;
         public const string SwitchFailedText = "포트를 열지 못해 이전 입력을 그대로 둔다";
+        /// <summary>The hint for an input the stage did not open and the console did not choose.</summary>
+        public const string ExternalHintText = "무대 밖에서 넣은 입력이라 여기서 다시 열 수 없다";
+        /// <summary>The hint for an input chosen with the input buttons above (#182): those buttons open it.</summary>
+        public const string SelectedHintText = "위 입력 버튼으로 고른 입력이다 · 다시 열려면 다른 입력으로 바꿨다가 돌아온다";
 
         // 상태마다 보이는 글과 색 클래스. 미리 만든 문자열만 쓴다(프레임마다 할당 없음).
         static readonly string[] StatusText = { "기다리는 중", "받는 중", "멈춤", "닫힘" };
@@ -50,6 +54,7 @@ namespace VirtualLive.Console
         int _shownStatus = -2; // -1 = 소스 없음
         int _shownPort = -1;
         bool _shownCanReopen;
+        int _shownHint = -1; // 0 = 없음, 1 = 밖에서 넣음, 2 = 콘솔에서 고름
 
         public override string Title => "입력";
 
@@ -68,6 +73,10 @@ namespace VirtualLive.Console
         /// <summary>The caption shown after a switch failed, or null when it is hidden (for tests).</summary>
         public string SwitchHintLabel =>
             _switchHint != null && _switchHint.style.display != DisplayStyle.None ? _switchHint.text : null;
+
+        /// <summary>The caption under "다시 열기" when the input cannot be reopened here, or null when hidden (for tests).</summary>
+        public string ReopenHintLabel =>
+            _hint != null && _hint.style.display != DisplayStyle.None ? _hint.text : null;
 
         public static string TextOf(MotionSourceStatus status) => StatusText[(int)status];
 
@@ -187,11 +196,17 @@ namespace VirtualLive.Console
             if (!_shownAny || canReopen != _shownCanReopen || _reopen.enabledSelf != (stopped && canReopen))
             {
                 _reopen.SetEnabled(stopped && canReopen);
-                // 무대 밖에서 넣은 입력은 넣은 쪽이 연다. 콘솔은 상태만 보인다.
-                var external = source != null && !canReopen;
-                _hint.text = external ? "무대 밖에서 넣은 입력이라 여기서 다시 열 수 없다" : "";
-                _hint.style.display = external ? DisplayStyle.Flex : DisplayStyle.None;
                 _shownCanReopen = canReopen;
+            }
+            // 다시 열기는 무대가 연 기본 입력만 한다. 입력 버튼으로 고른 입력은 입력 버튼이 열고(#182),
+            // 무대 밖에서 넣은 입력은 넣은 쪽이 연다. 콘솔은 그 둘의 상태만 보인다.
+            var selector = Selector;
+            var hint = source == null || canReopen ? 0 : selector != null && selector.OwnedSource == source ? 2 : 1;
+            if (!_shownAny || hint != _shownHint)
+            {
+                _hint.text = hint == 2 ? SelectedHintText : hint == 1 ? ExternalHintText : "";
+                _hint.style.display = hint != 0 ? DisplayStyle.Flex : DisplayStyle.None;
+                _shownHint = hint;
             }
             RefreshInputButtons();
             _shownAny = true;

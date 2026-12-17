@@ -48,6 +48,7 @@ namespace VirtualLive.Stage
         [SerializeField] FootLockSettings footLock = FootLockSettings.Default;
 
         int _generation;
+        bool _standbyPose;
         IMotionSource _ownedSource;
         HumanoidRetargeter _retargeter;
         StageFaceExpressions _face;
@@ -84,6 +85,22 @@ namespace VirtualLive.Stage
             {
                 smoothMotion = value;
                 Retargeter.Cleanup.Smoothing = value;
+            }
+        }
+
+        /// <summary>
+        /// The operator's standby pose request (#183, issue #19 decision 6): on, the avatars blend
+        /// into an arms-down standing pose over <see cref="MotionCleanup.StandbyBlendSeconds"/> and
+        /// stay there until it is switched off, which blends back into the input. Off by default and
+        /// never switched by the stage itself. Not saved with the scene: it is a Play-time request.
+        /// </summary>
+        public bool StandbyPose
+        {
+            get => _standbyPose;
+            set
+            {
+                _standbyPose = value;
+                Retargeter.Cleanup.Standby = value;
             }
         }
 
@@ -356,6 +373,7 @@ namespace VirtualLive.Stage
             cleanup.Enabled = cleanMotion;
             cleanup.Smoothing = smoothMotion;
             cleanup.SmoothingSettings = smoothing;
+            cleanup.Standby = _standbyPose;
         }
 
         string MissingAvatarFiles()

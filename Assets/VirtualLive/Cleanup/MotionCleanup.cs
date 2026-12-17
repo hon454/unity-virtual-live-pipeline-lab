@@ -48,6 +48,15 @@ namespace VirtualLive.Cleanup
     /// never pops, also when switched back during the fade (#93) or switched on during a fault (#117).
     /// Nothing here allocates per frame or throws on bad input (invariant 5).
     /// </para>
+    /// <para>
+    /// Standby (#183, issue #19 decision 6): <see cref="Standby"/> is the operator's request to show
+    /// <see cref="StandbyRotationOf"/> instead of the input. It is a layer over everything above, which
+    /// keeps running underneath: switched on, the stage blends from what it shows now into the standby
+    /// pose over <see cref="StandbyBlendSeconds"/>; switched off, it blends back into what cleanup (or
+    /// the pass-through) gives at that moment over <see cref="BlendSeconds"/>. Nothing switches it
+    /// automatically, the input coming back included. While it blends, every read returns a frame,
+    /// also when the source has nothing new.
+    /// </para>
     /// </summary>
     public sealed class MotionCleanup
     {
@@ -77,7 +86,34 @@ namespace VirtualLive.Cleanup
         /// </summary>
         public const float DefaultConfidenceHysteresis = 0.1f;
 
+        /// <summary>
+        /// How long switching <see cref="Standby"/> on blends into the standby pose (issue #19
+        /// decision 6). Slower than a return: the avatars settle rather than snap, and a 90° arm
+        /// moves at most 4.5° per frame at 30 fps.
+        /// </summary>
+        public const float StandbyBlendSeconds = 1f;
+
+        /// <summary>How far the standby pose lowers each upper arm from the T-pose, in degrees.</summary>
+        public const float StandbyArmDownDegrees = 75f;
+
         const int BoneCount = MotionFrame.BoneCount;
+
+        // 대기 자세: 팔을 내린 차렷. 나머지 뼈는 T 자세(단위 회전)다. 정규화 프레임은 +Z를 보고 왼팔이 -X를
+        // 가리키므로, 위팔을 Z축으로 돌려 내린다(왼쪽 +, 오른쪽 -). 엉덩이 위치는 넘어갈 때의 값을 쓴다.
+        static readonly Quaternion[] s_standby = BuildStandbyPose();
+
+        static Quaternion[] BuildStandbyPose()
+        {
+            var pose = new Quaternion[BoneCount];
+            for (var i = 0; i < BoneCount; i++) pose[i] = Quaternion.identity;
+            pose[(int)HumanBodyBones.LeftUpperArm] = Quaternion.AngleAxis(StandbyArmDownDegrees, Vector3.forward);
+            pose[(int)HumanBodyBones.RightUpperArm] = Quaternion.AngleAxis(-StandbyArmDownDegrees, Vector3.forward);
+            return pose;
+        }
+
+        /// <summary>The standby pose's normalized local rotation for <paramref name="bone"/>.</summary>
+        public static Quaternion StandbyRotationOf(HumanBodyBones bone) =>
+            bone >= 0 && (int)bone < BoneCount ? s_standby[(int)bone] : Quaternion.identity;
 
         // Frame intervals outside this range (repeated or backward times, long gaps) are not used for
         // the filter step; the next fallback is tried, ending at the clips' 30 fps. A sender clock
@@ -129,6 +165,21 @@ namespace VirtualLive.Cleanup
         float _blendSeconds = DefaultBlendSeconds;
         float _confidenceThreshold = DefaultConfidenceThreshold;
         float _confidenceHysteresis = DefaultConfidenceHysteresis;
+
+        // 무대에 보인 자세: 내보낸 프레임마다, 쓸 수 있는 뼈와 엉덩이만 덮어쓴다(리타기터가 신뢰도 0인 뼈는
+        // 그대로 두는 것과 같다). 대기 자세는 여기서 섞어 나가고, 새 프레임이 없는 틱에는 이것을 다시 낸다.
+        readonly MotionFrame _stage = new MotionFrame();
+        bool _hasStage;
+        bool _standby;
+        float _standbyMix;   // 0 = 입력, 1 = 대기 자세
+        float _standbyFrom;
+        float _standbyTo;
+        bool _standbyFading;
+        double _standbyStart = double.NaN;
+        double _standbyLastNow;
+        bool _captureStandbyHips;
+        bool _hasStandbyHips;
+        Vector3 _standbyHips;
 
         public MotionCleanup()
         {
@@ -211,6 +262,33 @@ namespace VirtualLive.Cleanup
                 _mix = target;
             }
         }
+
+        /// <summary>
+        /// The operator's request for the standby pose (#183). Off by default. On, the output blends
+        /// from what the stage shows into the standby pose over <see cref="StandbyBlendSeconds"/> and
+        /// stays there, whatever the input does, until it is switched off; off, it blends into the
+        /// current input over <see cref="BlendSeconds"/>. Switched back during a blend, it turns around
+        /// from where it got to. The hips position is the one shown when the blend in starts.
+        /// Independent of <see cref="Enabled"/>, and <see cref="Reset"/> keeps it.
+        /// </summary>
+        public bool Standby
+        {
+            get => _standby;
+            set
+            {
+                if (_standby == value) return;
+                _standby = value;
+                // 입력 쪽에 다 돌아와 있었다면 엉덩이 위치를 다음 읽기에서 새로 잡는다. 섞는 도중이면 이전 값을 지켜 튀지 않는다.
+                if (value && _standbyMix <= 0f) _captureStandbyHips = true;
+                _standbyFrom = _standbyMix;
+                _standbyTo = value ? 1f : 0f;
+                _standbyFading = true;
+                _standbyStart = double.NaN; // starts at the next read
+            }
+        }
+
+        /// <summary>How much of the standby pose the output shows: 0 = the input, 1 = the standby pose.</summary>
+        public float StandbyWeight => _standbyMix;
 
         /// <summary>The filter's parameters. Unusable values fall back to the defaults.</summary>
         public OneEuroSettings SmoothingSettings
@@ -394,6 +472,79 @@ namespace VirtualLive.Cleanup
         public bool TryRead(IMotionSource source, double now, MotionFrame destination)
         {
             if (source == null || destination == null) return false;
+            var fresh = ReadInput(source, now, destination);
+            if (fresh) TrackStage(destination);
+            if (!_standby && !_standbyFading) return fresh;
+            if (!_hasStage) return false; // 아직 아무것도 보이지 않았다: 섞을 자세가 없다
+            if (!fresh && !_standbyFading) return false; // 대기 자세에 머물러 있다: 새로 보일 것이 없다
+            if (IsFinite(now)) _standbyLastNow = now;
+            else now = _standbyLastNow;
+            if (_captureStandbyHips)
+            {
+                _captureStandbyHips = false;
+                _hasStandbyHips = IsFinite(_stage.HipsPosition);
+                if (_hasStandbyHips) _standbyHips = _stage.HipsPosition;
+            }
+            StepStandby(now);
+            destination.CopyFrom(_stage);
+            if (!fresh) destination.IsFilled = true; // 새 프레임이 없어 보인 자세를 다시 냈다
+            ApplyStandby(destination, _standbyMix, _hasStandbyHips, _standbyHips);
+            return true;
+        }
+
+        // Keeps in _stage what the stage shows after this frame: the retargeter applies a bone only
+        // when its confidence is positive and its rotation usable, and the hips only when finite.
+        void TrackStage(MotionFrame shown)
+        {
+            for (var i = 0; i < BoneCount; i++)
+            {
+                var rotation = shown.BoneRotations[i];
+                var confidence = shown.BoneConfidence[i];
+                if (!(confidence > 0f) || !TryNormalize(ref rotation)) continue;
+                _stage.BoneRotations[i] = rotation;
+                _stage.BoneConfidence[i] = Mathf.Min(confidence, 1f);
+            }
+            if (IsFinite(shown.HipsPosition)) _stage.HipsPosition = shown.HipsPosition;
+            _stage.SourceId = shown.SourceId;
+            _stage.Sequence = shown.Sequence;
+            _stage.SourceTime = shown.SourceTime;
+            _stage.ReceiveTime = shown.ReceiveTime;
+            _stage.IsFilled = shown.IsFilled;
+            _stage.Face.CopyFrom(shown.Face);
+            _hasStage = true;
+        }
+
+        void StepStandby(double now)
+        {
+            if (!_standbyFading) return;
+            if (double.IsNaN(_standbyStart)) _standbyStart = now;
+            var seconds = _standbyTo > 0f ? StandbyBlendSeconds : _blendSeconds;
+            var weight = Smoothstep(_standbyStart, now, seconds);
+            _standbyMix = Mathf.Lerp(_standbyFrom, _standbyTo, weight);
+            if (weight < 1f) return;
+            _standbyFading = false;
+            _standbyStart = double.NaN;
+            _standbyMix = _standbyTo;
+        }
+
+        // destination holds what the stage shows (_stage). Slerps every bone toward the standby pose
+        // and lerps the hips toward the held position. A bone the stage never got starts at the T-pose
+        // (identity), where the avatar's rig rests.
+        static void ApplyStandby(MotionFrame destination, float mix, bool hasHips, Vector3 hips)
+        {
+            if (!(mix > 0f)) return;
+            for (var i = 0; i < BoneCount; i++)
+            {
+                var from = destination.BoneConfidence[i] > 0f ? destination.BoneRotations[i] : Quaternion.identity;
+                destination.BoneRotations[i] = mix >= 1f ? s_standby[i] : Quaternion.Slerp(from, s_standby[i], mix);
+                if (!(destination.BoneConfidence[i] > 0f)) destination.BoneConfidence[i] = 1f;
+            }
+            if (hasHips) destination.HipsPosition = Vector3.LerpUnclamped(destination.HipsPosition, hips, mix);
+        }
+
+        // The read before the standby layer: cleanup, or the pass-through while it is off.
+        bool ReadInput(IMotionSource source, double now, MotionFrame destination)
+        {
             if (!_enabled && !_cleanFading)
             {
                 _source = source; // 다시 켤 때 같은 소스면 끈 동안 보인 자세에서 이어 간다
@@ -416,7 +567,7 @@ namespace VirtualLive.Cleanup
                 {
                     Reset(); // nothing shown yet, or off and fading out: the read passes through
                     _source = source;
-                    if (!_enabled) return TryRead(source, now, destination);
+                    if (!_enabled) return ReadInput(source, now, destination);
                 }
             }
             if (!IsFinite(now)) now = _lastRealTime;
@@ -582,10 +733,12 @@ namespace VirtualLive.Cleanup
         }
 
         // Smoothstep from 0 at the blend start to 1 after BlendSeconds. NaN start: no blend.
-        float BlendWeight(double start, double now)
+        float BlendWeight(double start, double now) => Smoothstep(start, now, _blendSeconds);
+
+        static float Smoothstep(double start, double now, float seconds)
         {
-            if (double.IsNaN(start) || _blendSeconds <= 0f) return 1f;
-            var t = (now - start) / _blendSeconds;
+            if (double.IsNaN(start) || seconds <= 0f) return 1f;
+            var t = (now - start) / seconds;
             if (!(t > 0.0)) return 0f;
             if (t >= 1.0) return 1f;
             var x = (float)t;
