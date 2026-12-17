@@ -402,7 +402,32 @@ namespace VirtualLive.Tests
                 for (var i = 0; i < 3; i++) yield return null;
                 PlayModeTestSupport.SaveCameraPng(camera, Path.Combine(PolishDir, $"{spec.Shot}.png"), 1920, 1080);
             }
-            Debug.Log($"[RetargetTest] polish evidence: frame {sequence}, {StageLayout.Shots.Length} shots in {PolishDir}");
+            bootstrap.Director.Cut(StageShot.TwoShot);
+            yield return SendAndWaitApplied(sender, source, bootstrap.Retargeter, recording, sequence, packet);
+            for (var i = 0; i < 3; i++) yield return null;
+            SaveTwoShotCloseUp(camera, bootstrap.Rig, Path.Combine(PolishDir, "TwoShotClose.png"));
+            Debug.Log($"[RetargetTest] polish evidence: frame {sequence}, {StageLayout.Shots.Length} shots and a close-up in {PolishDir}");
+        }
+
+        // 투샷 근접(#134): 투샷 카메라 자리에서 화각만 좁혀 오른쪽 아바타(SampleC)의 머리와 어깨를 그린다.
+        // 림 조명이 머리 가장자리에 닿는지 본다. 카메라 값은 그린 뒤 되돌린다(다음 LateUpdate에 감독이 다시 잡는다).
+        public const float CloseUpFieldOfView = 12f;
+        const string CloseUpAvatar = "SampleC";
+
+        static void SaveTwoShotCloseUp(Camera camera, StageRig rig, string path)
+        {
+            var avatar = rig.Avatars.Single(a => a.Spec.Name == CloseUpAvatar);
+            var head = avatar.Instance.GetComponent<Animator>().GetBoneTransform(HumanBodyBones.Head);
+            var target = head.position + new Vector3(0f, 0.02f, 0f);
+            Debug.Log($"[RetargetTest] close-up target {target}");
+            var (rotation, fov) = (camera.transform.rotation, camera.fieldOfView);
+            camera.transform.rotation = Quaternion.LookRotation(target - camera.transform.position);
+            camera.fieldOfView = CloseUpFieldOfView;
+            camera.aspect = 16f / 9f;
+            PlayModeTestSupport.SaveCameraPng(camera, path, 1920, 1080);
+            camera.ResetAspect();
+            camera.transform.rotation = rotation;
+            camera.fieldOfView = fov;
         }
 
         // Evidence: 안무 첫머리(#126). 짧은 클립은 처음 약 9초 동안 무대 중심보다 1.9 m 뒤에 서 있다.
