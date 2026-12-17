@@ -40,7 +40,7 @@ namespace VirtualLive.Input
         /// </summary>
         public readonly float[] BoneConfidence = new float[BoneCount];
 
-        /// <summary>Face data. Placeholder until the webcam adapter fills it.</summary>
+        /// <summary>Face data; <see cref="FaceFrame.HasData"/> is false for sources without a face (only the webcam adapter fills it).</summary>
         public readonly FaceFrame Face = new FaceFrame();
 
         /// <summary>

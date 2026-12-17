@@ -167,7 +167,7 @@ flowchart LR
 | `BoneRotations` | `Quaternion[55]` | `HumanBodyBones` 순서의 정규화 로컬 회전 |
 | `BoneConfidence` | `float[55]`, 0\~1 | 관절별 신뢰도. 0이면 그 뼈는 이 프레임에 값이 없다(추적 안 함, 가림) |
 | `IsFilled` | bool | 클린업이 끊긴 동안 메운 프레임이면 true. 마지막 자세와 시각을 되풀이한다. 어댑터는 쓰지 않는다 |
-| `Face` | `FaceFrame` | 얼굴. 자리만 있다(`HasData`, 블렌드셰이프 52개, 머리 회전, 시선). 웹캠 어댑터(M4)가 채운다 |
+| `Face` | `FaceFrame` | 얼굴: `HasData`(얼굴이 잡힌 프레임에만 true), 블렌드셰이프 52개(0\~1, ARKit 이름 서수 순: 0 `browDownLeft` … 51 `tongueOut`), 머리 회전(정규화 세계 회전), 시선(머리 공간 단위 벡터). 지금은 웹캠 어댑터만 채우고(아래 "웹캠 어댑터"), 다른 입력은 비워 둔다 |
 
 - **정규화 로컬 회전:** Unity 좌표계(왼손, Y 위, +Z 정면, 미터)에서 기준 T자세일 때 모든 뼈가 identity이고, 각 회전은 휴머노이드 부모 뼈의 정규화 좌표계 기준이다. 아바타마다 다른 뼈 축과 기준 자세는 리타기팅이 흡수한다.
 - `MotionFrame`은 다시 쓰는 버퍼다. 한 번 만들고 `CopyFrom`으로 채워 프레임마다 할당하지 않는다.
@@ -225,7 +225,7 @@ BVH 송신기(`Tools/bvh_udp_sender.py`)가 채우는 값:
 - 결함 구간은 끝날 때마다 JSON 한 줄로 남는다(표준 출력에 `fault ` 머리, `--fault-log` 파일). 첫 줄은 시드와 결함 설정이고, 구간 줄은 종류, 관절(떨림이면 세기 `degrees`도), 첫·마지막 시퀀스(양 끝 포함), 프레임 수, 첫·마지막 프레임을 처리한 송신 기기 벽시계(t0과 같은 시계, 마이크로초)다. 결함 비교 표([measurement.md](Guides/measurement.md) "결함 비교")가 이 로그를 쓴다.
 - 결함 켜기·끄기(#94): `--control-port P`를 주면 송신기가 127.0.0.1:P(UDP)에서 제어 명령을 받는다(`Tools/sender_control.py`). 데이터그램 하나가 ASCII 명령 한 줄이다: `vlfc1 status`, `vlfc1 set KIND 0|1`(KIND는 `dropout`, `occlusion`, `jitter`). 응답은 보낸 주소로 `vlfc1 state dropout=1 occlusion=0 jitter=1 seq=N`(N은 다음에 만들 프레임의 시퀀스)이나 `vlfc1 error …` 한 줄이다. 송신기는 프레임을 만들기 직전에만 블록하지 않고 읽으므로(`Sender.control.poll`) 켜고 끄기는 늘 프레임 경계에서 일어나고 프레임 일정을 흔들지 않는다. `--start`로 건너뛰는 동안은 읽지 않는다. 제어 입력을 켜면 명령줄에서 주지 않은 종류도 기본 세기(끊김 `0.05:1.0`, 가림 `left-arm:0.15:1.5`, 떨림 `all:3:0.3:2.0`, 결함 비교와 같다)로 만들어 꺼 둔 채 시작하고, 명령줄에서 준 종류는 그 세기로 켜 둔다. 꺼진 단계도 난수를 켜졌을 때와 똑같이 뽑고 결과만 싣지 않는다. 그래서 결함 위치는 켜고 끈 이력과 상관없이 프레임 순번으로 정해지고, 같은 시드에서 같은 시퀀스에 켜고 끄면 출력이 바이트까지 같다. 끈 동안의 프레임은 그 결함이 없는 출력, 켠 동안은 늘 켠 출력과 같다(`test_sender_control.py`). 결함 로그의 설정 줄에 `control`(포트와 시작 상태)이 붙고, 바꿀 때마다 `{"type": "control", "kind", "enabled", "sequence", "micros"}` 줄이 남는다. `--control-port`가 없으면 결함 단계와 출력은 이전과 같다.
 
-웹캠 추적기(`Tools/webcam_tracker.py`, #166)는 joint stream이 아니라 자기 형식(webcam stream, 버전 1)을 보낸다. MediaPipe Tasks의 Face Landmarker와 Pose Landmarker가 낸 값을 그대로 담고, 점 → 뼈 매핑과 좌표계 변환은 웹캠 어댑터(계획, 이슈 #168)가 한다(ADR-0001 결정 1). 코덱은 Python이 `Tools/webcam_stream.py`다. 리틀 엔디언, 문자열은 길이 1바이트 + UTF-8, 기본 포트는 UDP 39700(가안)이다. 프레임마다 패킷 하나이고 머리가 없다(뼈대 패킷 같은 것이 없다).
+웹캠 추적기(`Tools/webcam_tracker.py`, #166)는 joint stream이 아니라 자기 형식(webcam stream, 버전 1)을 보낸다. MediaPipe Tasks의 Face Landmarker와 Pose Landmarker가 낸 값을 그대로 담고, 점 → 뼈 매핑과 좌표계 변환은 웹캠 어댑터(아래 "웹캠 어댑터")가 한다(ADR-0001 결정 1). 코덱은 Python이 `Tools/webcam_stream.py`다. 리틀 엔디언, 문자열은 길이 1바이트 + UTF-8, 기본 포트는 UDP 39700(가안)이다. 프레임마다 패킷 하나이고 머리가 없다(뼈대 패킷 같은 것이 없다).
 
 | 바이트 | 형식 | 값 |
 | --- | --- | --- |
