@@ -1,8 +1,9 @@
-"""명령 하나로 데모를 띄운다: 송신기(BVH 또는 MVN 형식)를 백그라운드로 켜고, 이 프로젝트를 연 Unity
+"""명령 하나로 데모를 띄운다: 송신기(BVH, MVN, VMC 형식)를 백그라운드로 켜고, 이 프로젝트를 연 Unity
 에디터에서 데모 장면(Assets/Scenes/Stage.unity)을 열어 Play 모드로 들어간다.
 
     python3 Tools/run_demo.py                  # Ctrl+C로 끝낸다
     python3 Tools/run_demo.py --input mvn      # MVN 형식 송신기(UDP 9763)와 무대의 MVN 입력
+    python3 Tools/run_demo.py --input vmc      # VMC 형식 송신기(OSC over UDP 39539)와 무대의 VMC 입력
     python3 Tools/run_demo.py --duration 30 --capture Logs/demo
     python3 Tools/run_demo.py --seed 7 --fault-dropout 0.05:0.5 --fault-occlusion left-arm:0.1:1.0
 
@@ -22,7 +23,7 @@
   Photon SDK는 데모에 필요 없다(Fusion 테스트만 SDK가 있을 때 컴파일된다).
 
 - --input은 송신기와 무대의 입력을 함께 고른다(bvh: Tools/bvh_udp_sender.py와 UDP 39600, mvn:
-  Tools/mvn_udp_sender.py와 UDP 9763). Play 전에 고른 입력과 포트를 Logs/demo-input.json에 쓰고, 끝나면 지운다.
+  Tools/mvn_udp_sender.py와 UDP 9763, vmc: Tools/vmc_udp_sender.py와 UDP 39539). Play 전에 고른 입력과 포트를 Logs/demo-input.json에 쓰고, 끝나면 지운다.
   장면의 입력 고르기(MotionInputSelector, 콘솔 어셈블리)가 그 파일을 읽어 Build 전에 무대에 입력을 넣는다.
   결함 제어 포트도 같은 파일에 실어, 콘솔의 결함 칸이 --control-port로 띄운 송신기에 묻는다.
   파일이 없으면(이 명령 없이 Play) 인스펙터 값(기본 bvh)을 쓴다.
@@ -59,6 +60,7 @@ class InputKind:
 INPUTS = {
     "bvh": InputKind("bvh", SENDER, 39600),  # BvhUdpMotionSource.DefaultPort
     "mvn": InputKind("mvn", ROOT / "Tools" / "mvn_udp_sender.py", 9763),  # MvnUdpMotionSource.DefaultPort
+    "vmc": InputKind("vmc", ROOT / "Tools" / "vmc_udp_sender.py", 39539),  # VmcUdpMotionSource.DefaultPort
 }
 DEFAULT_INPUT = "bvh"
 FAULT_LOG = ROOT / "Logs" / "demo-faults.jsonl"
@@ -493,9 +495,9 @@ def main(argv=None):
     parser.add_argument("--clip", default=str(DEFAULT_CLIP),
                         help="보낼 BVH (기본: 짧은 춤 클립 dataset-1_dance-short_normal_001)")
     parser.add_argument("--input", choices=sorted(INPUTS), default=DEFAULT_INPUT,
-                        help="송신 형식과 무대 입력 (기본 bvh. mvn은 MVN 실시간 스트림 형식)")
+                        help="송신 형식과 무대 입력 (기본 bvh. mvn은 MVN 실시간 스트림 형식, vmc는 VMC 프로토콜)")
     parser.add_argument("--port", type=int,
-                        help="송신 포트이자 무대가 받는 포트 (기본: bvh 39600, mvn 9763)")
+                        help="송신 포트이자 무대가 받는 포트 (기본: bvh 39600, mvn 9763, vmc 39539)")
     parser.add_argument("--duration", type=float, help="무대가 준비된 뒤 이 초만큼 돌고 끝낸다 (기본: Ctrl+C까지)")
     parser.add_argument("--batchmode", action="store_true",
                         help="에디터가 없을 때 창 없이 연다. 끝날 때 그 에디터를 닫는다")

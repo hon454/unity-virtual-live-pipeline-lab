@@ -8,6 +8,7 @@
 flowchart LR
     subgraph Sources["입력 (별도 프로세스)"]
         Rec["녹화 모캡 송신기<br/>BVH · 결함 주입"]
+        VmcSend["VMC 형식 송신기<br/>녹화 클립"]
         Xs["MVN 형식 송신기<br/>녹화 클립"]
         Cam["웹캠 추적기<br/>얼굴 · 상체"]
     end
@@ -25,6 +26,7 @@ flowchart LR
     end
     Rec -- "UDP 39600" --> Ad
     Console -- "UDP 39601<br/>결함 제어" --> Rec
+    VmcSend -- "UDP 39539<br/>VMC" --> Ad
     Xs -- "UDP 9763" --> Ad
     Cam -- "UDP 39700" --> Ad
     Out -- Syphon --> OBS["OBS"]
@@ -127,7 +129,7 @@ flowchart LR
 - **카메라 칸(`CameraSection`):** 구도마다 버튼 하나와 키 1, 2, 3(위 숫자, 숫자 패드)으로 `StageCameraDirector.Cut`을 부른다. 지금 나가는 구도의 버튼을 강조하고, 콘솔 밖에서 구도가 바뀌어도 따라간다. 무대가 `Ready`가 아니면 버튼이 꺼지고 눌러도 아무 일이 없다. 키는 Input System(`Keyboard.current`)으로 읽는다. 콘솔의 `Update`(기본 실행 순서)에서 자른 구도는 같은 프레임의 `StageLateUpdate`에서 카메라에 반영된다.
 - **클린업·보정 칸(`CleanupSection`, #93):** 버튼 셋으로 `StageBootstrap.CleanMotion`(메우기), `SmoothMotion`(떨림 필터), `LockFeet`(발 고정)을 Play 중에 켜고 끈다. 켜진 버튼을 강조하고, 콘솔 밖에서 바뀌어도 따라간다. 떨림 필터는 클린업 안에 있어 클린업이 꺼지면 그 버튼이 꺼진다. 모두 섞어 넘어가 튀지 않는다(위 "클린업"의 "끄기", "리타기팅"의 발 고정). 아래에 지연 평균·최대를 보인다. 같은 GameObject의 `StageOutput.Latency`에서 지연 표시와 같은 값과 글("0.0 ms")을 0.25초마다 읽는다. 할당 없이 바꾸려고 0.0\~999.9 ms 글을 처음 칸을 만들 때 한 번 만들어 둔다(넘으면 "≥ 1000 ms"). `StageOutput`이 없거나 표본이 없으면 "—"다. 키는 없다(버튼만).
 - **결함 칸(`FaultSection`):** 송신기의 결함 제어 포트(기본 UDP 39601, `ControlPort`)에 `SenderFaultControl`로 말한다. 0.5초마다 상태를 묻고, 응답에 실린 상태를 끊김·가림·떨림 버튼에 보인다(켜짐 = 강조). 누르면 그 종류를 지금과 반대로 바꾸라고 보내고, 다음 응답이 버튼을 바꾼다. 결함은 송신기가 넣고 콘솔은 묻고 시킬 뿐이다. 1.5초 동안 응답이 없으면 "응답 없음"(처음 1.5초는 "기다리는 중")을 경고 색으로 보이고 버튼을 끄며, 송신기를 `--control-port`로 띄우라는 안내를 보인다. `run_demo.py`는 송신기를 이 포트(`--control-port`, 기본 39601)로 띄우고 입력 고르기의 요청 파일로 같은 포트를 콘솔에 알린다. 소켓은 블록하지 않고 송신기 포트에 connect한 UDP이고, 보내기와 받기는 `SocketError`를 돌려주는 오버로드라 송신기가 없어(ICMP 거부) 예외도 할당도 없다. 명령은 미리 바이트로 만들고 응답은 바이트에서 바로 읽는다. 소켓은 칸을 만들 때 열지만 첫 요청은 첫 `Refresh`(콘솔의 첫 Update)에 보내므로, 그 전에 `ControlPort`를 바꾸면 처음 포트에는 아무것도 가지 않는다. 소켓은 콘솔이 파괴될 때 `ConsoleSection.OnClose`에서 닫는다.
-- **입력 고르기(`MotionInputSelector`, #154):** 칸이 아니라 같은 GameObject의 컴포넌트다(이슈 #20 결정 2 "가"). 실행 순서 -1100의 `Awake`에서, 무대가 `Start`에서 Build하기 전에 고른 입력을 `StageBootstrap`에 넣는다. 고를 수 있는 입력은 `Inputs` 목록(이름, 기본 포트, 여는 함수)이고 지금은 `bvh`(39600)와 `mvn`(9763)이다. `bvh`는 여는 함수가 없어 무대의 기본 입력을 그대로 두고 `MotionPort`만 바꾼다(다시 열기가 그대로 된다). 다른 입력은 이 컴포넌트가 열어 `MotionSource`에 넣고 파괴될 때 닫는다. 값은 실행기의 요청 파일(에디터에서만, 프로젝트의 `Logs/demo-input.json`, `{"input": "mvn", "port": 9763, "controlPort": 39601}`)이 있으면 그것을, 없으면 인스펙터 값(`input` 기본 `bvh`, `port` 0이면 그 입력의 기본)을 쓴다. 요청 파일에 `controlPort`가 있으면 `Start`(콘솔이 칸을 만든 뒤, 첫 요청 전)에서 결함 칸의 `ControlPort`를 그 값으로 바꿔, `run_demo.py --control-port`로 띄운 송신기에 콘솔이 묻는다. 모르는 이름이나 읽을 수 없는 파일은 경고만 찍고 무대 기본을 둔다(불변식 5). 무대 코드는 MVN 어댑터를 모른다(불변식 1). 새 입력(VMC, 웹캠)은 `Inputs`에 한 줄과 `run_demo.py`의 `INPUTS`에 한 줄을 더한다.
+- **입력 고르기(`MotionInputSelector`, #154):** 칸이 아니라 같은 GameObject의 컴포넌트다(이슈 #20 결정 2 "가"). 실행 순서 -1100의 `Awake`에서, 무대가 `Start`에서 Build하기 전에 고른 입력을 `StageBootstrap`에 넣는다. 고를 수 있는 입력은 `Inputs` 목록(이름, 기본 포트, 여는 함수)이고 지금은 `bvh`(39600), `mvn`(9763), `vmc`(39539)다. `bvh`는 여는 함수가 없어 무대의 기본 입력을 그대로 두고 `MotionPort`만 바꾼다(다시 열기가 그대로 된다). 다른 입력은 이 컴포넌트가 열어 `MotionSource`에 넣고 파괴될 때 닫는다. 값은 실행기의 요청 파일(에디터에서만, 프로젝트의 `Logs/demo-input.json`, `{"input": "mvn", "port": 9763, "controlPort": 39601}`)이 있으면 그것을, 없으면 인스펙터 값(`input` 기본 `bvh`, `port` 0이면 그 입력의 기본)을 쓴다. 요청 파일에 `controlPort`가 있으면 `Start`(콘솔이 칸을 만든 뒤, 첫 요청 전)에서 결함 칸의 `ControlPort`를 그 값으로 바꿔, `run_demo.py --control-port`로 띄운 송신기에 콘솔이 묻는다. 모르는 이름이나 읽을 수 없는 파일은 경고만 찍고 무대 기본을 둔다(불변식 5). 무대 코드는 MVN·VMC 어댑터를 모른다(불변식 1). 새 입력(웹캠)은 `Inputs`에 한 줄과 `run_demo.py`의 `INPUTS`에 한 줄을 더한다(VMC가 그렇게 붙었다, #160).
 - **칸 더하기:** 칸은 `ConsoleSection`을 상속한 클래스 하나다. `Title`, `Build(body)`(한 번, 할당해도 된다), `Refresh()`와 `HandleKeys(keyboard)`(매 프레임, 할당과 예외 없음: 값이 바뀔 때만 미리 만든 문자열로 라벨을 바꾼다)를 채우고, 연 것(소켓 등)이 있으면 `OnClose()`에서 닫고(콘솔이 파괴되거나 예외로 칸을 뺄 때 한 번), 행·버튼·설명은 `AddRow`, `AddButtonRow`, `AddButton`, `AddCaption`으로 만든다. 콘솔 어셈블리 안의 칸은 `OperatorConsole.CreateSections()`에 한 줄을 더하고, 다른 어셈블리의 칸은 `OperatorConsole.AddSection`으로 넣는다. 칸은 위에서 아래로 쌓인다. 위 클린업·보정 칸(#93)과 결함 칸(#94)이 그 예다.
 - **예외와 할당:** 콘솔은 매 프레임 칸마다 `HandleKeys`, `Refresh`를 부른다. 칸이 예외를 던지면 로그를 찍고 그 칸만 빼서 콘솔과 무대는 계속 돈다(불변식 5). `OperatorConsoleTests`가 받는 중인 무대에서 한 프레임(`Tick`)이 할당하지 않는지 보고, `FaultSectionTests`가 송신기와 주고받는 틱과 송신기가 사라진 뒤의 틱이 할당하지 않는지 본다.
 - **송출:** 콘솔은 Syphon 화면에 없다(위 "송출"의 "보내는 그림").
@@ -311,7 +313,7 @@ UDP로 받는 어댑터는 `VirtualLive.Input.Udp`의 `UdpFrameReceiver<TFrame>`
 
 **프레임 경계(이슈 #37 결정 3 "가"):** VMC에는 프레임 번호도 프레임 끝 표시도 없고, 한 자세가 번들 여러 개(데이터그램 여러 개)로 나뉜다. 그래서 데이터그램이 끝날 때마다 프레임을 낸다. 받은 지 0.1초(`FreshWindow`, 생성자에서 바꿀 수 있다) 안인 뼈만 신뢰도 1이고, 그보다 오래된 뼈는 마지막 회전과 신뢰도 0이다. 한 번도 받지 않은 뼈는 identity와 신뢰도 0이다. 그래서 한 자세가 두 번들로 오면 첫 번들 뒤의 프레임은 둘째 번들 뼈들이 앞 자세(또는 신뢰도 0)이고, 둘째 번들 뒤에 자세가 맞춰진다. 송신 간격이 0.1초보다 길면 다음 데이터그램에 없는 뼈가 신뢰도 0으로 보인다.
 
-**신뢰도·t0·시퀀스의 한계:** VMC에는 신뢰도 칸이 없다. 가림은 송신 쪽이 그 뼈를 빼는 것으로만 보이고, 위 창이 지나야 신뢰도 0이 된다(최대 0.1초 늦다). t0(`SourceTime`)은 송신 시각이 아니라 수신 시각(t1과 같은 값)이다. 그래서 이 입력의 t1 − t0은 늘 0이고, t0 차이를 쓰는 클린업에는 수신 간격이 들어간다. 한 자세가 번들 둘이면 거의 같은 시각의 프레임 둘이 된다. 시퀀스는 어댑터가 쓸 수 있는 데이터그램마다 1씩 매기는 번호라 손실과 순서 뒤바뀜을 재지 못한다(빈칸이 생기지 않는다).
+**신뢰도·t0·시퀀스의 한계:** VMC에는 신뢰도 칸이 없다. 가림은 송신 쪽이 그 뼈를 빼는 것으로만 보이고, 위 창이 지나야 신뢰도 0이 된다(최대 0.1초 늦다). t0(`SourceTime`)은 송신 시각이 아니라 수신 시각(t1과 같은 값)이다. 그래서 이 입력의 t1 − t0은 늘 0이고, t0 차이를 쓰는 클린업에는 수신 간격이 들어간다. 한 자세가 번들 둘이면 거의 같은 시각의 프레임 둘이 된다. 무대에서 렌더가 두 번들 사이에서 읽으면 그 프레임은 손·발가락이 한 송신 프레임 앞 자세이고, 다음 읽기의 t0 간격이 수십 µs라 클린업 떨림 필터가 그 읽기에서 거의 움직이지 않아(One Euro의 갱신 비율이 간격에 비례) 무대가 한 렌더 프레임 멈춘다. batch 모드 무대(렌더 약 30 fps, 송신 30 fps)에서 60초 동안 읽힌 프레임 1861개 중 61개(3.3%)가 그랬고, 다음 프레임의 뼈 변화가 최대 0.07°였다(보통 프레임은 몸 중앙값 11.8°). 송출은 막히지 않고 예외도 없다(#160). 시퀀스는 어댑터가 쓸 수 있는 데이터그램마다 1씩 매기는 번호라 손실과 순서 뒤바뀜을 재지 못한다(빈칸이 생기지 않는다).
 
 **나쁜 값:** NaN, 무한대, 크기가 거의 0인 쿼터니언은 그 뼈의 마지막 정상 회전을 지키고 그 뼈를 받지 않은 것으로 돌려 신뢰도 0이다. 다음 정상 값이 오면 돌아온다. 크기가 1이 아닌 쿼터니언은 정규화한다. 유한하지 않은 Hips 위치와 `Root/Pos` 위치, 나쁜 `Root/Pos` 회전은 마지막 값을 지킨다. 깨진 OSC 입력은 위 규칙대로 버린다. 어떤 경우에도 예외와 프레임마다의 할당이 없다(불변식 5).
 
@@ -333,7 +335,7 @@ PR 검증과 마일스톤 검토의 기준이다. 어기는 PR은 반려한다.
 | --- | --- | --- |
 | 입력 프로세스 → Unity | UDP joint stream(위 "UDP 패킷", 기본 39600), [ADR-0001](Decisions/0001-motion-input-wire-format.md) | 코덱·BVH 송신기·BVH 어댑터 있음 |
 | 입력 프로세스 → Unity(MVN 형식) | UDP MVN 실시간 스트림 자세 메시지 02(`MXTP02`, big-endian, 분절 23개 × 32바이트, 기본 9763). 같은 녹화 클립을 BVH 송신기의 결함 단계 뒤에서 이 형식으로 바꾼다. 송신 쪽 매핑과 축 가정은 `Tools/mvn_udp_sender.py` 머리 설명, 받는 쪽은 아래 "MVN 어댑터" | `Tools/mvn_udp_sender.py`, `Tools/mvn_stream.py`, `Tools/mvn_receive.py`, MVN 어댑터(아래 "MVN 어댑터"), 무대 연결(`run_demo.py --input mvn`, 위 "운영자 콘솔"의 입력 고르기) 있음 |
-| 입력 프로세스 → Unity(VMC 형식) | OSC 1.0 over UDP(기본 39539). 프레임마다 `/VMC/Ext/OK 1`, `/VMC/Ext/T`, `/VMC/Ext/Root/Pos`, 뼈마다 `/VMC/Ext/Bone/Pos`(`HumanBodyBones` 이름, Unity 좌표계 정규화 로컬 회전)를 1500바이트 이하 번들 여러 개로 보낸다. 같은 녹화 클립을 BVH 송신기의 결함 단계 뒤에서 이 형식으로 바꾸고, 가림은 그 뼈의 `Bone/Pos`를 뺀다. 송신 쪽 매핑과 축 가정은 `Tools/vmc_udp_sender.py` 머리 설명 | `Tools/vmc_udp_sender.py`, `Tools/vmc_osc.py`, `Tools/vmc_receive.py`, 교차 고정값(`Tools/make_vmc_fixture.py`), VMC 어댑터(위 "VMC 어댑터", 기본 39539, 받는 주소 기본 루프백) 있음. 무대 연결 (계획, 이슈 #160) |
+| 입력 프로세스 → Unity(VMC 형식) | OSC 1.0 over UDP(기본 39539). 프레임마다 `/VMC/Ext/OK 1`, `/VMC/Ext/T`, `/VMC/Ext/Root/Pos`, 뼈마다 `/VMC/Ext/Bone/Pos`(`HumanBodyBones` 이름, Unity 좌표계 정규화 로컬 회전)를 1500바이트 이하 번들 여러 개로 보낸다. 같은 녹화 클립을 BVH 송신기의 결함 단계 뒤에서 이 형식으로 바꾸고, 가림은 그 뼈의 `Bone/Pos`를 뺀다. 송신 쪽 매핑과 축 가정은 `Tools/vmc_udp_sender.py` 머리 설명 | `Tools/vmc_udp_sender.py`, `Tools/vmc_osc.py`, `Tools/vmc_receive.py`, 교차 고정값(`Tools/make_vmc_fixture.py`), VMC 어댑터(위 "VMC 어댑터", 기본 39539, 받는 주소 기본 루프백), 무대 연결(`run_demo.py --input vmc`, 위 "운영자 콘솔"의 입력 고르기) 있음 |
 | 웹캠 추적기 → Unity | UDP webcam stream(`VLWC`, 버전 1, 위 "UDP 패킷", 기본 39700 가안). MediaPipe Pose Landmarker 세계 좌표 33점과 visibility·presence, Face Landmarker 블렌드셰이프 52개와 얼굴 변환 행렬을 그대로 보낸다. 매핑과 좌표계 변환은 어댑터가 한다 | `Tools/webcam_tracker.py`, `Tools/webcam_stream.py`, `Tools/fetch_webcam_models.py`, 합성 고정값(`Assets/Tests/EditMode/Fixtures/make_webcam_fixture.py`) 있음. 이 맥에서 실제 카메라로 돌리기 (계획, 이슈 #167), 웹캠 어댑터 (계획, 이슈 #168) |
 | 운영자 콘솔 → 녹화 모캡 송신기 | 결함 제어. 루프백 UDP(기본 39601, `--control-port`)에 ASCII 명령 한 줄, 응답 한 줄(위 "UDP 패킷"의 결함 켜기·끄기, "운영자 콘솔"의 결함 칸) | `SenderFaultControl`, `Tools/sender_control.py` 있음 |
 | Unity → OBS | Syphon(KlakSyphon), 무대 카메라만(아래 "송출") | `StageOutput` 있음. 같은 프로세스의 Syphon 클라이언트로 받는 테스트 있음 |

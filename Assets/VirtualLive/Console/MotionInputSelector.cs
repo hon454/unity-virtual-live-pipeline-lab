@@ -4,6 +4,7 @@ using UnityEngine;
 using VirtualLive.Input;
 using VirtualLive.Input.Bvh;
 using VirtualLive.Input.Mvn;
+using VirtualLive.Input.Vmc;
 using VirtualLive.Stage;
 
 namespace VirtualLive.Console
@@ -50,6 +51,7 @@ namespace VirtualLive.Console
         {
             new MotionInput("bvh", BvhUdpMotionSource.DefaultPort, null), // 무대가 직접 연다
             new MotionInput("mvn", MvnUdpMotionSource.DefaultPort, port => new MvnUdpMotionSource(port)),
+            new MotionInput("vmc", VmcUdpMotionSource.DefaultPort, port => new VmcUdpMotionSource(port)),
         };
 
         [Serializable]
@@ -60,7 +62,7 @@ namespace VirtualLive.Console
             public int controlPort;
         }
 
-        [Tooltip("bvh 또는 mvn. 실행기의 요청 파일(Logs/demo-input.json)이 있으면 그 값을 쓴다")]
+        [Tooltip("bvh, mvn 또는 vmc. 실행기의 요청 파일(Logs/demo-input.json)이 있으면 그 값을 쓴다")]
         [SerializeField] string input = DefaultInput;
         [Tooltip("0이면 그 입력의 기본 포트")]
         [SerializeField] int port;

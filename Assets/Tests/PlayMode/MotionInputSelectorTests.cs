@@ -12,13 +12,14 @@ using UnityEngine.UIElements;
 using VirtualLive.Console;
 using VirtualLive.Input;
 using VirtualLive.Input.Mvn;
+using VirtualLive.Input.Vmc;
 using VirtualLive.Stage;
 using Object = UnityEngine.Object;
 
 namespace VirtualLive.Tests
 {
     // 입력 고르기(#154): 실행기의 요청 파일이나 인스펙터 값으로 무대 밖에서 입력을 골라 Build 전에 넣는다.
-    // 무대 코드는 MVN 어댑터를 모른다(불변식 1). 콘솔의 입력 칸은 고른 소스의 ID, 포트, 상태를 보인다.
+    // 무대 코드는 MVN·VMC 어댑터를 모른다(불변식 1). 콘솔의 입력 칸은 고른 소스의 ID, 포트, 상태를 보인다.
     public sealed class MotionInputSelectorTests
     {
         const float ReceiveTimeout = 2f;
@@ -68,11 +69,12 @@ namespace VirtualLive.Tests
         }
 
         [Test]
-        public void Inputs_ListBvhAndMvnWithTheirDefaultPorts()
+        public void Inputs_ListBvhMvnAndVmcWithTheirDefaultPorts()
         {
             Assert.That(MotionInputSelector.Find("bvh").DefaultPort, Is.EqualTo(39600));
             Assert.That(MotionInputSelector.Find("bvh").Open, Is.Null, "bvh is the stage's own default input");
             Assert.That(MotionInputSelector.Find("MVN").DefaultPort, Is.EqualTo(MvnUdpMotionSource.DefaultPort));
+            Assert.That(MotionInputSelector.Find("vmc").DefaultPort, Is.EqualTo(VmcUdpMotionSource.DefaultPort));
             Assert.That(MotionInputSelector.Find("webcam"), Is.Null);
         }
 
@@ -103,6 +105,21 @@ namespace VirtualLive.Tests
             Assert.That(stage.MotionSource.Status, Is.EqualTo(MotionSourceStatus.Waiting));
             Assert.That(stage.CanReopenMotion, Is.False, "an input set from outside belongs to the selector");
             Assert.That(selector.ActiveInput, Is.EqualTo("mvn"));
+        }
+
+        [Test]
+        public void Request_Vmc_PutsVmcSourceIntoStageBeforeBuild()
+        {
+            var port = PlayModeTestSupport.FreeUdpPort();
+            var (stage, selector, _) = Create(WriteRequest($"{{\"input\": \"vmc\", \"port\": {port}}}"), "bvh");
+
+            Assert.That(stage.MotionSource, Is.InstanceOf<VmcUdpMotionSource>());
+            Assert.That(stage.MotionSource, Is.SameAs(selector.OwnedSource));
+            Assert.That(stage.MotionSource.SourceId, Is.EqualTo(VmcUdpMotionSource.DefaultSourceId));
+            Assert.That(((VmcUdpMotionSource)stage.MotionSource).Port, Is.EqualTo(port));
+            Assert.That(stage.MotionSource.Status, Is.EqualTo(MotionSourceStatus.Waiting));
+            Assert.That(stage.CanReopenMotion, Is.False);
+            Assert.That(selector.ActiveInput, Is.EqualTo("vmc"));
         }
 
         [Test]
@@ -166,6 +183,42 @@ namespace VirtualLive.Tests
 
             var datagram = File.ReadAllBytes(Path.Combine(Application.dataPath, "Tests", "EditMode", "Fixtures",
                 "mvn_cross_datagram.bytes"));
+            using var sender = new UdpClient(AddressFamily.InterNetwork);
+            var deadline = Time.realtimeSinceStartup + ReceiveTimeout;
+            while (Time.realtimeSinceStartup < deadline &&
+                   section.StatusLabel != SourceSection.TextOf(MotionSourceStatus.Receiving))
+            {
+                sender.Send(datagram, datagram.Length, new IPEndPoint(IPAddress.Loopback, port));
+                yield return null;
+                console.Tick(null);
+            }
+            Assert.That(section.StatusLabel, Is.EqualTo(SourceSection.TextOf(MotionSourceStatus.Receiving)));
+        }
+
+        // VMC도 같다: 입력 칸이 vmc, 고른 포트, 상태(기다리는 중 → 받는 중)를 보인다.
+        [UnityTest]
+        public IEnumerator Console_ShowsVmcSourcePortAndStatus()
+        {
+            var port = PlayModeTestSupport.FreeUdpPort();
+            var (_, _, console) = Create(WriteRequest($"{{\"input\": \"vmc\", \"port\": {port}}}"), console: true);
+            yield return null;
+            var section = console.GetSection<SourceSection>();
+            console.Tick(null);
+
+            var text = new List<string>();
+            section.Root.Query<Label>().ForEach(l => text.Add(l.text));
+            Assert.That(text, Has.Member("vmc"));
+            Assert.That(text, Has.Member("UDP " + port));
+            Assert.That(section.StatusLabel, Is.EqualTo(SourceSection.TextOf(MotionSourceStatus.Waiting)));
+
+            var osc = new OscWriter();
+            osc.BeginBundle();
+            osc.BeginMessage("/VMC/Ext/Bone/Pos", "sfffffff");
+            osc.String("Hips");
+            foreach (var v in new[] { 0f, 1f, 0f, 0f, 0f, 0f, 1f }) osc.Float(v);
+            osc.EndMessage();
+            osc.EndBundle();
+            var datagram = osc.ToArray();
             using var sender = new UdpClient(AddressFamily.InterNetwork);
             var deadline = Time.realtimeSinceStartup + ReceiveTimeout;
             while (Time.realtimeSinceStartup < deadline &&
