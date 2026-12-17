@@ -10,7 +10,7 @@ https://github.com/user-attachments/assets/6d1d5347-3ea2-4319-8b31-f3a6558da74a
 
 https://github.com/user-attachments/assets/0b35e876-5692-44ec-94d3-cb4891e49823
 
-*M2 시연(OBS 창과 Unity 에디터 창)과 M3 전후 영상은 [Evidence 연대표](Docs/Evidence/README.md)에 있다.*
+*두 영상은 녹화 입력을 한 프레임씩 그린 것이다. 실시간 송출 화면인 M2 시연(OBS 창과 Unity 에디터 창)과 M3 전후 영상은 [Evidence 연대표](Docs/Evidence/README.md)에 있다.*
 
 ## 되는 것
 
