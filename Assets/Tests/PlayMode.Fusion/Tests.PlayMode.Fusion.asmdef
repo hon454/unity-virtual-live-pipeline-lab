@@ -6,7 +6,12 @@
     "UnityEditor.TestRunner",
     "Fusion.Unity",
     "Photon.Realtime",
-    "VirtualLive.Network"
+    "VirtualLive.Network",
+    "VirtualLive.Network.Fusion",
+    "VirtualLive.Input",
+    "VirtualLive.Retarget",
+    "VirtualLive.Stage",
+    "VirtualLive.Console"
   ],
   "includePlatforms": [],
   "excludePlatforms": [],

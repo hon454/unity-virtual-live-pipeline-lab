@@ -23,7 +23,8 @@ flowchart LR
         Stage --> Out["송출 · 지연 표시<br/>LateUpdate 12000 · 렌더 끝"]
         Ret -. "LastFrame" .-> VmcOut["VMC 출력(기본 꺼짐)<br/>LateUpdate 12100"]
         Console["운영자 콘솔<br/>Update · 화면 왼쪽 위"] --- Stage
-        Net["역할 세션<br/>Photon Fusion (계획)"] --- Stage
+        Ret -. "LastFrame" .-> Net["역할 세션<br/>Photon Fusion · LateUpdate"]
+        Net -. "원격 입력(디렉터)" .-> Ad
     end
     Rec -- "UDP 39600" --> Ad
     Console -- "UDP 39601<br/>결함 제어" --> Rec
@@ -32,25 +33,26 @@ flowchart LR
     Cam -- "UDP 39700" --> Ad
     Out -- Syphon --> OBS["OBS"]
     VmcOut -- "UDP 39539<br/>VMC" --> VmcTool["VMC 받는 도구"]
+    Net <-- "비신뢰 RPC<br/>포즈 패킷" --> Cloud["Photon 클라우드<br/>Shared 모드"]
 ```
 
 ## 코드 지도
 
 | 위치 | 하는 일 | 상태 |
 | --- | --- | --- |
-| `Assets/VirtualLive/` | 이 프로젝트의 코드. 영역마다 어셈블리(asmdef) 하나 | `Input/`, `Cleanup/`, `Retarget/`, `Stage/`, `Output/`, `Console/`, `Network/`, `Editor/` 있음 |
+| `Assets/VirtualLive/` | 이 프로젝트의 코드. 영역마다 어셈블리(asmdef) 하나 | `Input/`, `Cleanup/`, `Retarget/`, `Stage/`, `Output/`, `Console/`, `Network/`, `Network.Fusion/`(SDK가 있을 때만 컴파일), `Editor/` 있음 |
 | `Assets/VirtualLive/UI/` | 운영자 화면(지연 표시, M2 운영자 콘솔)이 같이 쓰는 UI Toolkit 테마, USS, 폰트. 코드는 없다 | 있음 |
 | `Assets/Scenes/Stage.unity` | `StageBootstrap`, `StageOutput`, `OperatorConsole`, `MotionInputSelector`가 붙은 GameObject 하나만 있는 장면. 에디터 스크립트가 만든다 | 있음 |
 | `Assets/Tests/EditMode/` | 순수 로직 테스트 | 있음 |
 | `Assets/Tests/PlayMode/` | 패키지 스모크 테스트, 런타임 테스트. Photon SDK 없이 컴파일된다 | 있음 |
-| `Assets/Tests/PlayMode.Fusion/` | Photon Fusion 스모크 테스트와 포즈 패킷 RPC 한도 테스트. SDK가 있을 때만 컴파일된다(`FusionTestsGate`) | 있음 |
+| `Assets/Tests/PlayMode.Fusion/` | Photon Fusion 스모크 테스트, 포즈 패킷 RPC 한도 테스트, 역할 세션 테스트(러너 둘). SDK가 있을 때만 컴파일된다(`FusionTestsGate`) | 있음 |
 | `Assets/Avatars/` | 아바타. `Downloaded/`는 받는 샘플(커밋 안 함) | 있음 |
 | `Assets/Photon/` | Photon Fusion SDK(커밋 안 함, 설정 파일만 커밋) | 있음 |
 | `MotionData/` | 커밋하는 모캡 클립과 출처 | 있음 |
 | `Tools/` | Python 송신기와 추적기, 받는 스크립트, SDK 가져오기. 테스트는 `Tools/tests/` | BVH 송신기와 결함 단계(`sender_faults.py`), 같은 클립을 MVN 형식과 VMC 형식으로 보내는 송신기(`mvn_udp_sender.py`, `vmc_udp_sender.py`, T자세 표는 `humanoid_pose.py` 한곳), 결함 켜기·끄기 제어 입력(`sender_control.py`), 데모 실행기(`run_demo.py`), 수신 확인 스크립트, 받는 스크립트, 테스트용 녹화 묶음 스크립트, 결함 비교 녹화와 비교 표 실행기(`make_fault_recordings.py`, `compare_cleanup.py`), 클린업 지연 측정기(`measure_cleanup_latency.py`), 웹캠 추적기(`webcam_tracker.py`, 코덱 `webcam_stream.py`, 모델 받기 `fetch_webcam_models.py`, 전용 가상 환경 `webcam/`) 있음 |
 | `Docs/` | 문서. 지도는 [AGENTS.md](../AGENTS.md) | 있음 |
 
-어셈블리는 `VirtualLive.<영역>`으로 이름 짓고 영역은 [writing.md](Guides/writing.md) "scope"를 따른다. 표준 데이터 형식을 담는 `VirtualLive.Input` 어셈블리는 다른 영역 어셈블리를 참조하지 않는다. `VirtualLive.Cleanup`은 `VirtualLive.Input`만 참조한다. `VirtualLive.Retarget`은 `VirtualLive.Input`과 `VirtualLive.Cleanup`만 참조하고 UniVRM을 모른다. `VirtualLive.Stage`가 셋을 참조해 무대에서 잇는다. `VirtualLive.Output`은 `Input`, `Retarget`, `Stage`와 KlakSyphon을 참조하고, 무대 코드는 송출을 모른다. `VirtualLive.Console`은 `Input`, `Stage`, `Output`과 Input System을 참조하고, 무대와 송출 코드는 콘솔을 모른다. `VirtualLive.Network`는 `VirtualLive.Input`만 참조하고 Fusion을 참조하지 않는다(`overrideReferences`로 미리 컴파일된 DLL도 받지 않는다). 그래서 SDK 없는 체크아웃에서도 컴파일된다.
+어셈블리는 `VirtualLive.<영역>`으로 이름 짓고 영역은 [writing.md](Guides/writing.md) "scope"를 따른다. 표준 데이터 형식을 담는 `VirtualLive.Input` 어셈블리는 다른 영역 어셈블리를 참조하지 않는다. `VirtualLive.Cleanup`은 `VirtualLive.Input`만 참조한다. `VirtualLive.Retarget`은 `VirtualLive.Input`과 `VirtualLive.Cleanup`만 참조하고 UniVRM을 모른다. `VirtualLive.Stage`가 셋을 참조해 무대에서 잇는다. `VirtualLive.Output`은 `Input`, `Retarget`, `Stage`와 KlakSyphon을 참조하고, 무대 코드는 송출을 모른다. `VirtualLive.Console`은 `Input`, `Stage`, `Output`과 Input System을 참조하고, 무대와 송출 코드는 콘솔을 모른다. `VirtualLive.Network`는 `VirtualLive.Input`만 참조하고 Fusion을 참조하지 않는다(`overrideReferences`로 미리 컴파일된 DLL도 받지 않는다). 그래서 SDK 없는 체크아웃에서도 컴파일된다. Fusion을 쓰는 런타임 코드는 `VirtualLive.Network.Fusion`(`Assets/VirtualLive/Network.Fusion/`) 하나에만 있고, 아래 "역할 세션"의 게이트로 SDK가 있을 때만 컴파일된다. 이 어셈블리가 `Network`, `Input`, `Retarget`, `Stage`, `Console`을 참조하고 반대 방향 참조는 없다.
 
 ## 무대
 
@@ -410,7 +412,7 @@ UDP로 받는 어댑터는 `VirtualLive.Input.Udp`의 `UdpFrameReceiver<TFrame>`
 
 ## 포즈 패킷
 
-역할 세션에서 오퍼레이터가 디렉터에게 보내는 형식이다(pose packet, 버전 1). [ADR-0004](Decisions/0004-pose-packet.md)대로 리타기터가 입힌 프레임(`HumanoidRetargeter.LastFrame`)을 비신뢰 RPC 한 번에 싣는다. 코덱은 `VirtualLive.Network.PosePacketCodec`(`Assets/VirtualLive/Network/`)이고 Fusion을 모른다. 지터 버퍼(아래 "원격 포즈")가 이 코덱으로 읽고, RPC로 보내고 받기(이슈 #186, 계획)가 이 코덱을 쓴다. 모든 값은 리틀 엔디언이다.
+역할 세션에서 오퍼레이터가 디렉터에게 보내는 형식이다(pose packet, 버전 1). [ADR-0004](Decisions/0004-pose-packet.md)대로 리타기터가 입힌 프레임(`HumanoidRetargeter.LastFrame`)을 비신뢰 RPC 한 번에 싣는다. 코덱은 `VirtualLive.Network.PosePacketCodec`(`Assets/VirtualLive/Network/`)이고 Fusion을 모른다. 지터 버퍼(아래 "원격 포즈")가 이 코덱으로 읽고, 역할 세션(아래)이 이 코덱으로 써서 RPC로 보낸다. 모든 값은 리틀 엔디언이다.
 
 | 바이트 | 형식 | 값 |
 | --- | --- | --- |
@@ -443,6 +445,7 @@ UDP로 받는 어댑터는 `VirtualLive.Input.Udp`의 `UdpFrameReceiver<TFrame>`
 | 모든 뼈(55) + 얼굴, 소스 ID `bvh-recorded` | 388 |
 | 모든 뼈, 얼굴 없음, 소스 ID `bvh-recorded` | 328 |
 | 가장 큰 패킷: 소스 ID 16바이트, 모든 뼈, 얼굴(`MaxPacketSize`) | 392 |
+| RPC 데이터(`PosePayload`: 길이 4 + 고정 버퍼 392, 아래 "역할 세션"). Fusion이 잰 `RpcInvokeInfo.PayloadSize` | 396 |
 | RPC 한도(Photon Fusion 2.1.4 `RpcAttribute.MaxPayloadSize`, `Fusion.Runtime.dll` 상수) | 512 |
 
 SDK가 있으면 `Tests.PlayMode.Fusion`의 `PosePacketPayloadTests`가 SDK의 실제 상수와 비교한다. SDK 없이 도는 EditMode 테스트는 512를 옮겨 둔 값과 비교한다.
@@ -451,11 +454,11 @@ SDK가 있으면 `Tests.PlayMode.Fusion`의 `PosePacketPayloadTests`가 SDK의 �
 
 ## 원격 포즈
 
-원격 무대(디렉터)가 받은 포즈 패킷을 매 `Update` 고른 자세로 펴는 입력이다. `VirtualLive.Network.RemotePoseMotionSource`(`Assets/VirtualLive/Network/`)가 `IMotionSource` 하나로 지터 버퍼와 보간을 맡고, Fusion을 모른다. 그래서 원격 무대는 다른 입력처럼 클린업, 리타기팅, 표정, 보정, 송출을 그대로 쓴다(불변식 1). RPC로 받아 넣는 일은 이슈 #186(계획)이다.
+원격 무대(디렉터)가 받은 포즈 패킷을 매 `Update` 고른 자세로 펴는 입력이다. `VirtualLive.Network.RemotePoseMotionSource`(`Assets/VirtualLive/Network/`)가 `IMotionSource` 하나로 지터 버퍼와 보간을 맡고, Fusion을 모른다. 그래서 원격 무대는 다른 입력처럼 클린업, 리타기팅, 표정, 보정, 송출을 그대로 쓴다(불변식 1). RPC로 받아 넣는 일은 아래 "역할 세션"이 한다.
 
 - **넣기:** `Push(패킷 바이트, t5)`. 어느 스레드에서 불러도 된다(잠금 하나). t5는 받는 쪽이 패킷을 받은 `MotionClock` 시각이고, 코덱 밖에서 찍어 넘긴다. 바이트를 붙잡지 않고 바로 해석한다.
 - **버퍼:** 고정 64칸(30 fps에서 약 2초)에 해석한 `MotionFrame`을 오퍼레이터 t1 순서로 둔다. 처음에 만든 프레임만 돌려 쓰고 할당하지 않는다. 버리는 것은 깨진 바이트, 중복(같은 패킷 시퀀스나 같은 t1), 꽉 찼을 때의 가장 오래된 것이다(`Discarded`). t1이 이미 재생 시각을 지난 패킷은 늦은 것으로 버린다(`Late`). 시퀀스가 이미 받은 것보다 작으면 순서가 바뀐 것으로 세고(`Reordered`, 시퀀스는 오퍼레이터의 송신 카운터, 감아 도는 것 포함) 늦지 않았으면 t1 자리에 넣는다.
-- **메운 프레임:** ADR-0004대로 오퍼레이터는 메운 프레임을 보내지 않는다(거르는 일은 이슈 #186). 그래도 표시가 켜진 패킷이 오면 세기만 하고(`Filled`) 버퍼에 넣지 않으며 끊김 판정도 새로 하지 않는다. 메운 프레임은 마지막 실제 프레임의 t1과 자세를 되풀이해 새 정보가 없고, 원격 쪽 클린업이 끊김을 스스로 메운다.
+- **메운 프레임:** ADR-0004대로 오퍼레이터는 메운 프레임을 보내지 않는다(아래 "역할 세션"의 `PoseSendGate`). 그래도 표시가 켜진 패킷이 오면 세기만 하고(`Filled`) 버퍼에 넣지 않으며 끊김 판정도 새로 하지 않는다. 메운 프레임은 마지막 실제 프레임의 t1과 자세를 되풀이해 새 정보가 없고, 원격 쪽 클린업이 끊김을 스스로 메운다.
 - **재생 시각:** `지금 − 지연`이다. 지연은 `전송 바닥 + PlayoutDelay`다. 전송 바닥(`TransitFloor`)은 최근 64개 패킷의 t5 − t1 중 가장 작은 값으로, 흔들림이 없을 때의 전송 시간이다. 같은 맥이라 두 시계가 같아 t5 − t1이 오퍼레이터 수신에서 원격 수신까지의 실제 시간이다. 클라우드 경로의 전송 시간(수십 ms)을 미리 알 수 없어서, 목표 지연을 t1에서 바로 세면 거의 모든 패킷이 늦는다. `PlayoutDelay`는 바닥 위에 더 기다리는 시간이고, 기본(0 이하)은 자동으로 패킷 간격의 2배다. 패킷 간격(`FrameInterval`)은 이웃한 시퀀스의 t1 차이를 지수 평균(가중치 0.1)해 1/30초에서 시작한다. 그래서 흔들림이 바닥에서 패킷 간격 2개 안이면 늦지 않고, 하나를 잃어도 다음 것이 제때 와서 그 사이를 보간한다.
 - **지연이 바뀔 때:** 바닥이나 `PlayoutDelay`가 바뀌어도 재생 시각을 건너뛰지 않는다. 지연이 늘 때는 재생을 90% 속도로 늦추고(`LagGrowRate` 0.1), 줄 때는 102% 속도로 당긴다(`LagShrinkRate` 0.02). 늦추는 쪽이 늦은 패킷을 막는 쪽이라 빠르게 둔다. 재생 시각은 뒤로 가지 않는다. 첫 프레임을 내기 전에는 목표 지연을 그대로 쓴다.
 - **잠깐 빌 때:** 재생 시각이 가장 새 패킷을 지나려 하면(잃은 패킷의 다음 것이 아직 안 옴) 재생 시각을 그 패킷에 붙잡는다. 다음 패킷이 오면 거기서부터 이어 가서, 한 읽기에 밀린 만큼 따라잡지 않는다. 붙잡는 동안 지연이 늘고, 그 증가는 `PlayoutDelay` 하나까지다. 그보다 오래 비면 재생 시각이 다시 흘러가고 끊김은 클린업이 메운다(0.1초 뒤 메운 프레임, 돌아오면 0.3초 섞기). 늘어난 지연은 위의 102% 속도로 돌아간다(패킷 간격 2개면 약 3.3초).
@@ -475,6 +478,20 @@ SDK가 있으면 `Tests.PlayMode.Fusion`의 `PosePacketPayloadTests`가 SDK의 �
 | ±20 ms 흔들림(`Delay` 20 ms, `Jitter` 20 ms), 12초 | 한 프레임 회전 변화 최대 13.61°(입력 13.66°), 늦은 패킷 0, 버퍼 깊이 평균 1.42·최대 2 |
 | 5% 잃음, 5% 순서 바꿈(± 10 ms 흔들림), 22초 | 잃음 29, 순서 바뀜 28, 늦은 패킷 0. 한 프레임 회전 변화 최대 13.92°(입력의 1.019배, 잠깐 빈 뒤 102% 속도로 지연을 줄이는 동안) |
 | 0.5초 끊김 | `false` 13번(끊긴 구간 밖 0), `Stalled`를 거쳐 돌아온 뒤 `Receiving`, 같은 시각의 입력 자세와의 오차 최대 0.497°(두 패킷 사이 현의 오차와 양자화), 끝에 지연이 목표(96.7 ms)로 돌아옴 |
+
+## 역할 세션
+
+모션 오퍼레이터와 카메라 디렉터가 Photon Fusion 2 Shared 모드 세션 하나에 붙어 같은 장면을 다룬다(이슈 #19). 오퍼레이터는 지금 데모 그대로 입력, 클린업, 리타기팅, 송출을 돌리고, 입힌 자세를 포즈 패킷(위 "포즈 패킷")으로 보낸다. 디렉터의 무대는 입력을 열지 않고 받은 패킷(위 "원격 포즈")으로 두 아바타를 움직인다. 두 클라이언트는 같은 맥에서 돌아 `MotionClock`을 같이 쓴다.
+
+- **어셈블리 게이트:** Fusion을 쓰는 런타임 코드는 `VirtualLive.Network.Fusion`(`Assets/VirtualLive/Network.Fusion/`)에만 있다. SDK가 저장소에 없으므로 이 어셈블리는 `Tests.PlayMode.Fusion`과 같은 define constraint `VIRTUALLIVE_FUSION_SDK`로만 컴파일되고, 그 심볼은 같은 폴더의 커밋하지 않는 `csc.rsp`에만 있다. 에디터가 뜰 때 SDK가 있으면 `FusionTestsGate`가 두 폴더의 `csc.rsp`를 만든다([Environment.md](Environment.md) "패키지"). SDK가 없는 체크아웃에서는 이 어셈블리가 빠지고 나머지 코드와 테스트는 그대로 컴파일되고 돈다. 무대, 콘솔, 입력과 그 아래 어셈블리는 Fusion도 이 어셈블리도 참조하지 않는다(`FusionTestsGateTests`). Fusion 없이 테스트할 부분(역할 요청 읽기 `RoleSessionRequest`, 보낼 프레임 고르기 `PoseSendGate`, 디렉터 입력 `RemoteStageInput`)은 `VirtualLive.Network`에 둔다. RPC를 짜 넣는 Fusion의 IL 위버가 이 어셈블리를 처리하도록 `NetworkProjectConfig.fusion`의 `AssembliesToWeave`에 이름이 있다.
+- **붙이기:** `RoleSessionStartup`이 `RuntimeInitializeOnLoadMethod(AfterSceneLoad)`(장면의 Awake 뒤, Start 앞)에서 역할 요청을 읽고, 있으면 장면의 `StageBootstrap` GameObject에 `RoleSession`을 코드로 붙인다. 요청이 없으면 아무것도 하지 않아 지금 데모가 그대로다. 역할 요청은 명령줄 `--role operator|director --session 이름`(빌드)이 먼저이고, 없으면 실행기의 요청 파일 `Logs/demo-role.json`(`{"role": "operator", "session": "이름"}`, 에디터)이다. 세션 이름은 출력 가능한 ASCII 1\~64자(공백 없음)다. 역할이 모르는 값이거나 세션 이름이 틀리면 경고 한 줄을 찍고 역할 세션 없이 돈다.
+- **오퍼레이터:** 무대의 입력과 콘솔을 그대로 쓴다. `RoleSession`의 `LateUpdate`(리타기터 Update 100 다음)가 그 Unity 프레임에 리타기터가 새 프레임을 입혔으면(`HumanoidRetargeter.LastAppliedUnityFrame`) `LastFrame`을 패킷 하나로 보낸다(이슈 #19 결정 2). 클린업이 메운 프레임(`IsFilled`)은 보내지 않고 시퀀스도 쓰지 않는다. 시퀀스는 보낼 때마다 1씩 느는 송신 카운터이고, 패킷의 소스 상태는 오퍼레이터 입력의 `Status`다(`PoseSendGate`). 코덱이 실을 수 없는 소스 ID(17자 이상 등)의 프레임은 보내지 않고 경고를 한 번 찍는다. 세션 상태와 상관없이 무대와 송출은 지금처럼 돈다.
+- **RPC:** 정적 RPC 하나 `PoseRelay.RpcPose(NetworkRunner, PosePayload)`, `RpcChannel.Unreliable`, `InvokeLocal = false`(이슈 #19 결정 1). 정적이라 네트워크 오브젝트를 만들지 않고, 세션의 다른 클라이언트 모두에게 가며 보낸 쪽에서는 불리지 않는다. 인자 `PosePayload`는 길이(int)와 고정 버퍼 392바이트(`PosePacketCodec.MaxPacketSize`)인 `INetworkStruct`다. 코덱이 이 버퍼에 바로 쓰고, 받는 쪽도 Fusion이 인자로 읽은 버퍼를 그대로 버퍼에 넣어 보내고 받을 때 할당하지 않는다. 배열 인자는 받을 때마다 새 배열을 만들어 쓰지 않는다. 그래서 패킷 길이와 상관없이 RPC 데이터는 늘 396바이트이고 한도(512)보다 116바이트 작다. 가장 큰 패킷을 실은 RPC에서 Fusion이 돌려준 `RpcInvokeInfo.PayloadSize`가 396바이트이고 결과는 `Sent`다(`RoleSessionTests`).
+- **디렉터:** `RoleSession.Attach`가 무대의 `MotionSource`를 `RemoteStageInput`으로 바꾸고 같은 GameObject의 입력 고르기(`MotionInputSelector`)를 지운다. 그래서 디렉터는 입력 송신기를 받지 않고, 입력 고르기가 열었던 입력은 그 컴포넌트가 지워질 때 닫힌다. Build 전이라 무대도 기본 입력을 열지 않는다. RPC가 불리면 그 자리에서 `MotionClock`으로 t5를 찍어(코덱 밖) 길이를 확인하고 `RemotePoseMotionSource.Push`에 넣는다. RPC는 러너가 Unity `Update`에서 패킷을 처리할 때 불리므로 t5에는 소켓에서 받은 뒤 그 처리까지의 시간(한 프레임 안)이 들어 있다. 그 뒤로는 다른 입력과 같이 클린업, 리타기팅, 표정, 보정, 송출이 돈다(불변식 1).
+- **콘솔:** 디렉터 콘솔의 입력 칸 소스는 `remote:<오퍼레이터 소스 ID>`(첫 패킷 전에는 `remote`)이고 상태는 원격 입력의 것이다. 이 ID는 오퍼레이터가 입력을 바꿀 때만 새 문자열이 되고, 읽은 프레임도 같은 ID를 가진다. 입력 칸은 같은 소스라도 ID 문자열이 바뀌면 다시 쓴다. 입력 고르기가 없으니 입력 버튼은 꺼진다.
+- **끊김:** 러너는 무대와 다른 GameObject에 있어, 서버가 끊겨 Fusion이 러너를 지워도 무대는 남는다. App ID가 없으면 경고 한 줄(값은 찍지 않는다)을 찍고 세션 없이 돈다(`Failed`). 연결 실패도 경고 한 줄과 `Failed`이고 다시 붙지 않는다. 상대가 들어오고 나가는 것은 0.5초마다 세션 인원(`SessionInfo.PlayerCount`)으로 본다. 네트워크 장면 없이 시작한 러너에는 `OnPlayerJoined`/`OnPlayerLeft`가 오지 않고 `ActivePlayers`가 나간 사람을 지우지 않기 때문이다(Fusion 2.1.4). 상대가 나가면 로그를 남기고 세션에 남는다. 서버가 끊기면 `Ended`가 된다. 어느 경우에도 예외를 던지지 않는다. 디렉터의 원격 입력은 새 패킷이 없어 0.25초 뒤 `Stalled`가 되고, 무대는 클린업이 메우는 마지막 자세를 유지한다(불변식 5). 오퍼레이터의 무대와 송출은 세션과 상관없이 돈다.
+
+**확인(`Tests.PlayMode.Fusion`의 `RoleSessionTests`, App ID가 없으면 건너뜀):** 한 프로세스에서 러너 둘(오퍼레이터, 디렉터)을 같은 Shared 세션에 붙인다. 프로젝트 설정은 `PeerMode` Single이라 테스트만 설정 사본을 Multiple로 바꿔 `StartGameArgs.Config`로 넘긴다. 오퍼레이터가 매 프레임 같은 자세(모든 뼈, 얼굴, 소스 ID 16바이트로 가장 큰 패킷)를 입히면 디렉터의 `RemoteStageInput`에서 뼈마다 0.5° 안으로 읽히고(최대 0.169°, 보낸 32·받은 30·늦은 0, 전송 바닥 23.7 ms. 2026-12-17, 이 맥, 리전 kr, batch 모드 한 번), 중간에 섞은 메운 프레임은 보내지지 않는다. 오퍼레이터가 나가면 디렉터의 입력이 0.25초 뒤 `Stalled`가 되고, 0.36초 뒤 상대가 나간 것을 보며, 새 자세가 나오지 않는다. 디렉터를 무대에 붙이면 무대 입력이 원격 입력으로 바뀌고 입력 고르기가 연 입력이 닫힌다(`Attach_Director_...`). Fusion 없는 부분은 EditMode `RoleSessionPartsTests`, 콘솔 입력 칸은 PlayMode `RemoteInputConsoleTests`다.
 
 ## 불변식
 
@@ -499,4 +516,4 @@ PR 검증과 마일스톤 검토의 기준이다. 어기는 PR은 반려한다.
 | 운영자 콘솔 → 녹화 모캡 송신기 | 결함 제어. 루프백 UDP(기본 39601, `--control-port`)에 ASCII 명령 한 줄, 응답 한 줄(위 "UDP 패킷"의 결함 켜기·끄기, "운영자 콘솔"의 결함 칸) | `SenderFaultControl`, `Tools/sender_control.py` 있음 |
 | Unity → OBS | Syphon(KlakSyphon), 무대 카메라만(아래 "송출") | `StageOutput` 있음. 같은 프로세스의 Syphon 클라이언트로 받는 테스트 있음 |
 | Unity → VMC 받는 도구 | OSC 1.0 over UDP(기본 127.0.0.1:39539, 기본 꺼짐). 리타기터가 입힌 Unity 프레임마다 `/VMC/Ext/OK 1`, `/VMC/Ext/T`, `/VMC/Ext/Root/Pos`, 신뢰도가 있는 뼈마다 `/VMC/Ext/Bone/Pos`(`HumanBodyBones` 이름, 정규화 로컬 회전)를 1500바이트 이하 번들 여러 개로 보낸다(위 "송출"의 "VMC 출력") | `VmcMotionOutput` 있음. VMC 어댑터로 되받아 같은 자세인지 보는 테스트 있음. 장면에는 없음 |
-| 무대 클라이언트 ↔ 원격 클라이언트(같은 맥, Photon 클라우드 경유) | Photon Fusion 2 Shared 모드. 오퍼레이터가 리타기터가 입힌 프레임을 포즈 패킷(`VLPP`, 버전 1, 위 "포즈 패킷", 모든 뼈와 얼굴 388바이트)으로 비신뢰 RPC(`RpcChannel.Unreliable`, 한도 512바이트)에 싣는다. 메운 프레임은 보내지 않는다. [ADR-0004](Decisions/0004-pose-packet.md) | 코덱 `PosePacketCodec`, 지터 버퍼와 보간 `RemotePoseMotionSource`, 받는 쪽 흔들림 흉내 `PacketImpairment`(위 "원격 포즈", 모두 `VirtualLive.Network`, Fusion 참조 없음) 있음. 보내기와 받기(이슈 #186), 컷 권한(이슈 #187) (계획) |
+| 무대 클라이언트 ↔ 원격 클라이언트(같은 맥, Photon 클라우드 경유) | Photon Fusion 2 Shared 모드. 오퍼레이터가 리타기터가 입힌 프레임을 포즈 패킷(`VLPP`, 버전 1, 위 "포즈 패킷", 모든 뼈와 얼굴 388바이트)으로 비신뢰 RPC(`RpcChannel.Unreliable`, 한도 512바이트)에 싣는다. 메운 프레임은 보내지 않는다. [ADR-0004](Decisions/0004-pose-packet.md) | 코덱 `PosePacketCodec`, 지터 버퍼와 보간 `RemotePoseMotionSource`, 받는 쪽 흔들림 흉내 `PacketImpairment`(위 "원격 포즈", 모두 `VirtualLive.Network`, Fusion 참조 없음) 있음. 보내기와 받기 `RoleSession`(위 "역할 세션", `VirtualLive.Network.Fusion`, SDK가 있을 때만) 있음. 한 프로세스 러너 둘로 확인. 두 클라이언트 실행(이슈 #188), 컷 권한(이슈 #187) (계획) |

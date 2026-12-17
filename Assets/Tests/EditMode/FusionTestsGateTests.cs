@@ -12,6 +12,7 @@ namespace VirtualLive.Tests
     {
         const string PlayModeDir = "Assets/Tests/PlayMode";
         const string FusionDir = "Assets/Tests/PlayMode.Fusion";
+        const string RoleSessionDir = "Assets/VirtualLive/Network.Fusion";
 
         [Serializable]
         sealed class AsmdefJson
@@ -45,14 +46,42 @@ namespace VirtualLive.Tests
             Assert.That(Path.GetDirectoryName(FusionTestsGate.ResponseFile), Is.EqualTo(FusionDir));
         }
 
+        // 역할 세션(#186)도 같은 게이트로만 컴파일된다.
         [Test]
-        public void ResponseFile_ExistsOnlyWithSdk()
+        public void RoleSessionAssembly_CompilesOnlyWithGateDefine()
         {
-            if (FusionLoaded())
-                Assert.That(File.ReadAllText(FusionTestsGate.ResponseFile), Does.Contain("-define:" + FusionTestsGate.Define));
-            else
-                Assert.That(File.Exists(FusionTestsGate.ResponseFile), Is.False,
-                    $"SDK is missing but {FusionTestsGate.ResponseFile} remains: delete it");
+            var asmdef = ReadAsmdef(Path.Combine(RoleSessionDir, "VirtualLive.Network.Fusion.asmdef"));
+            Assert.That(asmdef.defineConstraints, Does.Contain(FusionTestsGate.Define));
+            Assert.That(Path.GetDirectoryName(FusionTestsGate.RuntimeResponseFile), Is.EqualTo(RoleSessionDir));
+            Assert.That(FusionTestsGate.ResponseFiles, Is.EquivalentTo(new[] { FusionTestsGate.ResponseFile, FusionTestsGate.RuntimeResponseFile }));
+        }
+
+        // 무대·콘솔·입력과 그 아래 어셈블리는 Fusion도 역할 세션 어셈블리도 모른다. 참조는 역할 세션 → 무대 한 방향이다.
+        [TestCase("Input"), TestCase("Cleanup"), TestCase("Retarget"), TestCase("Stage"), TestCase("Output"),
+         TestCase("Console"), TestCase("Network")]
+        public void StageSideAssemblies_DoNotReferenceFusion(string area)
+        {
+            var dir = Path.Combine("Assets/VirtualLive", area);
+            var asmdef = ReadAsmdef(Path.Combine(dir, $"VirtualLive.{area}.asmdef"));
+            var fusion = asmdef.references.Concat(asmdef.precompiledReferences)
+                .Where(r => r.StartsWith("Fusion") || r.StartsWith("Photon") || r == "VirtualLive.Network.Fusion");
+            Assert.That(fusion, Is.Empty);
+            var users = Directory.GetFiles(dir, "*.cs", SearchOption.AllDirectories)
+                .Where(f => File.ReadAllLines(f).Any(l => l.TrimStart().StartsWith("using Fusion") ||
+                                                          l.TrimStart().StartsWith("using VirtualLive.Network.Roles")));
+            Assert.That(users, Is.Empty);
+        }
+
+        [Test]
+        public void ResponseFiles_ExistOnlyWithSdk()
+        {
+            foreach (var file in FusionTestsGate.ResponseFiles)
+            {
+                if (FusionLoaded())
+                    Assert.That(File.ReadAllText(file), Does.Contain("-define:" + FusionTestsGate.Define), file);
+                else
+                    Assert.That(File.Exists(file), Is.False, $"SDK is missing but {file} remains: delete it");
+            }
         }
     }
 }

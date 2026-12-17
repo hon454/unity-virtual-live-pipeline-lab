@@ -1,0 +1,30 @@
+{
+  "name": "VirtualLive.Network.Fusion",
+  "rootNamespace": "VirtualLive.Network.Roles",
+  "references": [
+    "Fusion.Unity",
+    "Photon.Realtime",
+    "VirtualLive.Input",
+    "VirtualLive.Network",
+    "VirtualLive.Retarget",
+    "VirtualLive.Stage",
+    "VirtualLive.Console"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": true,
+  "overrideReferences": true,
+  "precompiledReferences": [
+    "Fusion.Runtime.dll",
+    "Fusion.Realtime.dll",
+    "Fusion.Common.dll",
+    "Fusion.Log.dll",
+    "Fusion.Sockets.dll"
+  ],
+  "autoReferenced": false,
+  "defineConstraints": [
+    "VIRTUALLIVE_FUSION_SDK"
+  ],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

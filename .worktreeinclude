@@ -3,6 +3,8 @@
 # Photon Fusion SDK와 App ID가 든 PhotonAppSettings.asset
 /Assets/Photon/**
 /Assets/Photon.meta
-# FusionTestsGate가 SDK가 있을 때 만드는 Fusion 테스트 컴파일 심볼
+# FusionTestsGate가 SDK가 있을 때 만드는 컴파일 심볼(역할 세션 어셈블리와 Fusion 테스트)
 /Assets/Tests/PlayMode.Fusion/csc.rsp
 /Assets/Tests/PlayMode.Fusion/csc.rsp.meta
+/Assets/VirtualLive/Network.Fusion/csc.rsp
+/Assets/VirtualLive/Network.Fusion/csc.rsp.meta
