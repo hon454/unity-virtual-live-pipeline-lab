@@ -11,18 +11,20 @@ using NUnit.Framework;
 using UniVRM10;
 using UnityEngine;
 using UnityEngine.TestTools;
+using VirtualLive.Stage;
 using Object = UnityEngine.Object;
 
 namespace VirtualLive.Tests
 {
-    // 받아 둔 후보 아바타를 모두 UniVRM으로 불러와 체형과 시각 항목을 재고 비교표를 만든다(#6, ADR-0002).
+    // 받아 둔 후보 아바타를 모두 무대와 같은 길(StageAvatarLoader: UniVRM + Unity Toon Shader 변환)로 불러와
+    // 체형과 시각 항목을 재고 비교표를 만든다(#6, ADR-0002, #131).
     // 결과: Logs/avatar-compare/comparison.md(표), Logs/avatar-compare/lineup.png(고정 카메라 렌더).
     // 표는 Docs/Avatars/comparison.md에 옮겨 적는다. 아바타는 `python3 Tools/fetch_avatars.py`로 받는다.
     public sealed class AvatarComparisonTests
     {
         const string OutputDir = "Logs/avatar-compare";
         const int SettleFrames = 30;
-        const string MToon10Shader = "VRM10/Universal Render Pipeline/MToon10";
+        const string ToonShader = ToonMaterialConverter.ToonShaderName;
 
         // 스프링 본 관절 이름이나 스프링 이름에 이것이 있으면 머리카락으로 센다. 나머지는 옷과 장식이다.
         static readonly Regex HairName = new Regex(@"hair|bang|ahoge|ponytail|twintail|髪|kami", RegexOptions.IgnoreCase);
@@ -42,7 +44,7 @@ namespace VirtualLive.Tests
             public int TextureCount, MaxTexture;
             public int Springs, HairJoints, OtherJoints;
             public int PresetExpressions, CustomExpressions;
-            public int Materials, MToonMaterials;
+            public int Materials, ToonMaterials;
             public string OtherShaders;
             public bool ShadersSupported;
         }
@@ -60,7 +62,7 @@ namespace VirtualLive.Tests
             {
                 var version = ReadSourceVersion(path);
                 // VRM 0.x 파일은 UniVRM이 불러오면서 1.0으로 바꾼다. 실패하면 여기서 드러난다.
-                Task<Vrm10Instance> load = Vrm10.LoadPathAsync(path, canLoadVrm0X: true);
+                Task<Vrm10Instance> load = StageAvatarLoader.LoadAsync(path);
                 while (!load.IsCompleted) yield return null;
                 Assert.That(load.IsFaulted, Is.False, $"{Path.GetFileName(path)}: {load.Exception}");
                 var vrm = load.Result;
@@ -123,9 +125,9 @@ namespace VirtualLive.Tests
             row.MaxTexture = textures.Count == 0 ? 0 : textures.Max(t => Mathf.Max(t.width, t.height));
 
             row.Materials = materials.Count;
-            row.MToonMaterials = materials.Count(m => m.shader.name == MToon10Shader);
+            row.ToonMaterials = materials.Count(m => m.shader.name == ToonShader);
             row.OtherShaders = string.Join(", ", materials.Select(m => m.shader.name)
-                .Where(n => n != MToon10Shader).Distinct().OrderBy(n => n, StringComparer.Ordinal));
+                .Where(n => n != ToonShader).Distinct().OrderBy(n => n, StringComparer.Ordinal));
             row.ShadersSupported = materials.All(m =>
                 m.shader.isSupported && m.shader.name != "Hidden/InternalErrorShader");
 
@@ -196,14 +198,14 @@ namespace VirtualLive.Tests
             string F(float v) => v.ToString("0.000", CultureInfo.InvariantCulture);
             string R(float v) => v.ToString("0.00", CultureInfo.InvariantCulture);
             var sb = new StringBuilder();
-            sb.AppendLine("| 아바타 | 원본 VRM | 키(m) | 팔/키 | 다리/키 | 목 위/키 | 등신 | 텍스처 수 | 최대 텍스처(px) | 스프링 수 | 머리카락 관절 | 그 밖 관절 | 표정(프리셋+커스텀) | MToon10 재질 | 그 밖 셰이더 |");
+            sb.AppendLine("| 아바타 | 원본 VRM | 키(m) | 팔/키 | 다리/키 | 목 위/키 | 등신 | 텍스처 수 | 최대 텍스처(px) | 스프링 수 | 머리카락 관절 | 그 밖 관절 | 표정(프리셋+커스텀) | 툰(UTS) 재질 | 그 밖 셰이더 |");
             sb.AppendLine("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
             foreach (var r in rows)
             {
                 sb.AppendLine($"| {r.File} | {r.SourceVersion} | {F(r.Height)} | {R(r.Arm / r.Height)} | {R(r.Leg / r.Height)} " +
                               $"| {R(r.Head / r.Height)} | {(r.Height / r.Head).ToString("0.0", CultureInfo.InvariantCulture)} " +
                               $"| {r.TextureCount} | {r.MaxTexture} | {r.Springs} | {r.HairJoints} | {r.OtherJoints} " +
-                              $"| {r.PresetExpressions}+{r.CustomExpressions} | {r.MToonMaterials}/{r.Materials} " +
+                              $"| {r.PresetExpressions}+{r.CustomExpressions} | {r.ToonMaterials}/{r.Materials} " +
                               $"| {(string.IsNullOrEmpty(r.OtherShaders) ? "-" : r.OtherShaders)} |");
             }
             return sb.ToString();
