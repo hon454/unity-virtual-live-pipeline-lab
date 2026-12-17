@@ -58,6 +58,15 @@
   끝나면 디렉터 앱을 멈추고 역할 요청 파일을 지운다(다음 보통 실행이 역할에 묶이지 않게). 디렉터 앱을
   닫아도 데모가 끝난다.
 
+- --demo-script 파일은 시연 대본(Tools/demo_script.py, 이슈 #212)대로 녹화를 진행한다. --role-session과 함께 준다.
+  대본에 나오는 입력을 --inputs처럼 함께 띄우고(첫 입력으로 시작), 디렉터가 컷을 쥐면(오퍼레이터 콘솔에
+  "[RoleSession] the director holds the camera cuts") 결함을 모두 끄고 디렉터 컷을 첫 샷으로 맞춘 뒤
+  --demo-lead초(기본 10) 세고 대본을 시작한다. 사람은 그 사이에 OBS 녹화를 시작한다. 대본의 시각에 맞춰 입력
+  전환(콘솔 입력 버튼), 결함 켜고 끄기(송신기 결함 제어 포트), 디렉터 컷(디렉터 앱에 숫자 키)을 넣고, 대본이 끝나면
+  --demo-tail초(기본 5) 뒤에 데모를 끝낸다. 진행 기록은 Logs/demo-script.log에 남는다.
+  웹캠 추적기가 준비되지 않았거나 --skip-webcam이면 추적기를 띄우지 않고 웹캠 입력 전환만 건너뛴다(알린다).
+  --demo-script에는 --input, --inputs, --duration을 주지 않는다(대본이 정한다).
+
 무대는 MotionSource가 비어 있으면 BVH 소스를 직접 연다(StageBootstrap). 다른 입력은 무대 밖의 입력 고르기가
 넣는다. 그래서 이 명령은 무대 코드를 바꾸지 않고 송신기, 요청 파일, 에디터만 다룬다.
 """
@@ -72,6 +81,8 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+
+import demo_script
 
 ROOT = Path(__file__).resolve().parent.parent
 SCENE = "Scenes/Stage"  # Assets/ 기준, unity command scene open의 --path 형식
@@ -156,6 +167,9 @@ FETCH_AVATARS = "python3 Tools/fetch_avatars.py"
 
 STAGE_READY = "[Stage] ready"
 STAGE_FAILURES = ("[Stage] avatar files missing", "[Stage] failed")
+
+DEMO_SCRIPT_LOG = ROOT / "Logs" / "demo-script.log"
+DIRECTOR_TIMEOUT = 120.0  # 초. 디렉터 앱이 Photon 세션에 붙어 컷을 쥘 때까지 기다리는 시간
 
 READY_TIMEOUT = 180.0  # 초. 첫 Play는 아바타 두 명을 불러오느라 수십 초 걸릴 수 있다
 POLL_INTERVAL = 1.0
@@ -730,6 +744,101 @@ class Demo:
                 return
             self.sleep(POLL_INTERVAL * 2)
 
+    # 시연 대본(이슈 #212)
+    def control_ports(self):
+        """입력 이름 → 결함 제어 포트(0이면 없음). 띄운 입력 모두."""
+        ports = {self.input.name: self.control_port if self.input.fault_control else 0}
+        for feed in self.extra:
+            ports[feed.kind.name] = feed.control_port
+        return ports
+
+    def wait_director_holds_cuts(self, cursor, session, timeout=DIRECTOR_TIMEOUT, out=None):
+        """오퍼레이터 콘솔에 디렉터가 컷을 쥐었다는 줄이 오기를 기다린다. 오면 True, 시간이 지나면 False."""
+        out = out or self.out
+        deadline = self.clock() + timeout
+        while self.clock() < deadline:
+            entries, cursor, session = self.cli.console_since(cursor, session)
+            line = find_line(entries, (demo_script.DIRECTOR_HOLDS_CUTS,))
+            if line:
+                out(line)
+                return True
+            if self.check_running():
+                raise SenderStopped()
+            self.sleep(POLL_INTERVAL)
+        return False
+
+    def running_reason(self):
+        """대본 진행 중에 데모가 끝날 이유. 없으면 None."""
+        if self.check_running():
+            return self.stop_reason
+        try:
+            status = self.cli.editor_status()
+        except DemoError:
+            self.started_play = False
+            return "에디터에 닿지 않는다(닫혔을 수 있다)"
+        if status.get("playMode") != "playing":
+            self.started_play = False
+            return "에디터에서 Play가 꺼졌다"
+        return None
+
+    def run_script(self, script, cursor, session, lead=10.0, tail=5.0, skip=(), controls=None,
+                   log_path=DEMO_SCRIPT_LOG):
+        """대본대로 진행한다. 실패한 동작 수를 돌려준다. 진행 기록을 log_path에도 쓴다."""
+        log_path = Path(log_path)
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(log_path, "w", encoding="utf-8") as log:
+            def out(line):
+                self.out(line)
+                log.write(time.strftime("%H:%M:%S ") + line + "\n")
+                log.flush()
+
+            out(f"대본: {script.title}, 세션 {self.role_session}, 입력 {', '.join(script.inputs)}"
+                + (f", 건너뛸 입력 {', '.join(sorted(skip))}" if skip else ""))
+            for name in sorted(skip):
+                out(f"알림: {name} 추적기가 없어 {name} 장면에서는 입력을 바꾸지 않는다(이전 입력이 이어진다).")
+            if controls is None:
+                pid = self.director.pid if self.director is not None else None
+                controls = demo_script.LiveControls(self.cli, self.control_ports(), pid,
+                                                    clock=self.clock, sleep=self.sleep)
+            if script.has_cuts:
+                out("디렉터가 세션에 붙어 컷을 쥐기를 기다린다…")
+                if not self.wait_director_holds_cuts(cursor, session, out=out):
+                    out(f"경고: {DIRECTOR_TIMEOUT:.0f}초 안에 디렉터가 컷을 쥐지 않았다. 컷은 실패로 남고 대본은 그대로 간다.")
+            controls.reset(script, out)
+            if lead > 0:
+                out(f"OBS 녹화를 시작한다. {lead:g}초 뒤 대본이 시작한다.")
+                end = self.clock() + lead
+                shown = None
+                while True:
+                    left = end - self.clock()
+                    if left <= 0:
+                        break
+                    whole = int(left + 0.999)
+                    if whole != shown and (whole <= 5 or whole % 5 == 0):
+                        out(f"  {whole}…")
+                        shown = whole
+                    self.sleep(min(0.1, left))
+            runner = demo_script.Runner(script, controls, out, clock=self.clock, sleep=self.sleep, skip=skip,
+                                        check=self.running_reason)
+            try:
+                failed = runner.run()
+            except demo_script.Stopped as e:
+                self.stop_reason = str(e)
+                out(f"대본을 멈췄다: {e}")
+                return None
+            if tail > 0:
+                out(f"OBS 녹화를 멈춘다. {tail:g}초 뒤 데모를 끝낸다.")
+                end = self.clock() + tail
+                while self.clock() < end:
+                    reason = self.running_reason()
+                    if reason:
+                        self.stop_reason = reason
+                        return failed
+                    self.sleep(min(POLL_INTERVAL, max(0.0, end - self.clock())))
+            self.stop_reason = "대본이 끝났다"
+            out(f"기록: {log_path}")
+            return failed
+
     # 끝
     def cleanup(self):
         # 요청 파일과 송신기를 먼저 정리한다. 출력은 그 뒤이고, 터미널이 닫혀 실패해도 넘어간다(self.out).
@@ -842,7 +951,51 @@ def main(argv=None):
     parser.add_argument("--receive-impairment", choices=IMPAIRMENT_PRESETS, metavar="PRESET",
                         help="--role-session에서 디렉터가 받은 포즈에 거는 받는 쪽 흔들림 흉내 "
                              f"({', '.join(IMPAIRMENT_PRESETS)}). 실제 길은 Tools/net_impair.py")
+    parser.add_argument("--demo-script", metavar="FILE",
+                        help="시연 대본(JSON)대로 입력 전환, 결함, 디렉터 컷을 넣는다 (--role-session과 함께. "
+                             "예: Tools/demo_scripts/m4.json)")
+    parser.add_argument("--demo-lead", type=float, default=10.0,
+                        help="--demo-script: 준비가 끝난 뒤 대본을 시작하기까지 세는 초 (기본 10, 이 사이에 OBS 녹화 시작)")
+    parser.add_argument("--demo-tail", type=float, default=5.0,
+                        help="--demo-script: 대본이 끝난 뒤 데모를 끝내기까지 기다리는 초 (기본 5)")
+    parser.add_argument("--skip-webcam", action="store_true",
+                        help="--demo-script: 웹캠 추적기를 띄우지 않고 웹캠 장면의 입력 전환을 건너뛴다(리허설)")
     args = parser.parse_args(argv)
+
+    script = None
+    skip = set()
+    if args.demo_script is not None:
+        if not args.role_session:
+            print("--demo-script는 --role-session과 함께 준다(디렉터 컷이 대본에 있다).", file=sys.stderr)
+            return 2
+        if args.input or args.inputs or args.duration is not None:
+            print("--demo-script에는 --input, --inputs, --duration을 주지 않는다. 대본이 정한다.", file=sys.stderr)
+            return 2
+        if args.demo_lead < 0 or args.demo_tail < 0:
+            print("--demo-lead와 --demo-tail은 0 이상이다.", file=sys.stderr)
+            return 2
+        try:
+            script = demo_script.load(args.demo_script, tuple(INPUTS))
+        except demo_script.ScriptError as e:
+            print(f"대본 오류: {e}", file=sys.stderr)
+            return 2
+        names = script.inputs
+        for name in names:
+            kind = INPUTS[name]
+            if not kind.tracker:
+                continue
+            missing = missing_prerequisites(ROOT, args.clip, kind)
+            if args.skip_webcam or missing:
+                skip.add(name)
+                why = "--skip-webcam" if args.skip_webcam else "; ".join(what for what, _ in missing)
+                print(f"알림: {name} 장면을 건너뛴다({why}). 추적기를 띄우지 않고 그 장면은 이전 입력으로 지나간다.")
+        if names[0] in skip:
+            print(f"대본의 시작 입력({names[0]})을 건너뛸 수 없다.", file=sys.stderr)
+            return 2
+        args.inputs = ",".join(name for name in names if name not in skip)
+    elif args.skip_webcam:
+        print("--skip-webcam은 --demo-script와 함께 준다.", file=sys.stderr)
+        return 2
 
     if not args.role_session and (args.session is not None or args.receive_impairment):
         print("--session과 --receive-impairment는 --role-session과 함께 준다.", file=sys.stderr)
@@ -913,7 +1066,13 @@ def main(argv=None):
             demo.start_director()
         if args.capture:
             demo.capture(args.capture)
-        demo.watch(args.duration)
+        if script is not None:
+            failed = demo.run_script(script, cursor, console_session, lead=args.demo_lead, tail=args.demo_tail,
+                                     skip=skip)
+            if failed is None or failed:
+                code = 1  # 대본을 끝까지 못 갔거나 동작이 실패했다. 기록은 Logs/demo-script.log
+        else:
+            demo.watch(args.duration)
         if demo.sender_failed:
             code = 1
     except SenderStopped:

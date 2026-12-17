@@ -1,0 +1,516 @@
+"""시연 대본(이슈 #212): 대본 파싱, 시각 순서, 진행(가짜 시계), 제어 경로, run_demo --demo-script."""
+
+import io
+import json
+import socket
+import tempfile
+import threading
+import time
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+import demo_script
+import run_demo
+import sender_control
+from tests.test_run_demo import FakeCli, FakeClock
+
+ROOT = Path(run_demo.__file__).resolve().parent.parent
+M4 = ROOT / "Tools" / "demo_scripts" / "m4.json"
+GUIDE = ROOT / "Docs" / "Guides" / "demo-recording.md"
+
+
+def minimal(**overrides):
+    data = {
+        "title": "t", "length": 10,
+        "scenes": [
+            {"at": 0, "title": "a", "screen": "s", "actions": [{"at": 0, "input": "bvh"}, {"at": 2, "cut": "TwoShot"}]},
+            {"at": 5, "title": "b", "screen": "s", "human": "h",
+             "actions": [{"at": 5, "input": "vmc"}, {"at": 6, "fault": "jitter", "on": True}]},
+        ],
+    }
+    data.update(overrides)
+    return data
+
+
+class M4ScriptTests(unittest.TestCase):
+    def setUp(self):
+        self.script = demo_script.load(M4)
+
+    def test_one_minute_and_scenes_in_order(self):
+        self.assertEqual(self.script.length, 60)
+        starts = [s.at for s in self.script.scenes]
+        self.assertEqual(starts, sorted(starts))
+        self.assertEqual(starts[0], 0)
+        for scene in self.script.scenes:
+            self.assertLess(scene.at, scene.end)
+            for action in scene.actions:
+                self.assertTrue(scene.at <= action.at < scene.end)
+
+    def test_actions_in_time_order(self):
+        times = [a.at for a in self.script.actions]
+        self.assertEqual(times, sorted(times))
+
+    def test_covers_the_roadmap_demo(self):
+        # 녹화, Xsens MVN, 웹캠, VMC가 차례로 들어오고, 결함을 넣었다 빼고, 디렉터 컷이 있다(ROADMAP "시연 영상")
+        self.assertEqual(self.script.inputs, ["bvh", "mvn", "webcam", "vmc"])
+        faults = [a for a in self.script.actions if a.kind == "fault"]
+        for kind in demo_script.FAULT_KINDS:
+            states = [a.on for a in faults if a.value == kind]
+            self.assertEqual(states, [True, False], kind)
+        last = self.script.scenes[-1]
+        self.assertTrue(last.actions and all(a.kind == "cut" for a in last.actions))
+        self.assertGreaterEqual(len({a.value for a in self.script.actions if a.kind == "cut"}), 3)
+
+    def test_webcam_scene_asks_the_human(self):
+        webcam = [s for s in self.script.scenes if any(a.value == "webcam" for a in s.actions)]
+        self.assertEqual(len(webcam), 1)
+        self.assertTrue(webcam[0].human)
+
+    def test_faults_end_off(self):
+        state = {}
+        for action in self.script.actions:
+            if action.kind == "fault":
+                state[action.value] = action.on
+        self.assertFalse(any(state.values()))
+
+    def test_guide_table_matches_the_script(self):
+        # 녹화 안내 문서의 장면 표는 대본에서 만든 표와 같다(python3 Tools/demo_script.py Tools/demo_scripts/m4.json)
+        self.assertIn(demo_script.scene_table(self.script), GUIDE.read_text(encoding="utf-8"))
+
+
+class ParseTests(unittest.TestCase):
+    def test_minimal(self):
+        script = demo_script.parse(minimal())
+        self.assertEqual(script.inputs, ["bvh", "vmc"])
+        self.assertEqual([s.end for s in script.scenes], [5, 10])
+        self.assertEqual(script.actions[-1].target, "vmc")
+        self.assertTrue(script.has_cuts)
+        self.assertEqual(script.fault_targets(), ["vmc"])
+
+    def assert_error(self, data, pattern):
+        with self.assertRaisesRegex(demo_script.ScriptError, pattern):
+            demo_script.parse(data)
+
+    def test_first_scene_starts_at_zero(self):
+        data = minimal()
+        data["scenes"][0]["at"] = 1
+        data["scenes"][0]["actions"][0]["at"] = 1
+        self.assert_error(data, "0초에서 시작")
+
+    def test_scenes_must_increase(self):
+        data = minimal()
+        data["scenes"][1]["at"] = 0
+        self.assert_error(data, "늦어야")
+
+    def test_last_scene_inside_length(self):
+        self.assert_error(minimal(length=5), "길이")
+
+    def test_action_outside_its_scene(self):
+        data = minimal()
+        data["scenes"][0]["actions"][1]["at"] = 5
+        self.assert_error(data, "밖이다")
+
+    def test_actions_out_of_order(self):
+        data = minimal()
+        data["scenes"][1]["actions"] = [{"at": 6, "input": "vmc"}, {"at": 5, "cut": "Wide"}]
+        self.assert_error(data, "이르다")
+
+    def test_first_action_is_an_input_at_zero(self):
+        data = minimal()
+        data["scenes"][0]["actions"] = [{"at": 0, "cut": "Wide"}]
+        self.assert_error(data, "첫 동작")
+        data["scenes"][0]["actions"] = []
+        self.assert_error(data, "첫 동작")
+
+    def test_unknown_names(self):
+        for action, pattern in (({"at": 6, "input": "kinect"}, "모르는 입력"),
+                                ({"at": 6, "cut": "Close"}, "모르는 샷"),
+                                ({"at": 6, "fault": "noise", "on": True}, "모르는 결함"),
+                                ({"at": 6, "fault": "jitter"}, "on"),
+                                ({"at": 6, "fault": "jitter", "on": 1}, "on"),
+                                ({"at": 6, "cut": "Wide", "input": "bvh"}, "하나만"),
+                                ({"at": -1, "cut": "Wide"}, "0 이상")):
+            data = minimal()
+            data["scenes"][1]["actions"] = [action]
+            self.assert_error(data, pattern)
+
+    def test_fault_on_the_tracker_is_an_error(self):
+        data = minimal()
+        data["scenes"][1]["actions"] = [{"at": 5, "input": "webcam"}, {"at": 6, "fault": "dropout", "on": True}]
+        self.assert_error(data, "결함 제어가 없다")
+
+    def test_titles_required(self):
+        data = minimal()
+        del data["scenes"][1]["screen"]
+        self.assert_error(data, "screen")
+
+    def test_load_errors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = Path(tmp) / "bad.json"
+            bad.write_text("{", encoding="utf-8")
+            with self.assertRaisesRegex(demo_script.ScriptError, "JSON"):
+                demo_script.load(bad)
+            with self.assertRaisesRegex(demo_script.ScriptError, "읽지 못했다"):
+                demo_script.load(Path(tmp) / "none.json")
+
+    def test_main_prints_table_and_timeline(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(demo_script.main([str(M4)]), 0)
+        self.assertIn("| 장면 | 초 |", out.getvalue())
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(demo_script.main([str(M4), "--timeline"]), 0)
+        lines = out.getvalue().splitlines()
+        self.assertEqual(len(lines), len(demo_script.load(M4).actions))
+        times = [float(line.split("초")[0]) for line in lines]
+        self.assertEqual(times, sorted(times))
+
+
+class FakeControls:
+    def __init__(self, clock, fail=()):
+        self.clock = clock
+        self.calls = []
+        self.fail = set(fail)
+
+    def _record(self, *call):
+        self.calls.append((round(self.clock(), 3),) + call)
+        return call[0] not in self.fail, "ok"
+
+    def switch_input(self, name):
+        return self._record("input", name)
+
+    def set_fault(self, target, kind, on):
+        return self._record("fault", target, kind, on)
+
+    def cut(self, shot):
+        return self._record("cut", shot)
+
+
+class RunnerTests(unittest.TestCase):
+    def run_script(self, script, **kwargs):
+        clock = FakeClock()
+        controls = FakeControls(clock, kwargs.pop("fail", ()))
+        lines = []
+        runner = demo_script.Runner(script, controls, lines.append, clock=clock, sleep=clock.sleep, **kwargs)
+        return runner, controls, lines, clock
+
+    def test_actions_at_their_times_in_order(self):
+        script = demo_script.load(M4)
+        runner, controls, lines, clock = self.run_script(script)
+        self.assertEqual(runner.run(), 0)
+        start = controls.calls[0][0]
+        planned = [a.at for a in script.actions]
+        actual = [round(c[0] - start, 3) for c in controls.calls]
+        self.assertEqual(len(actual), len(planned))
+        for want, got in zip(planned, actual):
+            self.assertGreaterEqual(got, want)
+            self.assertLess(got - want, 0.11)
+        self.assertGreaterEqual(clock() - start, script.length)
+        self.assertIn("대본 끝", lines[-1])
+        scene_lines = [line for line in lines if "] 장면 " in line]
+        self.assertEqual(len(scene_lines), len(script.scenes))
+
+    def test_slow_confirmations_and_checks_do_not_delay_actions(self):
+        script = demo_script.load(M4)
+        clock = FakeClock()
+        controls = FakeControls(clock)
+        confirms = []
+
+        def cut(shot):
+            controls._record("cut", shot)
+            polls = iter([None, None, (True, "봄")])
+
+            def confirm():
+                clock.sleep(0.4)  # 에디터에 묻는 데 걸리는 시간
+                confirms.append(clock())
+                return next(polls)
+            return True, "키", confirm
+
+        controls.cut = cut
+
+        def check():
+            clock.sleep(0.6)
+            return None
+
+        lines = []
+        runner = demo_script.Runner(script, controls, lines.append, clock=clock, sleep=clock.sleep, check=check)
+        self.assertEqual(runner.run(), 0)
+        start = controls.calls[0][0]
+        for action, call in zip(script.actions, controls.calls):
+            self.assertLess(call[0] - start - action.at, 0.11, action.describe())
+        self.assertTrue(confirms)
+        self.assertEqual(sum(1 for line in lines if "확인 디렉터 컷" in line),
+                         sum(1 for a in script.actions if a.kind == "cut"))
+
+    def test_skipped_input_is_announced_not_switched(self):
+        script = demo_script.load(M4)
+        runner, controls, lines, _ = self.run_script(script, skip={"webcam"})
+        self.assertEqual(runner.run(), 0)
+        self.assertNotIn("webcam", [c[2] for c in controls.calls if c[1] == "input"])
+        self.assertTrue(any("입력 webcam: 알림" in line for line in lines))
+
+    def test_failures_counted_and_script_goes_on(self):
+        script = demo_script.parse(minimal())
+        runner, controls, lines, _ = self.run_script(script, fail={"cut"})
+        self.assertEqual(runner.run(), 1)
+        self.assertEqual([c[1] for c in controls.calls], ["input", "cut", "input", "fault"])
+        self.assertTrue(any("디렉터 컷 TwoShot" in line and "실패" in line for line in lines))
+
+    def test_exception_in_an_action_is_a_failure(self):
+        script = demo_script.parse(minimal())
+        clock = FakeClock()
+        controls = FakeControls(clock)
+        controls.cut = mock.Mock(side_effect=RuntimeError("boom"))
+        lines = []
+        runner = demo_script.Runner(script, controls, lines.append, clock=clock, sleep=clock.sleep)
+        self.assertEqual(runner.run(), 1)
+        self.assertTrue(any("boom" in line for line in lines))
+
+    def test_check_stops_the_script(self):
+        script = demo_script.parse(minimal())
+        clock = FakeClock()
+        start = clock()
+        reasons = iter([None, None, None, "송신기가 끝났다"] + [None] * 1000)
+        controls = FakeControls(clock)
+        runner = demo_script.Runner(script, controls, lambda _: None, clock=clock, sleep=clock.sleep,
+                                    check=lambda: next(reasons))
+        with self.assertRaisesRegex(demo_script.Stopped, "송신기"):
+            runner.run()
+        self.assertLess(clock() - start, script.length)
+
+
+class ControlPathTests(unittest.TestCase):
+    def test_shots_and_keys_match_camera_section(self):
+        source = (ROOT / "Assets/VirtualLive/Console/CameraSection.cs").read_text(encoding="utf-8")
+        shots = ", ".join(f"StageShot.{s}" for s in demo_script.SHOTS)
+        self.assertIn(f"Shots = {{ {shots} }}", source)
+        self.assertIn("TopRowKeys = { Key.Digit1, Key.Digit2, Key.Digit3 }", source)
+        self.assertEqual(demo_script.MAC_KEY_CODES, (18, 19, 20))  # kVK_ANSI_1, 2, 3
+
+    def test_names_match_the_console_and_launcher(self):
+        self.assertEqual(set(demo_script.INPUT_NAMES), set(run_demo.INPUTS))
+        self.assertEqual({n for n, k in run_demo.INPUTS.items() if k.tracker}, set(demo_script.TRACKER_INPUTS))
+        source = (ROOT / "Assets/VirtualLive/Console/SourceSection.cs").read_text(encoding="utf-8")
+        self.assertIn(f'button.name = "{demo_script.INPUT_BUTTON_PREFIX}" + name;', source)
+        console = (ROOT / "Assets/VirtualLive/Console/OperatorConsole.cs").read_text(encoding="utf-8")
+        self.assertIn(f'new GameObject("{demo_script.CONSOLE_UI_OBJECT}")', console)
+        role = (ROOT / "Assets/VirtualLive/Network.Fusion/RoleSession.cs").read_text(encoding="utf-8")
+        self.assertIn(demo_script.DIRECTOR_HOLDS_CUTS.split("] ", 1)[1], role)
+        selector = (ROOT / "Assets/VirtualLive/Console/MotionInputSelector.cs").read_text(encoding="utf-8")
+        self.assertIn(demo_script.INPUT_SWITCHED.split("] ", 1)[1], selector)
+
+    def test_fault_round_trip_with_a_real_control_server(self):
+        class Stage:
+            def __init__(self, kind):
+                self.kind = kind
+                self.enabled = False
+
+        switch = sender_control.FaultSwitch([Stage(k) for k in sender_control.KINDS])
+        server = sender_control.ControlServer(switch, 0)
+        self.addCleanup(server.close)
+        port = server.address[1]
+
+        # 송신기처럼 프레임마다 poll한다
+        stop = threading.Event()
+
+        def serve():
+            while not stop.is_set():
+                server.poll(1)
+                time.sleep(0.005)
+
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join)
+        self.addCleanup(stop.set)
+        send = demo_script.send_fault
+        controls = demo_script.LiveControls(FakeCli(), {"bvh": port}, None, send=send)
+        ok, detail = controls.set_fault("bvh", "dropout", True)
+        self.assertTrue(ok, detail)
+        self.assertTrue(switch.enabled("dropout"))
+        ok, detail = controls.set_fault("bvh", "dropout", False)
+        self.assertTrue(ok, detail)
+        self.assertFalse(switch.enabled("dropout"))
+
+    def test_fault_without_reply_or_port(self):
+        controls = demo_script.LiveControls(FakeCli(), {"bvh": 39999, "webcam": 0}, None, send=lambda *a: None)
+        self.assertFalse(controls.set_fault("bvh", "jitter", True)[0])
+        self.assertFalse(controls.set_fault("webcam", "jitter", True)[0])
+        controls.send = lambda *a: "vlfc1 state dropout=0 occlusion=0 jitter=0 seq=1"
+        self.assertFalse(controls.set_fault("bvh", "jitter", True)[0])
+        self.assertTrue(demo_script.fault_reply_ok("vlfc1 state dropout=0 occlusion=0 jitter=1 seq=1", "jitter", True))
+
+    def test_switch_input_presses_the_console_button(self):
+        cli = mock.Mock()
+        cli.command.side_effect = ["pressed vmc"]
+        controls = demo_script.LiveControls(cli, {}, None)
+        ok, detail = controls.switch_input("vmc")
+        self.assertTrue(ok, detail)
+        args = cli.command.call_args[0]
+        self.assertEqual(args[:3], ("script", "eval", "--code"))
+        self.assertIn('"input-vmc"', args[3])
+        self.assertIn("NavigationSubmitEvent", args[3])
+
+    def test_switch_input_waits_then_fails_when_input_stays(self):
+        clock = FakeClock()
+        cli = mock.Mock()
+        cli.command.side_effect = ["pressed bvh"] + ["bvh"] * 100
+        controls = demo_script.LiveControls(cli, {}, None, clock=clock, sleep=clock.sleep)
+        ok, detail = controls.switch_input("vmc")
+        self.assertFalse(ok)
+        self.assertIn("bvh", detail)
+        cli.command.side_effect = ["disabled bvh"]
+        self.assertFalse(controls.switch_input("vmc")[0])
+
+    def test_eval_text(self):
+        self.assertEqual(demo_script.eval_text(" a b "), "a b")
+        self.assertEqual(demo_script.eval_text({"result": "x"}), "x")
+        self.assertEqual(demo_script.eval_text(None), "")
+
+    def test_key_script_guards_the_front_app(self):
+        text = demo_script.key_script(1234, 19)
+        self.assertIn("unix id is 1234", text)
+        self.assertIn("key code 19", text)
+        # 앞에 왔는지 본 뒤에만 키를 보낸다
+        self.assertLess(text.index("if not (frontmost of p) then error"), text.index("key code 19"))
+
+    def test_cut_presses_the_key_and_confirms_on_the_operator_later(self):
+        clock = FakeClock()
+        run = mock.Mock(return_value=mock.Mock(returncode=0, stdout="", stderr=""))
+        cli = mock.Mock()
+        cli.command.side_effect = ["Wide true", "LowAngle true"]
+        controls = demo_script.LiveControls(cli, {}, 42, run=run, clock=clock, sleep=clock.sleep)
+        ok, detail, confirm = controls.cut("LowAngle")
+        self.assertTrue(ok, detail)
+        self.assertEqual(run.call_args[0][0][0], "osascript")
+        self.assertIn("key code 20", run.call_args[0][0][2])
+        cli.command.assert_not_called()  # 확인은 Runner가 틈이 날 때 부른다
+        self.assertIsNone(confirm())
+        self.assertTrue(confirm()[0])
+
+    def test_cut_confirm_gives_up_after_the_timeout(self):
+        clock = FakeClock()
+        run = mock.Mock(return_value=mock.Mock(returncode=0, stdout="", stderr=""))
+        cli = mock.Mock()
+        cli.command.return_value = "Wide true"
+        controls = demo_script.LiveControls(cli, {}, 42, run=run, clock=clock, sleep=clock.sleep)
+        ok, detail = controls.cut_and_wait("TwoShot")
+        self.assertFalse(ok)
+        self.assertIn("Wide", detail)
+
+    def test_cut_without_permission_stops_trying_keys(self):
+        run = mock.Mock(return_value=mock.Mock(
+            returncode=1, stdout="", stderr="execution error: osascript is not allowed to send keystrokes. (1002)"))
+        controls = demo_script.LiveControls(mock.Mock(), {}, 42, run=run)
+        ok, detail = controls.cut("Wide")
+        self.assertFalse(ok)
+        self.assertIn("권한", detail)
+        controls.cut("TwoShot")
+        self.assertEqual(run.call_count, 1)
+
+    def test_cut_without_director(self):
+        controls = demo_script.LiveControls(mock.Mock(), {}, None)
+        self.assertFalse(controls.cut("Wide")[0])
+
+
+class RunDemoOptionTests(unittest.TestCase):
+    def call(self, *argv):
+        err = io.StringIO()
+        with redirect_stderr(err), redirect_stdout(io.StringIO()):
+            code = run_demo.main(list(argv))
+        return code, err.getvalue()
+
+    def test_needs_role_session(self):
+        code, err = self.call("--demo-script", str(M4))
+        self.assertEqual(code, 2)
+        self.assertIn("--role-session", err)
+
+    def test_script_decides_inputs_and_length(self):
+        for extra in (["--inputs", "bvh,vmc"], ["--input", "mvn"], ["--duration", "30"]):
+            code, err = self.call("--role-session", "--demo-script", str(M4), *extra)
+            self.assertEqual(code, 2, extra)
+            self.assertIn("대본이 정한다", err)
+
+    def test_skip_webcam_needs_a_script(self):
+        code, err = self.call("--skip-webcam")
+        self.assertEqual(code, 2)
+
+    def test_bad_script(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = Path(tmp) / "bad.json"
+            bad.write_text(json.dumps(minimal(length=1)), encoding="utf-8")
+            code, err = self.call("--role-session", "--demo-script", str(bad))
+        self.assertEqual(code, 2)
+        self.assertIn("대본 오류", err)
+
+    def test_webcam_skipped_without_tracker_and_inputs_follow_the_script(self):
+        captured = {}
+
+        def fake_demo(*args, **kwargs):
+            captured["kind"] = kwargs["input_kind"].name
+            captured["extra"] = [f.kind.name for f in kwargs["extra_inputs"]]
+            raise SystemExit(0)
+
+        out = io.StringIO()
+        with mock.patch.object(run_demo, "missing_prerequisites",
+                               side_effect=lambda root, clip, kind=None: [("웹캠 추적기 가상 환경", "x")]
+                               if kind is not None and kind.tracker else []), \
+                mock.patch.object(run_demo, "missing_director_build", return_value=None), \
+                mock.patch.object(run_demo, "find_unity_cli", return_value="unity"), \
+                mock.patch.object(run_demo, "Demo", side_effect=fake_demo), \
+                redirect_stdout(out), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            run_demo.main(["--role-session", "--demo-script", str(M4)])
+        self.assertEqual(captured["kind"], "bvh")
+        self.assertEqual(captured["extra"], ["mvn", "vmc"])
+        self.assertIn("webcam 장면을 건너뛴다", out.getvalue())
+
+
+class DemoRunScriptTests(unittest.TestCase):
+    def make_demo(self, cli):
+        clock = FakeClock()
+        lines = []
+        logs = Path(tempfile.mkdtemp()) / "Logs"
+        demo = run_demo.Demo(cli, "/work/project", ROOT / "x.bvh", 39600, False, out=lines.append, clock=clock,
+                             sleep=clock.sleep, request_path=logs / "demo-input.json", role_session="s",
+                             role_request_path=logs / "demo-role.json")
+        return demo, lines, clock, logs
+
+    def test_waits_for_director_resets_counts_down_and_logs(self):
+        holds = {"message": "[RoleSession] the director holds the camera cuts in 's'"}
+        cli = FakeCli(play_mode="playing", console=[[], [holds]])
+        demo, lines, clock, logs = self.make_demo(cli)
+        script = demo_script.parse(minimal())
+        controls = FakeControls(clock)
+        controls.reset = mock.Mock()
+        failed = demo.run_script(script, 0, None, lead=3, tail=1, controls=controls, log_path=logs / "demo-script.log")
+        self.assertEqual(failed, 0)
+        controls.reset.assert_called_once()
+        self.assertEqual(demo.stop_reason, "대본이 끝났다")
+        text = (logs / "demo-script.log").read_text(encoding="utf-8")
+        self.assertIn("director holds the camera cuts", text)
+        self.assertIn("  3…", text)
+        self.assertIn("대본 끝", text)
+        self.assertLess(text.index("director holds"), text.index("대본 시작"))
+
+    def test_play_stopped_mid_script(self):
+        cli = FakeCli(play_mode="playing", console=[[{"message": demo_script.DIRECTOR_HOLDS_CUTS}]])
+        demo, lines, clock, logs = self.make_demo(cli)
+        script = demo_script.parse(minimal())
+        controls = FakeControls(clock)
+        controls.reset = mock.Mock()
+        original = controls.cut
+
+        def cut_then_stop(shot):
+            cli.play_mode = "stopped"
+            return original(shot)
+
+        controls.cut = cut_then_stop
+        failed = demo.run_script(script, 0, None, lead=0, tail=0, controls=controls, log_path=logs / "l.log")
+        self.assertIsNone(failed)
+        self.assertEqual(demo.stop_reason, "에디터에서 Play가 꺼졌다")
+
+
+if __name__ == "__main__":
+    unittest.main()
