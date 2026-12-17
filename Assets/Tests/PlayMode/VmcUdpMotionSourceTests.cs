@@ -91,7 +91,11 @@ namespace VirtualLive.Tests
             Assert.That(frame.SourceId, Is.EqualTo("vmc"));
             Assert.That(frame.Sequence, Is.EqualTo(2u), "one frame per datagram");
             Assert.That(frame.ReceiveTime, Is.InRange(before, after), "t1 is stamped on the stage clock at receipt");
-            Assert.That(frame.SourceTime, Is.EqualTo(frame.ReceiveTime), "t0 is the receive time");
+            // t0 is the time the first bundle of the pose was read (#178), so it can precede t1 when a read lands
+            // between the two bundles. Both bundles still form one frame (sequence 2, Hips and LeftHand both fresh).
+            Assert.That(frame.SourceTime, Is.InRange(before, after), "t0 is on the stage clock within the send window");
+            Assert.That(frame.SourceTime, Is.LessThanOrEqualTo(frame.ReceiveTime), "t0 is never later than t1");
+            Assert.That(frame.GetConfidence(HumanBodyBones.Hips), Is.EqualTo(1f), "bundle 0 is in the frame");
 
             // Same result as reading the fixtures directly (the EditMode tests check the math).
             var state = new VmcPoseState(VmcPoseState.DefaultFreshWindow);
