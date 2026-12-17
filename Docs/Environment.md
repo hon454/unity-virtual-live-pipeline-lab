@@ -26,6 +26,22 @@
 | Unity Toon Shader (`com.unity.toonshader`) | 0.16.1-preview | Unity 레지스트리(의존 `com.unity.film-internal-utilities` 0.20.0-preview가 따라옴, 샘플은 가져오지 않음) | 통과 | 통과(`StageTests`: AvatarSample_A·C 재질 7개씩을 `Toon/Toon`으로 바꿔 Forward+에서 그림, 외곽선 패스, 셰이더 지원. `ToonMaterialConverterTests`) | 2026-12-17 |
 | Unity Test Framework | 1.9.0 | 에디터 내장 버전 | 통과 | | 2026-12-16 |
 
+### 웹캠 추적기 가상 환경
+
+`Tools/webcam/.venv`(gitignore)에 [requirements.txt](../Tools/webcam/requirements.txt)를 깐다. 나머지 `Tools/`는 표준 라이브러리만 쓴다. 이슈 #167에서 이 맥(macOS 27.2.1, 내장 FaceTime HD 카메라)에서 확인했다.
+
+| 항목 | 버전 | 확인 |
+| --- | --- | --- |
+| Python | 3.15.2 (Homebrew) | `python3 -m venv`로 가상 환경 |
+| mediapipe | 1.4.0 | 휠 `py3-none-macosx_11_0_arm64`, 오류 없이 깔림 |
+| opencv-contrib-python | 5.1.0.95 | 휠 `cp37-abi3-macosx_15_0_arm64` |
+| numpy | 2.5.5 | 휠 `cp315-macosx_14_0_arm64` |
+| 모델 | `face_landmarker.task`, `pose_landmarker_full.task` | `python3 Tools/fetch_webcam_models.py`, SHA-256 일치 |
+
+- 함께 깔리는 패키지: absl-py, matplotlib, sounddevice, pillow 등 16개.
+- 카메라 권한은 추적기를 띄운 앱이 받는다. 다른 앱 안의 터미널에서 돌리면 그 앱에 묻는다. 이슈 #167에서는 에이전트 앱 안의 터미널에서 돌려 그 앱에 권한을 줬다. 녹화하는 날 데모(`run_demo.py --demo-script`)도 권한을 받은 앱에서 띄워야 하고, 그 앱에 디렉터 컷용 손쉬운 사용 권한도 준다. 첫 실행은 권한 창 때문에 카메라를 열지 못하고 끝나니 한 번 더 돌린다.
+- 30초 실행(`Tools/webcam/.venv/bin/python Tools/webcam_tracker.py --duration 30`, 사람이 카메라 앞에서 고개와 팔을 움직임): 29초 동안 878프레임(30.3 fps), 얼굴과 몸을 잡은 비율 모두 100%, 캡처→보냄 평균 25.3 ms, 최대 103.4 ms(시작 2초째), 처음 3초가 지난 뒤로는 최대 29.1 ms. CPU 위임.
+
 - UniVRM 불러오기 테스트는 받은 샘플을 쓴다. 먼저 `python3 Tools/fetch_avatars.py`를 실행하고, 샘플이 없으면 그 테스트는 건너뛴다(Ignored). URP 프로젝트에서는 MToon이 `VRM10/Universal Render Pipeline/MToon10` 셰이더로 자동으로 바뀐다.
 - 무대 아바타는 불러올 때 MToon10에서 Unity Toon Shader로 바뀐다(`StageAvatarLoader`, #131). 그래서 `MToonOutlineRenderFeature`는 `PC_Renderer`, `Mobile_Renderer`에서 뗐다(뗀 메뉴는 할 일이 끝나 #30에서 지웠다). UniVRM 기본 경로로 불러온 MToon10 아바타(`AvatarPackageSmokeTests`의 Seed-san)는 이제 외곽선이 그려지지 않는다.
 - UTS 외곽선은 URP Depth Priming이 꺼져 있어야 보인다([Known issues](https://github.com/Unity-Technologies/com.unity.toonshader/blob/master/com.unity.toonshader/Documentation~/Known-issue.md)). 두 렌더러 모두 `m_DepthPrimingMode: 0`(꺼짐)이고 `StageTests`가 확인한다.

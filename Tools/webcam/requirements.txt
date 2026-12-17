@@ -2,7 +2,7 @@
 # 나머지 Tools/는 표준 라이브러리만 쓴다. 가상 환경은 Tools/webcam/.venv에 만든다(.gitignore).
 #   python3 -m venv Tools/webcam/.venv
 #   Tools/webcam/.venv/bin/pip install -r Tools/webcam/requirements.txt
-# 버전은 2026-12-17 PyPI 최신이다. 이 맥에 깔리는지는 이슈 #167에서 확인하고 Docs/Environment.md에 적는다.
+# 버전은 2026-12-17 PyPI 최신이다. 이 맥(Python 3.15.2)에 깔리는 것을 이슈 #167에서 확인했다(Docs/Environment.md "웹캠 추적기 가상 환경").
 mediapipe==1.4.0
 opencv-contrib-python==5.1.0.95
 numpy==2.5.5
