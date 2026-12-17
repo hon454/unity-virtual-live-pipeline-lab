@@ -401,13 +401,15 @@ class Sender:
         encode_frame=joint_stream.encode_frame,
         encode_skeleton=joint_stream.encode_skeleton,
     ):
-        """encode_frame은 결함 단계를 지난 joint_stream.Frame을 보낼 바이트로 바꾼다. encode_skeleton은
+        """encode_frame은 결함 단계를 지난 joint_stream.Frame을 보낼 바이트로 바꾼다. 데이터그램 하나면 bytes를,
+        한 프레임이 여러 데이터그램이면 bytes 목록을 돌려준다(목록은 그 순서로 보낸다). encode_skeleton은
         ClipStream의 joint_stream.Skeleton을 바이트로 바꾸고, None이면 뼈대 패킷을 보내지 않는다. 기본은 둘 다
-        joint stream이다. 다른 형식의 송신기(mvn_udp_sender.py)는 결함 단계 뒤의 인코더만 바꾼다."""
+        joint stream이다. 다른 형식의 송신기(mvn_udp_sender.py, vmc_udp_sender.py)는 결함 단계 뒤의 인코더만
+        바꾼다."""
         if speed <= 0:
             raise ValueError("speed must be positive")
         self.playlist = playlist
-        self.transport = transport  # bytes -> None
+        self.transport = transport  # bytes -> None, 데이터그램 하나마다 부른다
         self.speed = speed
         self.stages = list(stages) if stages else [PassThrough()]
         self.clock = clock
@@ -469,7 +471,12 @@ class Sender:
             self._send_skeleton(scheduled)
         for frame in self._run_stages(self._make_frame()):
             frame.t0_micros = self.t0_clock()
-            self.transport(self.encode_frame(frame))
+            encoded = self.encode_frame(frame)
+            if isinstance(encoded, (bytes, bytearray)):
+                self.transport(encoded)
+            else:
+                for datagram in encoded:
+                    self.transport(datagram)
             self.frames_sent += 1
         interval = stream.frame_time / self.speed
         self.playlist.advance()

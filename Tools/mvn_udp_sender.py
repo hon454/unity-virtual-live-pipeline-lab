@@ -19,8 +19,8 @@ L5와 T12는 가장 가까운 이은 조상(L5 ← Pelvis, T12 ← L3)의 방향
 가운데(L5: Pelvis와 L3, T12: L3와 T8)다. 원점에 고정된 joint_Root는 잇지 않는다.
 
 **방향:** 분절 방향은 전역 값이고, 명세대로 T자세에서 모든 분절이 identity다(10쪽 메시지 13). 각 관절의
-T자세 세계 회전(T)은 로컬 X, Y축이 T자세에서 향하는 방향으로 정한다. 이 표는 Unity BVH 어댑터의 매핑표
-(BvhUdpMotionSource.BoneMap, ARCHITECTURE.md "BVH 어댑터" 정규화)와 같은 값이다. 분절 방향은 BVH 좌표계에서
+T자세 세계 회전(T)은 로컬 X, Y축이 T자세에서 향하는 방향으로 정한다. 이 표는 humanoid_pose.py에 있고(VMC
+송신기와 같이 쓴다) Unity BVH 어댑터의 매핑표(BvhUdpMotionSource.BoneMap)와 같은 값이다. 분절 방향은 BVH 좌표계에서
 `세계 회전 × T⁻¹`을 구한 뒤 축을 바꾼 것이다.
 
 **축 가정:** BVH는 오른손, Y 위, cm이고 연기자가 +Z를 보며 왼쪽이 +X다. MVN 메시지 02는 오른손, Z 위,
@@ -37,10 +37,9 @@ MVN (x, y, z) = BVH (z, x, y)이고 회전 없이 축만 돌린 것이다(행렬
 그대로 나타난다.
 """
 
-import math
-
 import bvh_reader
 import bvh_udp_sender
+import humanoid_pose
 import joint_stream
 import mvn_stream
 
@@ -58,72 +57,9 @@ UNMAPPED = {
     3: (2, (2, 4)),  # T12: L3 방향, L3와 T8의 가운데
 }
 
-# T자세의 관절 로컬 X, Y축이 향하는 세계 방향(BVH 좌표계: 위 +Y, 연기자의 왼쪽 +X, 정면 +Z).
-# Unity BvhUdpMotionSource.BoneMap과 같은 값이다.
-_UP, _DOWN = (0.0, 1.0, 0.0), (0.0, -1.0, 0.0)
-_LEFT, _RIGHT = (1.0, 0.0, 0.0), (-1.0, 0.0, 0.0)
-_FORWARD, _BACK = (0.0, 0.0, 1.0), (0.0, 0.0, -1.0)
-FOOT_PITCH_DEGREES = 40.0  # 발은 정면에서 아래로 40°(발바닥이 바닥에 닿을 때의 기울기)
-_FOOT_FORWARD = bvh_reader.quat_rotate(
-    bvh_reader.quat_axis_angle((1.0, 0.0, 0.0), FOOT_PITCH_DEGREES), _FORWARD)
-_FOOT_BACK = tuple(-v for v in _FOOT_FORWARD)
-T_POSE_AXES = {
-    "Hips": (_UP, _RIGHT),
-    "Spine": (_UP, _FORWARD),
-    "Chest": (_UP, _FORWARD),
-    "Neck": (_UP, _FORWARD),
-    "Head": (_UP, _FORWARD),
-    "Shoulder_L": (_LEFT, _UP),
-    "UpperArm_L": (_LEFT, _UP),
-    "LowerArm_L": (_LEFT, _UP),
-    "Hand_L": (_LEFT, _UP),
-    "Shoulder_R": (_LEFT, _DOWN),
-    "UpperArm_R": (_LEFT, _DOWN),
-    "LowerArm_R": (_LEFT, _DOWN),
-    "Hand_R": (_LEFT, _DOWN),
-    "UpperLeg_L": (_DOWN, _LEFT),
-    "LowerLeg_L": (_DOWN, _LEFT),
-    "Foot_L": (_FOOT_FORWARD, _LEFT),
-    "Toes_L": (_FORWARD, _LEFT),
-    "UpperLeg_R": (_UP, _LEFT),
-    "LowerLeg_R": (_UP, _LEFT),
-    "Foot_R": (_FOOT_BACK, _LEFT),
-    "Toes_R": (_BACK, _LEFT),
-}
-
-
-def _cross(a, b):
-    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
-
-
-def basis_quat(x, y):
-    """로컬 X축을 x로, Y축을 y로 보내는 회전 (x, y, z, w). x와 y는 직교 단위 벡터다."""
-    z = _cross(x, y)
-    # 열이 x, y, z인 회전 행렬 m[행][열]
-    m00, m01, m02 = x[0], y[0], z[0]
-    m10, m11, m12 = x[1], y[1], z[1]
-    m20, m21, m22 = x[2], y[2], z[2]
-    trace = m00 + m11 + m22
-    if trace > 0.0:
-        s = 0.5 / math.sqrt(trace + 1.0)
-        return ((m21 - m12) * s, (m02 - m20) * s, (m10 - m01) * s, 0.25 / s)
-    if m00 > m11 and m00 > m22:
-        s = 2.0 * math.sqrt(1.0 + m00 - m11 - m22)
-        return (0.25 * s, (m01 + m10) / s, (m02 + m20) / s, (m21 - m12) / s)
-    if m11 > m22:
-        s = 2.0 * math.sqrt(1.0 + m11 - m00 - m22)
-        return ((m01 + m10) / s, 0.25 * s, (m12 + m21) / s, (m02 - m20) / s)
-    s = 2.0 * math.sqrt(1.0 + m22 - m00 - m11)
-    return ((m02 + m20) / s, (m12 + m21) / s, 0.25 * s, (m10 - m01) / s)
-
-
-def t_pose_rotation(joint_name):
-    """관절의 T자세 세계 회전(BVH 좌표계)."""
-    return basis_quat(*T_POSE_AXES[joint_name])
-
-
-def _conjugate(q):
-    return (-q[0], -q[1], -q[2], q[3])
+T_POSE_AXES = humanoid_pose.T_POSE_AXES  # 표는 humanoid_pose.py 한곳에만 있다
+basis_quat = humanoid_pose.basis_quat
+t_pose_rotation = humanoid_pose.t_pose_rotation
 
 
 def to_mvn_position(p):
@@ -149,17 +85,9 @@ class SkeletonMap:
             raise ValueError(f"skeleton has no joint for MVN segments: {missing}")
         self.segment_joints = [by_name[n] if n else None for n in SEGMENT_JOINTS]
         self.t_pose_inverse = {
-            by_name[n]: _conjugate(t_pose_rotation(n)) for n in SEGMENT_JOINTS if n
+            by_name[n]: humanoid_pose.conjugate(t_pose_rotation(n)) for n in SEGMENT_JOINTS if n
         }
-        # 루트 위치에서 기준 오프셋으로 내려가 위치를 구하므로, 이은 관절은 이동 관절 아래에 있어야 한다
-        below = {motion_root}
-        for i, joint in enumerate(joints):
-            if joint.parent in below:
-                below.add(i)
-        outside = [joints[i].name for i in self.t_pose_inverse if i not in below]
-        if outside:
-            raise ValueError(f"mapped joints not under motion root {joints[motion_root].name}: {outside}")
-        self._below = below
+        self._pose = humanoid_pose.WorldPose(joints, motion_root, self.t_pose_inverse)
 
     @classmethod
     def for_stream(cls, stream):
@@ -168,17 +96,7 @@ class SkeletonMap:
     def segments(self, frame):
         """프레임 하나 → 보낼 mvn_stream.Segment 목록(분절 번호 순서). 신뢰도 0인 분절은 뺀다."""
         n = len(self.joints)
-        world = [bvh_reader.IDENTITY] * n
-        position = [None] * n
-        for i, joint in enumerate(self.joints):
-            parent = world[joint.parent] if joint.parent >= 0 else bvh_reader.IDENTITY
-            world[i] = bvh_reader.quat_mul(parent, frame.rotations[i])
-            if i == self.motion_root:
-                position[i] = tuple(frame.root_position)
-            elif i in self._below:
-                p = position[joint.parent]
-                d = bvh_reader.quat_rotate(world[joint.parent], joint.offset)
-                position[i] = (p[0] + d[0], p[1] + d[1], p[2] + d[2])
+        world, position = self._pose.compute(frame)
         confidences = frame.confidences or [1.0] * n
 
         orientations = [None] * mvn_stream.BODY_SEGMENTS
@@ -188,7 +106,7 @@ class SkeletonMap:
             if j is None:
                 continue
             q = bvh_reader.quat_mul(world[j], self.t_pose_inverse[j])
-            orientations[k] = to_mvn_orientation(_normalized(q))
+            orientations[k] = to_mvn_orientation(humanoid_pose.normalized(q))
             positions[k] = to_mvn_position(position[j])
             visible[k] = joint_stream.encode_confidence(confidences[j]) > 0
         for k, (source, (a, b)) in UNMAPPED.items():
@@ -200,11 +118,6 @@ class SkeletonMap:
             for k in range(mvn_stream.BODY_SEGMENTS)
             if visible[k]
         ]
-
-
-def _normalized(q):
-    s = math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3])
-    return (q[0] / s, q[1] / s, q[2] / s, q[3] / s)
 
 
 class MvnEncoder:
