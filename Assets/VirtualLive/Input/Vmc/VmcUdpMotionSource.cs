@@ -1,0 +1,310 @@
+using System;
+using System.Diagnostics;
+using System.Net;
+using System.Text;
+using UnityEngine;
+using VirtualLive.Input.Udp;
+
+namespace VirtualLive.Input.Vmc
+{
+    /// <summary>
+    /// <see cref="IMotionSource"/> for the VMC protocol (OSC over UDP), as sent by a VMC performer
+    /// application or <c>Tools/vmc_udp_sender.py</c> (ARCHITECTURE.md "VMC 어댑터"). The shared
+    /// <see cref="UdpFrameReceiver{TFrame}"/> receives on a background thread, stamps t1 and keeps the
+    /// newest frame; this class adds only the datagram handler (<see cref="VmcPoseState.Apply"/>) and
+    /// converts the newest frame with <see cref="VmcFrameConverter"/> in <see cref="TryReadLatest"/> on
+    /// the main thread. VMC has no frame number and no end-of-frame mark, so every datagram that
+    /// carried a usable pose message ends a frame (issue #37 decision 3). Bad input never throws
+    /// (invariant 5).
+    /// </summary>
+    public sealed class VmcUdpMotionSource : IMotionSource
+    {
+        /// <summary>Default port of a VMC receiver.</summary>
+        public const int DefaultPort = 39539;
+        public const string DefaultSourceId = "vmc";
+
+        /// <summary>Largest UDP payload over IPv4; longer datagrams cannot arrive.</summary>
+        public const int MaxDatagramSize = 65507;
+
+        /// <summary>Same as the BVH adapter: about 7 frames at 30 fps (see ARCHITECTURE.md "BVH 어댑터").</summary>
+        public static readonly TimeSpan DefaultStallTimeout = TimeSpan.FromSeconds(0.25);
+
+        public string SourceId { get; }
+
+        public TimeSpan StallTimeout => _receiver.StallTimeout;
+
+        /// <summary>A bone counts as tracked (confidence 1) for this long after its last good value.</summary>
+        public TimeSpan FreshWindow => _pose.FreshWindow;
+
+        /// <summary>Bound UDP port (useful when constructed with port 0), or 0 when stopped.</summary>
+        public int Port => _receiver.Port;
+
+        readonly VmcPoseState _pose;
+        readonly UdpFrameReceiver<VmcFrame> _receiver;
+
+        /// <param name="port">UDP port to listen on; 0 picks a free one (see <see cref="Port"/>).
+        /// A port that cannot be opened, or one outside 0..65535, leaves the source
+        /// <see cref="MotionSourceStatus.Stopped"/> with a warning.</param>
+        /// <param name="freshWindow">See <see cref="FreshWindow"/>; defaults to
+        /// <see cref="VmcPoseState.DefaultFreshWindow"/>.</param>
+        /// <param name="address">Address to bind. Defaults to loopback: the sender runs on the same
+        /// machine. Pass <see cref="IPAddress.Any"/> to receive from another machine.</param>
+        public VmcUdpMotionSource(int port = DefaultPort, string sourceId = DefaultSourceId,
+            TimeSpan? stallTimeout = null, TimeSpan? freshWindow = null, IPAddress address = null)
+        {
+            SourceId = string.IsNullOrEmpty(sourceId) ? DefaultSourceId : sourceId;
+            _pose = new VmcPoseState(freshWindow ?? VmcPoseState.DefaultFreshWindow);
+            _receiver = new UdpFrameReceiver<VmcFrame>(SourceId, port, stallTimeout ?? DefaultStallTimeout,
+                MaxDatagramSize, HandleDatagram, address);
+        }
+
+        public MotionSourceStatus Status => _receiver.Status;
+
+        public bool TryReadLatest(MotionFrame destination)
+        {
+            if (destination == null) return false;
+            if (!_receiver.TryTakeLatest(out var frame, out var receiveTime)) return false;
+            VmcFrameConverter.Convert(frame, destination);
+            destination.SourceId = SourceId;
+            destination.ReceiveTime = receiveTime;
+            // VMC carries no send time we can trust as t0: t0 is the receive time.
+            destination.SourceTime = receiveTime;
+            return true;
+        }
+
+        // Receive thread.
+        UdpPacketResult HandleDatagram(ReadOnlySpan<byte> datagram, VmcFrame back) =>
+            _pose.Apply(datagram, Stopwatch.GetTimestamp(), back) ? UdpPacketResult.UsableFrame : UdpPacketResult.Ignored;
+
+        public void Dispose() => _receiver.Dispose();
+    }
+
+    /// <summary>
+    /// One frame as the receive thread hands it over: the pose state after a datagram. A reusable
+    /// buffer owned by the receiver. Rotations are the last good values (identity before any) and
+    /// <see cref="Fresh"/> says which bones had a good value within the fresh window.
+    /// </summary>
+    public sealed class VmcFrame
+    {
+        /// <summary>Frame number the adapter gives, one per usable datagram. Wraps around.</summary>
+        public uint Sequence;
+
+        /// <summary><c>Bone/Pos</c> rotation per bone, indexed by <see cref="HumanBodyBones"/>.</summary>
+        public readonly Quaternion[] LocalRotations = new Quaternion[MotionFrame.BoneCount];
+
+        /// <summary>True for a bone whose last good value arrived within the fresh window.</summary>
+        public readonly bool[] Fresh = new bool[MotionFrame.BoneCount];
+
+        /// <summary><c>Bone/Pos</c> position of Hips, meters, relative to the root.</summary>
+        public Vector3 HipsLocalPosition;
+
+        /// <summary><c>Root/Pos</c> position, meters.</summary>
+        public Vector3 RootPosition;
+
+        /// <summary><c>Root/Pos</c> rotation.</summary>
+        public Quaternion RootRotation = Quaternion.identity;
+
+        public VmcFrame()
+        {
+            for (var b = 0; b < LocalRotations.Length; b++) LocalRotations[b] = Quaternion.identity;
+        }
+    }
+
+    /// <summary>
+    /// The VMC pose kept across datagrams on the receive thread. VMC sends a frame as several
+    /// bundles without a frame number, so values accumulate here and every usable datagram copies
+    /// the state into a <see cref="VmcFrame"/>. All knowledge of VMC addresses and bone names lives
+    /// in this file (invariant 2). Not thread-safe: one thread calls <see cref="Apply"/>.
+    /// <list type="bullet">
+    /// <item><c>/VMC/Ext/Root/Pos</c>: name, position (3), rotation (x, y, z, w); 7 or 13 values
+    /// after the name, values past the 7th (MR scale and offset) are ignored.</item>
+    /// <item><c>/VMC/Ext/Bone/Pos</c>: <see cref="HumanBodyBones"/> name, local position (3), local
+    /// rotation (x, y, z, w). Values past these are ignored.</item>
+    /// <item>Other addresses, unknown bone names, and messages whose arguments are too few or of
+    /// another type are ignored.</item>
+    /// </list>
+    /// </summary>
+    public sealed class VmcPoseState : IOscMessageHandler
+    {
+        /// <summary>Issue #37 decision 3: bones received within the last 0.1 s have confidence 1.</summary>
+        public static readonly TimeSpan DefaultFreshWindow = TimeSpan.FromSeconds(0.1);
+
+        public static readonly byte[] RootAddress = Encoding.ASCII.GetBytes("/VMC/Ext/Root/Pos");
+        public static readonly byte[] BoneAddress = Encoding.ASCII.GetBytes("/VMC/Ext/Bone/Pos");
+
+        /// <summary>VMC bone names are the <see cref="HumanBodyBones"/> names; ASCII, by bone index.</summary>
+        static readonly byte[][] BoneNames = BuildBoneNames();
+
+        static byte[][] BuildBoneNames()
+        {
+            var names = new byte[MotionFrame.BoneCount][];
+            for (var b = 0; b < names.Length; b++) names[b] = Encoding.ASCII.GetBytes(((HumanBodyBones)b).ToString());
+            return names;
+        }
+
+        /// <summary>The bone whose VMC name is <paramref name="name"/> (exact, case-sensitive).</summary>
+        public static bool TryGetBone(ReadOnlySpan<byte> name, out HumanBodyBones bone)
+        {
+            for (var b = 0; b < BoneNames.Length; b++)
+            {
+                if (!name.SequenceEqual(BoneNames[b])) continue;
+                bone = (HumanBodyBones)b;
+                return true;
+            }
+            bone = HumanBodyBones.LastBone;
+            return false;
+        }
+
+        const long Never = long.MinValue;
+
+        public TimeSpan FreshWindow { get; }
+
+        readonly long _freshTicks;
+        readonly Quaternion[] _rotations = new Quaternion[MotionFrame.BoneCount];
+        readonly long[] _goodTicks = new long[MotionFrame.BoneCount];
+        Vector3 _hipsLocal;
+        Vector3 _rootPosition;
+        Quaternion _rootRotation = Quaternion.identity;
+        uint _sequence;
+        long _now;
+        bool _usable;
+
+        /// <param name="freshWindow">See <see cref="FreshWindow"/>.</param>
+        public VmcPoseState(TimeSpan freshWindow)
+        {
+            FreshWindow = freshWindow;
+            _freshTicks = (long)(freshWindow.TotalSeconds * Stopwatch.Frequency);
+            for (var b = 0; b < _rotations.Length; b++)
+            {
+                _rotations[b] = Quaternion.identity;
+                _goodTicks[b] = Never;
+            }
+        }
+
+        /// <summary>
+        /// Reads one datagram at <paramref name="nowTicks"/> (<see cref="Stopwatch"/> ticks). When it
+        /// carried at least one <c>Root/Pos</c> or known <c>Bone/Pos</c> message, writes the pose into
+        /// <paramref name="frame"/> with the next sequence number and returns true; otherwise leaves
+        /// <paramref name="frame"/> alone and returns false. Does not allocate.
+        /// </summary>
+        public bool Apply(ReadOnlySpan<byte> datagram, long nowTicks, VmcFrame frame)
+        {
+            if (frame == null) return false;
+            _now = nowTicks;
+            _usable = false;
+            VmcOsc.ReadPacket(datagram, this);
+            if (!_usable) return false;
+
+            frame.Sequence = ++_sequence;
+            Array.Copy(_rotations, frame.LocalRotations, _rotations.Length);
+            for (var b = 0; b < _goodTicks.Length; b++)
+                frame.Fresh[b] = _goodTicks[b] != Never && nowTicks - _goodTicks[b] <= _freshTicks;
+            frame.HipsLocalPosition = _hipsLocal;
+            frame.RootPosition = _rootPosition;
+            frame.RootRotation = _rootRotation;
+            return true;
+        }
+
+        void IOscMessageHandler.OnMessage(in OscMessage message)
+        {
+            if (message.AddressIs(BoneAddress)) ReadBone(in message);
+            else if (message.AddressIs(RootAddress)) ReadRoot(in message);
+        }
+
+        void ReadBone(in OscMessage message)
+        {
+            if (!message.TryGetString(0, out var name) || !TryGetBone(name, out var bone)) return;
+            if (!TryReadPose(in message, out var position, out var rotation)) return;
+            _usable = true;
+            var b = (int)bone;
+            if (VmcMath.TryNormalize(rotation, out var good))
+            {
+                _rotations[b] = good;
+                _goodTicks[b] = _now;
+            }
+            else
+            {
+                // Bad value: keep the last good rotation, and the bone is not tracked from now on.
+                _goodTicks[b] = Never;
+            }
+            if (bone == HumanBodyBones.Hips && VmcMath.IsFinite(position)) _hipsLocal = position;
+        }
+
+        void ReadRoot(in OscMessage message)
+        {
+            if (!message.TryGetString(0, out _)) return;
+            if (!TryReadPose(in message, out var position, out var rotation)) return;
+            _usable = true;
+            if (VmcMath.IsFinite(position)) _rootPosition = position;
+            if (VmcMath.TryNormalize(rotation, out var good)) _rootRotation = good;
+        }
+
+        /// <summary>Arguments 1..7 as position (x, y, z) and rotation (x, y, z, w).</summary>
+        static bool TryReadPose(in OscMessage message, out Vector3 position, out Quaternion rotation)
+        {
+            position = default;
+            rotation = default;
+            if (!message.TryGetFloat(1, out var px) || !message.TryGetFloat(2, out var py) || !message.TryGetFloat(3, out var pz)) return false;
+            if (!message.TryGetFloat(4, out var qx) || !message.TryGetFloat(5, out var qy) ||
+                !message.TryGetFloat(6, out var qz) || !message.TryGetFloat(7, out var qw)) return false;
+            position = new Vector3(px, py, pz);
+            rotation = new Quaternion(qx, qy, qz, qw);
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Converts <see cref="VmcFrame"/>s into the standard <see cref="MotionFrame"/> on the main thread.
+    /// <para>
+    /// Rotations: VMC values are Unity <c>Transform</c> local values of the sending model. Under the
+    /// issue #37 decision 2 assumption (every bone of the sending model is identity in its T-pose and
+    /// each bone's transform parent is its humanoid parent) they already are normalized local
+    /// rotations, so they pass through. Hips is relative to the root: its rotation is
+    /// <c>root rotation × Hips rotation</c> and its position <c>root position + root rotation × Hips
+    /// position</c> (MR scale and offset are not used).
+    /// </para>
+    /// </summary>
+    public static class VmcFrameConverter
+    {
+        /// <summary>
+        /// Fills <paramref name="destination"/>. Does not allocate. Every humanoid bone is written:
+        /// fresh bones get confidence 1, others their last good rotation (identity before any) and
+        /// confidence 0. Sequence is the adapter's number; the caller sets the times and source ID.
+        /// </summary>
+        public static void Convert(VmcFrame frame, MotionFrame destination)
+        {
+            if (frame == null) throw new ArgumentNullException(nameof(frame));
+            if (destination == null) throw new ArgumentNullException(nameof(destination));
+
+            destination.Sequence = frame.Sequence;
+            destination.Face.Clear();
+            for (var b = 0; b < MotionFrame.BoneCount; b++)
+            {
+                destination.BoneRotations[b] = frame.LocalRotations[b];
+                destination.BoneConfidence[b] = frame.Fresh[b] ? 1f : 0f;
+            }
+            var hips = (int)HumanBodyBones.Hips;
+            destination.BoneRotations[hips] = VmcMath.Normalize(frame.RootRotation * frame.LocalRotations[hips]);
+            destination.HipsPosition = frame.RootPosition + frame.RootRotation * frame.HipsLocalPosition;
+        }
+    }
+
+    static class VmcMath
+    {
+        public static bool TryNormalize(Quaternion q, out Quaternion result)
+        {
+            result = Quaternion.identity;
+            var sq = (double)q.x * q.x + (double)q.y * q.y + (double)q.z * q.z + (double)q.w * q.w;
+            if (double.IsNaN(sq) || double.IsInfinity(sq) || sq < 1e-8) return false;
+            var inv = (float)(1.0 / Math.Sqrt(sq));
+            result = new Quaternion(q.x * inv, q.y * inv, q.z * inv, q.w * inv);
+            return true;
+        }
+
+        public static Quaternion Normalize(Quaternion q) => TryNormalize(q, out var r) ? r : Quaternion.identity;
+
+        public static bool IsFinite(Vector3 v) =>
+            !(float.IsNaN(v.x) || float.IsNaN(v.y) || float.IsNaN(v.z) ||
+              float.IsInfinity(v.x) || float.IsInfinity(v.y) || float.IsInfinity(v.z));
+    }
+}
