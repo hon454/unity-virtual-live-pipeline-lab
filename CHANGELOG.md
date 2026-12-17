@@ -2,6 +2,30 @@
 
 마일스톤마다 그 사이의 커밋을 type별로 모은다. 커밋 제목은 [Conventional Commits](https://www.conventionalcommits.org/) 형식 그대로 옮긴다.
 
+## M3: 캐릭터가 무대에서 아름답게 보인다 (2026-12-17)
+
+### 기능
+
+- feat(stage): center lighting and post-processing on the toon key light (#129)
+- feat(avatar): switch avatars to unity toon shader on load (#132)
+- feat(stage): light characters and the set with separate light layers (#135)
+- feat(avatar): tune toon shader values for the stage on load (#136)
+
+### 수정
+
+- fix(stage): keep head shadows off the back wall and avatars under bloom (#138)
+- fix(evidence): render evidence frames in hdr and re-record m3 videos (#144)
+
+### 잡일
+
+- chore: record m3 before and after demo (#139)
+
+### 문서
+
+- docs(avatar): evaluate replacing mtoon with another toon shader (#130)
+- docs: open readme with the m3 stage and a correction off and on video (#140)
+- docs: record unsplit post-processing and fix stale stage docs (#143)
+
 ## M2: 입력이 나빠져도 무대를 지킨다 (2026-12-17)
 
 ### 기능
