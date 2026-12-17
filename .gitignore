@@ -164,6 +164,8 @@ __pycache__/
 # 에디터 개인 설정
 /.vscode/settings.json
 
-# Fusion 테스트 게이트(FusionTestsGate)가 SDK가 있을 때만 만드는 파일
+# Fusion 게이트(FusionTestsGate)가 SDK가 있을 때만 만드는 파일(역할 세션과 Fusion 테스트)
 /Assets/Tests/PlayMode.Fusion/csc.rsp
 /Assets/Tests/PlayMode.Fusion/csc.rsp.meta
+/Assets/VirtualLive/Network.Fusion/csc.rsp
+/Assets/VirtualLive/Network.Fusion/csc.rsp.meta

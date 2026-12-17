@@ -50,6 +50,7 @@ namespace VirtualLive.Console
 
         MotionInputSelector _selector;
         IMotionSource _shownSource;
+        string _shownId;
         bool _shownAny;
         int _shownStatus = -2; // -1 = 소스 없음
         int _shownPort = -1;
@@ -175,10 +176,13 @@ namespace VirtualLive.Console
             var canReopen = stage != null && stage.CanReopenMotion;
             var port = canReopen ? stage.MotionPort : SelectorPort(source);
 
-            if (!_shownAny || source != _shownSource)
+            // ID가 바뀌는 입력도 있다(원격 입력의 remote:<오퍼레이터 소스 ID>). 같은 문자열이면 다시 쓰지 않는다.
+            var id = source != null ? source.SourceId : NoValue;
+            if (!_shownAny || source != _shownSource || !ReferenceEquals(id, _shownId))
             {
-                _id.text = source != null ? source.SourceId : NoValue;
+                _id.text = id;
                 _shownSource = source;
+                _shownId = id;
             }
             if (!_shownAny || port != _shownPort)
             {

@@ -20,7 +20,8 @@
     "Unity.RenderPipelines.Universal.Runtime",
     "VirtualLive.Output",
     "VirtualLive.Console",
-    "Unity.InputSystem"
+    "Unity.InputSystem",
+    "VirtualLive.Network"
   ],
   "includePlatforms": [],
   "excludePlatforms": [],
