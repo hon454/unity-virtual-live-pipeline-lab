@@ -117,7 +117,7 @@ namespace VirtualLive.Tests
             PlayModeTestSupport.IgnoreIfStageAvatarsMissing(bootstrap);
             var source = new PlayModeTestSupport.SteppedSource("recording-mixed");
             bootstrap.MotionSource = source; // 기본 UDP 입력을 열지 않게
-            var console = host.AddComponent<OperatorConsole>();
+            var console = PlayModeTestSupport.AddConsole(host);
             yield return bootstrap.Build();
             Assert.That(bootstrap.Status, Is.EqualTo(StageStatus.Ready));
             bootstrap.Retargeter.Source = null; // 테스트가 틱마다 무대의 클린업으로 읽어 직접 입힌다
@@ -323,9 +323,7 @@ namespace VirtualLive.Tests
             console.GetSection<SourceSection>().Root.style.display = DisplayStyle.None;
             yield return PlayModeTestSupport.WaitForShaders(() => camera.Render());
 
-            var dir = Path.Combine(OutputDir, "frames");
-            if (Directory.Exists(dir)) Directory.Delete(dir, true);
-            Directory.CreateDirectory(dir);
+            var dir = PlayModeTestSupport.FreshFrameDir(Path.Combine(OutputDir, "frames"));
             var panelsRendered = true;
             var positions = new Vector3[m.count][];
             yield return Play(stage, console, source, frames, m, null, true, positions, tick =>

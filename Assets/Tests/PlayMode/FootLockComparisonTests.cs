@@ -285,14 +285,12 @@ namespace VirtualLive.Tests
             var frames = PlayModeTestSupport.LoadRecordingFrames(Path.Combine(OutputDir, "none.bytes"));
             foreach (var locked in new[] { false, true })
             {
-                var dir = Path.Combine(OutputDir, locked ? "frames-on" : "frames-off");
-                if (Directory.Exists(dir)) Directory.Delete(dir, true);
-                Directory.CreateDirectory(dir);
+                var dir = PlayModeTestSupport.FreshFrameDir(Path.Combine(OutputDir, locked ? "frames-on" : "frames-off"));
                 var run = new Run();
                 yield return Play(bootstrap, source, frames, m, "none", locked, run, tick =>
                 {
                     if (tick < RenderFirstTick || tick >= RenderFirstTick + RenderTickCount) return;
-                    PlayModeTestSupport.SaveCameraPng(camera, Path.Combine(dir, $"f_{tick - RenderFirstTick:000}.png"), 960, 540);
+                    PlayModeTestSupport.SaveFramePng(camera, dir, tick - RenderFirstTick, 960, 540);
                 });
             }
             Debug.Log($"[FootLockComparison] evidence: ticks {RenderFirstTick}..{RenderFirstTick + RenderTickCount - 1} in {OutputDir}/frames-off, frames-on");

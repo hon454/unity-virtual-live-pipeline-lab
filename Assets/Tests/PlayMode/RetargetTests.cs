@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
 using System.Text;
@@ -37,9 +36,6 @@ namespace VirtualLive.Tests
 
         const string DirectionsFile = "retarget_short_clip_directions.txt";
 
-        // Evidence GIF용 녹화(커밋 안 함). 만드는 명령은 Docs/Evidence 연대표에 있다.
-        const string EvidenceDir = "Logs/retarget-evidence";
-
         readonly List<IDisposable> _disposables = new List<IDisposable>();
         readonly List<GameObject> _objects = new List<GameObject>();
 
@@ -53,25 +49,6 @@ namespace VirtualLive.Tests
         }
 
         // ---------- fixture ----------
-
-        sealed class Recording
-        {
-            public byte[] Skeleton;
-            public readonly List<(uint Sequence, byte[] Packet)> Frames = new List<(uint, byte[])>();
-
-            public static Recording Load(string path)
-            {
-                var packets = PlayModeTestSupport.ReadRecordingPackets(path);
-                var recording = new Recording { Skeleton = packets[0] };
-                var frame = new JointStreamFrame();
-                foreach (var packet in packets.Skip(1))
-                {
-                    Assert.That(JointStreamCodec.TryReadFrame(packet, frame), Is.True);
-                    recording.Frames.Add((frame.Sequence, packet));
-                }
-                return recording;
-            }
-        }
 
         readonly struct Segment
         {
@@ -160,7 +137,7 @@ namespace VirtualLive.Tests
         [UnityTest]
         public IEnumerator Retarget_RecordedClip_ScaledRigTargetFollowsSourceBoneDirections()
         {
-            var recording = Recording.Load(PlayModeTestSupport.RetargetRecordingPath);
+            var recording = PlayModeTestSupport.Recording.Load(PlayModeTestSupport.RetargetRecordingPath);
             var directions = LoadDirections();
             var retargeter = NewRetargeter();
 
@@ -198,7 +175,7 @@ namespace VirtualLive.Tests
         [UnityTest]
         public IEnumerator Retarget_RecordedClip_BothStageAvatarsFollowSourceBoneDirections()
         {
-            var recording = Recording.Load(PlayModeTestSupport.RetargetRecordingPath);
+            var recording = PlayModeTestSupport.Recording.Load(PlayModeTestSupport.RetargetRecordingPath);
             var directions = LoadDirections();
             var source = NewSource();
             StageBootstrap bootstrap = null;
@@ -218,7 +195,7 @@ namespace VirtualLive.Tests
             var applied = 0;
             foreach (var (sequence, packet) in recording.Frames)
             {
-                yield return SendAndWaitApplied(sender, source, retargeter, recording, sequence, packet);
+                yield return PlayModeTestSupport.SendAndWaitApplied(sender, source, retargeter, recording, sequence, packet, ReceiveTimeout);
                 yield return null; // UniVRM이 LateUpdate에서 컨트롤 리그를 실제 뼈로 옮긴 뒤
                 applied++;
 
@@ -254,7 +231,7 @@ namespace VirtualLive.Tests
         [UnityTest]
         public IEnumerator Retarget_InputStalls_HoldsLastPoseWithoutException()
         {
-            var recording = Recording.Load(PlayModeTestSupport.RetargetRecordingPath);
+            var recording = PlayModeTestSupport.Recording.Load(PlayModeTestSupport.RetargetRecordingPath);
             var source = NewSource();
             var retargeter = NewRetargeter();
             retargeter.Source = source;
@@ -264,7 +241,7 @@ namespace VirtualLive.Tests
 
             using var sender = new UdpClient(AddressFamily.InterNetwork);
             foreach (var (sequence, packet) in recording.Frames.Skip(20).Take(5))
-                yield return SendAndWaitApplied(sender, source, retargeter, recording, sequence, packet);
+                yield return PlayModeTestSupport.SendAndWaitApplied(sender, source, retargeter, recording, sequence, packet, ReceiveTimeout);
             Assert.That(retargeter.LastRetargetTime - retargeter.LastFrame.ReceiveTime, Is.InRange(0.0, 1.0), "t2 - t1");
 
             var deadline = Time.realtimeSinceStartup + 2f;
@@ -340,166 +317,6 @@ namespace VirtualLive.Tests
             Assert.That(Order(typeof(Vrm10Instance)), Is.GreaterThan(HumanoidRetargeter.ExecutionOrder));
         }
 
-        // Evidence: 두 아바타가 처음 같은 안무를 추는 장면을 고정 카메라(Wide)로 PNG 연속 프레임으로 남긴다.
-        // 녹화가 없으면 건너뛴다. 만드는 법과 GIF로 묶는 명령은 Docs/Evidence 연대표의 조건 칸에 있다.
-        [UnityTest, Explicit("Evidence capture"), Category("Evidence")]
-        public IEnumerator Evidence_FirstDance_RendersWideShotFrames()
-        {
-            var path = Path.Combine(EvidenceDir, "recording.bytes");
-            if (!File.Exists(path))
-                Assert.Ignore($"no {path}: run `python3 Tools/make_retarget_recording.py --start 360 --count 90 --step 2 --out {path}`");
-            var recording = Recording.Load(path);
-            var source = NewSource();
-            StageBootstrap bootstrap = null;
-            yield return BuildStageOrIgnore(source, b => bootstrap = b);
-            var camera = bootstrap.Director.OutputCamera;
-            bootstrap.Director.Cut(StageShot.Wide);
-
-            var frameDir = Path.Combine(EvidenceDir, "frames");
-            if (Directory.Exists(frameDir)) Directory.Delete(frameDir, true);
-            Directory.CreateDirectory(frameDir);
-
-            using var sender = new UdpClient(AddressFamily.InterNetwork);
-            // 첫 프레임으로 자세를 잡고 셰이더 컴파일을 기다린다.
-            yield return SendAndWaitApplied(sender, source, bootstrap.Retargeter, recording, recording.Frames[0].Sequence, recording.Frames[0].Packet);
-            yield return PlayModeTestSupport.WaitForShaders(() => PlayModeTestSupport.RenderScratch(camera));
-
-            var index = 0;
-            foreach (var (sequence, packet) in recording.Frames)
-            {
-                yield return SendAndWaitApplied(sender, source, bootstrap.Retargeter, recording, sequence, packet);
-                yield return null;
-                PlayModeTestSupport.SaveCameraPng(camera, Path.Combine(frameDir, $"f_{index++:000}.png"), 960, 540);
-            }
-            Debug.Log($"[RetargetTest] evidence: {index} frames in {frameDir}");
-        }
-
-        // Evidence: 다듬기 전후 비교(#26). 커밋한 고정값 녹화의 한 프레임으로 자세를 고정하고,
-        // 정해 둔 구도마다 1920x1080으로 그린다. 같은 프레임, 같은 카메라라 전후를 나란히 볼 수 있다.
-        public const int PolishFrameIndex = 20;
-        const string PolishDir = "Logs/polish";
-
-        [UnityTest, Explicit("Evidence capture"), Category("Evidence")]
-        public IEnumerator Evidence_Polish_RendersEachShotOnFixedFrame()
-        {
-            var recording = Recording.Load(PlayModeTestSupport.RetargetRecordingPath);
-            var source = NewSource();
-            StageBootstrap bootstrap = null;
-            yield return BuildStageOrIgnore(source, b => bootstrap = b);
-            var camera = bootstrap.Director.OutputCamera;
-
-            using var sender = new UdpClient(AddressFamily.InterNetwork);
-            var (sequence, packet) = recording.Frames[PolishFrameIndex];
-            yield return SendAndWaitApplied(sender, source, bootstrap.Retargeter, recording, sequence, packet);
-            yield return PlayModeTestSupport.WaitForShaders(() => PlayModeTestSupport.RenderScratch(camera));
-
-            Directory.CreateDirectory(PolishDir);
-            foreach (var spec in StageLayout.Shots)
-            {
-                bootstrap.Director.Cut(spec.Shot);
-                // 자세는 그대로 두고(같은 프레임을 다시 보내) 컷이 LateUpdate에 반영되기를 기다린다.
-                yield return SendAndWaitApplied(sender, source, bootstrap.Retargeter, recording, sequence, packet);
-                for (var i = 0; i < 3; i++) yield return null;
-                PlayModeTestSupport.SaveCameraPng(camera, Path.Combine(PolishDir, $"{spec.Shot}.png"), 1920, 1080);
-            }
-            bootstrap.Director.Cut(StageShot.TwoShot);
-            yield return SendAndWaitApplied(sender, source, bootstrap.Retargeter, recording, sequence, packet);
-            for (var i = 0; i < 3; i++) yield return null;
-            SaveTwoShotCloseUp(camera, bootstrap.Rig, Path.Combine(PolishDir, "TwoShotClose.png"));
-            Debug.Log($"[RetargetTest] polish evidence: frame {sequence}, {StageLayout.Shots.Length} shots and a close-up in {PolishDir}");
-        }
-
-        // 투샷 근접(#134): 투샷 카메라 자리에서 화각만 좁혀 화면 왼쪽 아바타(SampleC, 짧은 검은 머리)의 머리와 어깨를 그린다.
-        // 림 조명이 머리 가장자리에 닿는지 본다. 카메라 값은 그린 뒤 되돌린다(다음 LateUpdate에 감독이 다시 잡는다).
-        public const float CloseUpFieldOfView = 12f;
-        const string CloseUpAvatar = "SampleC";
-
-        static void SaveTwoShotCloseUp(Camera camera, StageRig rig, string path)
-        {
-            var avatar = rig.Avatars.Single(a => a.Spec.Name == CloseUpAvatar);
-            var head = avatar.Instance.GetComponent<Animator>().GetBoneTransform(HumanBodyBones.Head);
-            var target = head.position + new Vector3(0f, 0.02f, 0f);
-            Debug.Log($"[RetargetTest] close-up target {target}");
-            var (rotation, fov) = (camera.transform.rotation, camera.fieldOfView);
-            camera.transform.rotation = Quaternion.LookRotation(target - camera.transform.position);
-            camera.fieldOfView = CloseUpFieldOfView;
-            camera.aspect = 16f / 9f;
-            PlayModeTestSupport.SaveCameraPng(camera, path, 1920, 1080);
-            camera.ResetAspect();
-            camera.transform.rotation = rotation;
-            camera.fieldOfView = fov;
-        }
-
-        // Evidence: 안무 첫머리(#126). 짧은 클립은 처음 약 9초 동안 무대 중심보다 1.9 m 뒤에 서 있다.
-        // 그 자리의 한 프레임(시퀀스 90)을 Wide 구도로 그린다. 조명이 그 깊이까지 닿는지 전후로 본다.
-        public const int DanceStartFrameIndex = 3;
-
-        [UnityTest, Explicit("Evidence capture"), Category("Evidence")]
-        public IEnumerator Evidence_DanceStart_RendersWideShotAtBackOfStage()
-        {
-            var recording = Recording.Load(PlayModeTestSupport.RetargetRecordingPath);
-            var source = NewSource();
-            StageBootstrap bootstrap = null;
-            yield return BuildStageOrIgnore(source, b => bootstrap = b);
-            var camera = bootstrap.Director.OutputCamera;
-
-            using var sender = new UdpClient(AddressFamily.InterNetwork);
-            var (sequence, packet) = recording.Frames[DanceStartFrameIndex];
-            bootstrap.Director.Cut(StageShot.Wide);
-            yield return SendAndWaitApplied(sender, source, bootstrap.Retargeter, recording, sequence, packet);
-            yield return PlayModeTestSupport.WaitForShaders(() => PlayModeTestSupport.RenderScratch(camera));
-            yield return SendAndWaitApplied(sender, source, bootstrap.Retargeter, recording, sequence, packet);
-            for (var i = 0; i < 3; i++) yield return null;
-
-            Directory.CreateDirectory(PolishDir);
-            var path = Path.Combine(PolishDir, "DanceStart_Wide.png");
-            PlayModeTestSupport.SaveCameraPng(camera, path, 1920, 1080);
-            Debug.Log($"[RetargetTest] dance start evidence: frame {sequence} in {path}");
-        }
-
-        // Evidence: M3 전후 영상(#128). Logs/에 만든 녹화를 구도마다 처음부터 끝까지 재생하며 프레임마다 PNG로 남긴다.
-        // 자세를 프레임마다 확정한 뒤 그려 부하와 상관없이 같은 프레임이 나온다. 태그 m2의 무대(전)에서도 같은
-        // 메서드를 붙여 돌려 두 버전의 프레임을 나란히 잇는다. 녹화가 없으면 건너뛴다.
-        const string DemoDir = "Logs/m3-demo";
-
-        [UnityTest, Explicit("Evidence capture"), Category("Evidence")]
-        public IEnumerator Evidence_M3Demo_RendersShotFrames()
-        {
-            var path = Path.Combine(DemoDir, "recording.bytes");
-            if (!File.Exists(path))
-                Assert.Ignore($"no {path}: run `python3 Tools/make_retarget_recording.py --start 180 --count 300 --step 1 --out {path}`");
-            var recording = Recording.Load(path);
-            var source = NewSource();
-            StageBootstrap bootstrap = null;
-            yield return BuildStageOrIgnore(source, b => bootstrap = b);
-            var camera = bootstrap.Director.OutputCamera;
-
-            using var sender = new UdpClient(AddressFamily.InterNetwork);
-            var (firstSequence, firstPacket) = recording.Frames[0];
-            yield return SendAndWaitApplied(sender, source, bootstrap.Retargeter, recording, firstSequence, firstPacket);
-            yield return PlayModeTestSupport.WaitForShaders(() => PlayModeTestSupport.RenderScratch(camera));
-
-            foreach (var spec in StageLayout.Shots)
-            {
-                var frameDir = Path.Combine(DemoDir, "frames", spec.Shot.ToString());
-                if (Directory.Exists(frameDir)) Directory.Delete(frameDir, true);
-                Directory.CreateDirectory(frameDir);
-                bootstrap.Director.Cut(spec.Shot);
-                // 첫 프레임으로 자세를 다시 잡고 머리카락 흔들림이 가라앉기를 기다린다.
-                for (var i = 0; i < 10; i++)
-                    yield return SendAndWaitApplied(sender, source, bootstrap.Retargeter, recording, firstSequence, firstPacket);
-
-                var index = 0;
-                foreach (var (sequence, packet) in recording.Frames)
-                {
-                    yield return SendAndWaitApplied(sender, source, bootstrap.Retargeter, recording, sequence, packet);
-                    yield return null;
-                    PlayModeTestSupport.SaveCameraPng(camera, Path.Combine(frameDir, $"f_{index++:000}.png"), 960, 540);
-                }
-                Debug.Log($"[RetargetTest] m3 demo: {index} frames of {spec.Shot} in {frameDir}");
-            }
-        }
-
         // ---------- helpers ----------
 
         GameObject NewObject(string name)
@@ -532,26 +349,6 @@ namespace VirtualLive.Tests
             done(bootstrap);
         }
 
-        // 뼈대를 보내고(UDP가 잃을 수 있어 매번) 프레임 하나를 보낸 뒤, 리타기터가 그 시퀀스를 적용할 때까지 기다린다.
-        static IEnumerator SendAndWaitApplied(UdpClient sender, BvhUdpMotionSource source, HumanoidRetargeter retargeter,
-            Recording recording, uint sequence, byte[] packet)
-        {
-            var endpoint = new IPEndPoint(IPAddress.Loopback, source.Port);
-            var deadline = Time.realtimeSinceStartup + ReceiveTimeout;
-            var before = retargeter.AppliedFrameCount;
-            while (Time.realtimeSinceStartup < deadline)
-            {
-                sender.Send(recording.Skeleton, recording.Skeleton.Length, endpoint);
-                sender.Send(packet, packet.Length, endpoint);
-                for (var i = 0; i < 3; i++)
-                {
-                    yield return null;
-                    if (retargeter.AppliedFrameCount > before && retargeter.LastFrame.Sequence == sequence) yield break;
-                }
-            }
-            Assert.Fail($"frame {sequence} not applied within {ReceiveTimeout} s (status {source.Status})");
-        }
-
         // 아바타 루트 기준 두 발목 중 낮은 쪽의 높이.
         static float LowerAnkleHeight(Vrm10Instance instance)
         {
@@ -569,6 +366,5 @@ namespace VirtualLive.Tests
             foreach (var b in bones) result[(int)b] = rig.GetBone(b).localRotation;
             return result;
         }
-
     }
 }

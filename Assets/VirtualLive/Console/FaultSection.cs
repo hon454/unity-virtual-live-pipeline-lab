@@ -99,10 +99,12 @@ namespace VirtualLive.Console
             }
             _hint = AddCaption(body, "");
             _hint.style.whiteSpace = WhiteSpace.Normal; // 콘솔 폭에서 줄을 바꾼다
-            Reconnect();
+            // 소켓만 연다. 첫 요청은 첫 Refresh(콘솔의 Update)가 보낸다. 그 전에 ControlPort를 바꾸면
+            // 처음 포트에는 아무것도 보내지 않는다(테스트가 송신기의 기본 포트를 건드리지 않게).
+            Reconnect(refresh: false);
         }
 
-        void Reconnect()
+        void Reconnect(bool refresh = true)
         {
             _control?.Dispose();
             _control = null;
@@ -110,7 +112,7 @@ namespace VirtualLive.Console
             _control = new SenderFaultControl(_controlPort) { PollInterval = _pollInterval, Timeout = _timeout };
             if (!_control.IsOpen) Debug.LogWarning($"[Console] cannot open the fault control socket: {_control.OpenError}");
             _shownReplies = -1; // 버튼을 새 연결의 상태로 다시 맞춘다. 상태 글은 바뀌면 Refresh가 클래스까지 바꾼다
-            Refresh();
+            if (refresh) Refresh();
         }
 
         /// <summary>

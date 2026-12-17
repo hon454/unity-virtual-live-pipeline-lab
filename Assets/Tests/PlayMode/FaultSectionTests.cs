@@ -46,13 +46,11 @@ namespace VirtualLive.Tests
         {
             var host = new GameObject("FaultSectionTest");
             _objects.Add(host);
-            var console = host.AddComponent<OperatorConsole>();
-            yield return null;
+            var console = PlayModeTestSupport.AddConsole(host, port);
             var section = console.GetSection<FaultSection>();
-            Assert.That(section, Is.Not.Null, "the console should have the fault section");
             section.PollInterval = 0.1;
             section.Timeout = timeout;
-            section.ControlPort = port;
+            yield return null;
             done(console, section);
         }
 
@@ -86,13 +84,6 @@ namespace VirtualLive.Tests
         {
             foreach (var name in new[] { "vl-status--waiting", "vl-status--receiving", "vl-status--stalled", "vl-status--stopped" })
                 Assert.That(section.Root.Query<Label>(className: name).ToList().Count, Is.EqualTo(name == expected ? 1 : 0), name);
-        }
-
-        static int FreePort()
-        {
-            using var s = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
-            s.Bind(new IPEndPoint(IPAddress.Loopback, 0));
-            return ((IPEndPoint)s.LocalEndPoint).Port;
         }
 
         // sender_control.FaultSwitch와 같은 말을 하는 가짜 송신기. 받은 명령을 남긴다.
@@ -150,7 +141,7 @@ namespace VirtualLive.Tests
         [Test]
         public void ApplyReply_ParsesStateAndRejectsOthers()
         {
-            using var control = new SenderFaultControl(FreePort());
+            using var control = new SenderFaultControl(PlayModeTestSupport.FreeUdpPort());
             var good = Encoding.ASCII.GetBytes("vlfc1 state dropout=1 occlusion=0 jitter=1 seq=4294967295");
             Assert.That(control.ApplyReply(good, good.Length), Is.True);
             Assert.That(control.IsEnabled(SenderFault.Dropout), Is.True);
@@ -183,7 +174,7 @@ namespace VirtualLive.Tests
             _disposables.Add(sender);
             FaultSection section = null;
             // 처음엔 아무도 없는 포트: 응답 없음이 된 뒤 송신기 포트로 바꾼다(포트를 바꾸면 다시 잇는다)
-            yield return NewConsole(FreePort(), (c, s) => section = s);
+            yield return NewConsole(PlayModeTestSupport.FreeUdpPort(), (c, s) => section = s);
             yield return WaitUntil(() => section.StatusLabel == FaultSection.NotRespondingText, 3f, "not responding on an empty port");
             AssertStatusClass(section, "vl-status--stalled");
             section.ControlPort = sender.Port;
@@ -218,7 +209,7 @@ namespace VirtualLive.Tests
         public IEnumerator Section_NoSender_ShowsWaitingThenNotResponding()
         {
             FaultSection section = null;
-            yield return NewConsole(FreePort(), (c, s) => section = s, timeout: 0.5);
+            yield return NewConsole(PlayModeTestSupport.FreeUdpPort(), (c, s) => section = s, timeout: 0.5);
             Assert.That(section.StatusLabel, Is.EqualTo(FaultSection.WaitingText));
             AssertButtons(section, false);
             yield return WaitUntil(() => section.StatusLabel == FaultSection.NotRespondingText, 3f, "not responding");
@@ -320,12 +311,10 @@ namespace VirtualLive.Tests
             const string dir = "Logs/fault-control";
             const int width = 1280, height = 720;
             const double fps = 15, duration = 9.5;
-            var frameDir = Path.Combine(dir, "frames");
-            if (Directory.Exists(frameDir)) Directory.Delete(frameDir, true);
-            Directory.CreateDirectory(frameDir);
+            var frameDir = PlayModeTestSupport.FreshFrameDir(Path.Combine(dir, "frames"));
 
-            var dataPort = FreePort();
-            var controlPort = FreePort();
+            var dataPort = PlayModeTestSupport.FreeUdpPort();
+            var controlPort = PlayModeTestSupport.FreeUdpPort();
             var source = new BvhUdpMotionSource(dataPort);
             _disposables.Add(source);
             var host = new GameObject("FaultEvidence");
@@ -336,13 +325,12 @@ namespace VirtualLive.Tests
             bootstrap.MotionSource = source;
             bootstrap.CleanMotion = false;
             bootstrap.LockFeet = false;
-            var console = host.AddComponent<OperatorConsole>();
+            var console = PlayModeTestSupport.AddConsole(host, controlPort);
             yield return bootstrap.Build();
             Assert.That(bootstrap.Status, Is.EqualTo(StageStatus.Ready));
             var section = console.GetSection<FaultSection>();
             section.PollInterval = 0.2;
             section.Timeout = 1.0;
-            section.ControlPort = controlPort;
 
             var log = Path.GetFullPath(Path.Combine(dir, "evidence.faults.jsonl"));
             var sender = new PythonSender(dataPort, controlPort, log,
@@ -432,8 +420,8 @@ namespace VirtualLive.Tests
         [UnityTest]
         public IEnumerator Section_TogglesRealSender_AndLogsSequences()
         {
-            var dataPort = FreePort();
-            var controlPort = FreePort();
+            var dataPort = PlayModeTestSupport.FreeUdpPort();
+            var controlPort = PlayModeTestSupport.FreeUdpPort();
             Directory.CreateDirectory("Logs/fault-control");
             var log = Path.GetFullPath("Logs/fault-control/real-sender.faults.jsonl");
             var sender = new PythonSender(dataPort, controlPort, log, "--fault-occlusion head:0.1:1");
