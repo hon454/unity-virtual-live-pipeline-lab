@@ -23,7 +23,7 @@
   ],
   "autoReferenced": false,
   "defineConstraints": [
-    "VIRTUALLIVE_FUSION_SDK"
+    "VIRTUALLIVE_FUSION_SDK2"
   ],
   "versionDefines": [],
   "noEngineReferences": false
