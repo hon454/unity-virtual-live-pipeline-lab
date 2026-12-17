@@ -8,7 +8,7 @@
 
 왼쪽 M2, 오른쪽 M3
 
-https://github.com/user-attachments/assets/01f62521-708d-40c7-9cfe-04126fa38c5e
+https://github.com/user-attachments/assets/44d9d21c-8bd7-4f1e-b452-af4071059932
 
 [![M3 전후 영상](thumb.png)](before-after.mp4)
 

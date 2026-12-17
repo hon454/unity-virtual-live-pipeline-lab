@@ -4,13 +4,13 @@
 
 무대 카메라 화면. 결함 없는 녹화를 받아 두 아바타가 같은 프레임에 춘다(20초, 앞 10초는 `Wide`, 뒤 10초는 `TwoShot` 구도). 왼쪽은 VRoid AvatarSample_C, 오른쪽은 AvatarSample_A다.
 
-https://github.com/user-attachments/assets/6d1d5347-3ea2-4319-8b31-f3a6558da74a
+https://github.com/user-attachments/assets/0af09e99-ac5c-4202-8e00-f5ba09e2dbcd
 
 입력이 나빠져도 보정이 화면을 지킨다. 같은 녹화에 송신기가 끊김, 왼팔 가림, 떨림을 넣고, 왼쪽은 클린업(메우기, 떨림 필터)과 발 고정을 모두 끈 무대, 오른쪽은 모두 켠 무대다. 같은 시각의 프레임이다. 끄면 입력이 돌아오는 순간 자세가 한 프레임에 건너뛰고 관절이 떨리며, 켜면 0.3초에 걸쳐 섞여 넘어가고 떨림이 줄어든다.
 
-https://github.com/user-attachments/assets/0b35e876-5692-44ec-94d3-cb4891e49823
+https://github.com/user-attachments/assets/5476cd90-6efa-4cc5-be0d-e3555fb9a484
 
-*M2 시연(OBS 창과 Unity 에디터 창)과 M3 전후 영상은 [Evidence 연대표](Docs/Evidence/README.md)에 있다.*
+*두 영상은 녹화 입력을 한 프레임씩 그린 것이다. 실시간 송출 화면인 M2 시연(OBS 창과 Unity 에디터 창)과 M3 전후 영상은 [Evidence 연대표](Docs/Evidence/README.md)에 있다.*
 
 ## 되는 것
 
