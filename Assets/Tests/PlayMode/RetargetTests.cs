@@ -457,6 +457,49 @@ namespace VirtualLive.Tests
             Debug.Log($"[RetargetTest] dance start evidence: frame {sequence} in {path}");
         }
 
+        // Evidence: M3 전후 영상(#128). Logs/에 만든 녹화를 구도마다 처음부터 끝까지 재생하며 프레임마다 PNG로 남긴다.
+        // 자세를 프레임마다 확정한 뒤 그려 부하와 상관없이 같은 프레임이 나온다. 태그 m2의 무대(전)에서도 같은
+        // 메서드를 붙여 돌려 두 버전의 프레임을 나란히 잇는다. 녹화가 없으면 건너뛴다.
+        const string DemoDir = "Logs/m3-demo";
+
+        [UnityTest, Explicit("Evidence capture"), Category("Evidence")]
+        public IEnumerator Evidence_M3Demo_RendersShotFrames()
+        {
+            var path = Path.Combine(DemoDir, "recording.bytes");
+            if (!File.Exists(path))
+                Assert.Ignore($"no {path}: run `python3 Tools/make_retarget_recording.py --start 180 --count 300 --step 1 --out {path}`");
+            var recording = Recording.Load(path);
+            var source = NewSource();
+            StageBootstrap bootstrap = null;
+            yield return BuildStageOrIgnore(source, b => bootstrap = b);
+            var camera = bootstrap.Director.OutputCamera;
+
+            using var sender = new UdpClient(AddressFamily.InterNetwork);
+            var (firstSequence, firstPacket) = recording.Frames[0];
+            yield return SendAndWaitApplied(sender, source, bootstrap.Retargeter, recording, firstSequence, firstPacket);
+            yield return PlayModeTestSupport.WaitForShaders(() => PlayModeTestSupport.RenderScratch(camera));
+
+            foreach (var spec in StageLayout.Shots)
+            {
+                var frameDir = Path.Combine(DemoDir, "frames", spec.Shot.ToString());
+                if (Directory.Exists(frameDir)) Directory.Delete(frameDir, true);
+                Directory.CreateDirectory(frameDir);
+                bootstrap.Director.Cut(spec.Shot);
+                // 첫 프레임으로 자세를 다시 잡고 머리카락 흔들림이 가라앉기를 기다린다.
+                for (var i = 0; i < 10; i++)
+                    yield return SendAndWaitApplied(sender, source, bootstrap.Retargeter, recording, firstSequence, firstPacket);
+
+                var index = 0;
+                foreach (var (sequence, packet) in recording.Frames)
+                {
+                    yield return SendAndWaitApplied(sender, source, bootstrap.Retargeter, recording, sequence, packet);
+                    yield return null;
+                    PlayModeTestSupport.SaveCameraPng(camera, Path.Combine(frameDir, $"f_{index++:000}.png"), 960, 540);
+                }
+                Debug.Log($"[RetargetTest] m3 demo: {index} frames of {spec.Shot} in {frameDir}");
+            }
+        }
+
         // ---------- helpers ----------
 
         GameObject NewObject(string name)
