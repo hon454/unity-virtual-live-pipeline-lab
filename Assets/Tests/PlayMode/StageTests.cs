@@ -10,6 +10,7 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.TestTools;
+using VirtualLive.Input;
 using VirtualLive.Stage;
 using Object = UnityEngine.Object;
 
@@ -30,12 +31,27 @@ namespace VirtualLive.Tests
             if (_host != null) Object.Destroy(_host);
         }
 
-        StageBootstrap NewBootstrap()
+        StageBootstrap NewBootstrap(IMotionSource source = null)
         {
             _host = new GameObject("StageBootstrapTest");
             var bootstrap = _host.AddComponent<StageBootstrap>();
             bootstrap.BuildOnStart = false;
+            if (source != null) bootstrap.MotionSource = source;
             return bootstrap;
+        }
+
+        // 녹화 고정값의 한 프레임을 틱마다 거듭 넣어 그 자세로 세운다. 클린업 스무딩이 따라잡을 만큼 기다린다.
+        const int HoldTicks = 30;
+
+        static IEnumerator HoldFrame(PlayModeTestSupport.SteppedSource source, int frameIndex)
+        {
+            var frames = PlayModeTestSupport.LoadRecordingFrames(PlayModeTestSupport.RetargetRecordingPath);
+            var frame = frames.OrderBy(f => f.Key).ElementAt(frameIndex).Value;
+            for (var i = 0; i < HoldTicks; i++)
+            {
+                source.Push(frame);
+                yield return null;
+            }
         }
 
         IEnumerator BuildOrIgnore(StageBootstrap bootstrap)
@@ -297,6 +313,72 @@ namespace VirtualLive.Tests
             var ratio = back.Mean / center.Mean;
             Debug.Log($"[StageTest] avatar HDR at center: {center}; at z {DanceStartDepth}: {back}; mean ratio {ratio:0.00}");
             Assert.That(ratio, Is.GreaterThan(0.8f), "avatars at the back of the stage fall out of the key light");
+        }
+
+        // 안무 첫머리 자세(#137). 아바타가 무대 중심보다 약 1.9 m 뒤, 뒤쪽 림 스폿 가까이 선다. 림 스폿은 거리 감쇠라
+        // 이 자리에서 두 배쯤 세다. 위 고정 구도 테스트는 기본 자세의 p99.9를 보지만, 여기서는 실제 안무 프레임
+        // (RetargetTests의 Evidence와 같은 프레임)에서 구도마다 가장 밝은 화소까지 블룸 임계 밑인지 본다.
+        [UnityTest]
+        public IEnumerator Stage_AvatarsAtDanceStart_StayBelowBloomThreshold()
+        {
+            var source = new PlayModeTestSupport.SteppedSource("stage-test");
+            var bootstrap = NewBootstrap(source);
+            yield return BuildOrIgnore(bootstrap);
+            var rig = bootstrap.Rig;
+            yield return WaitForShaders(rig.Director.OutputCamera);
+            yield return HoldFrame(source, RetargetTests.DanceStartFrameIndex);
+            foreach (var a in rig.Avatars)
+            {
+                var hips = a.Instance.GetComponent<Animator>().GetBoneTransform(HumanBodyBones.Hips).position;
+                Assert.That(hips.z, Is.LessThan(DanceStartDepth + 0.5f), $"{a.Spec.Name} is not at the back of the stage ({hips})");
+            }
+
+            Assert.That(rig.PostProcessVolume.sharedProfile.TryGet(out Bloom bloom), Is.True);
+            var threshold = Mathf.GammaToLinearSpace(bloom.threshold.value);
+            foreach (var spec in StageLayout.Shots)
+            {
+                rig.Director.Cut(spec.Shot);
+                for (var i = 0; i < 3; i++) yield return null;
+                var stats = AvatarHdr(rig);
+                Debug.Log($"[StageTest] dance start {spec.Shot} avatar HDR max channel: {stats}, bloom threshold (linear) {threshold:0.000}");
+                Assert.That(stats.Max, Is.LessThan(threshold), $"{spec.Shot}: avatar pixels at the back of the stage reach bloom");
+            }
+            rig.Director.Cut(StageLayout.FirstShot);
+        }
+
+        // 머리 그림자(#137). 세트 조명 FloorPool이 드리우는 아바타 그림자는 단 위에 떨어져야 한다. 단 밖에 떨어지면
+        // 와이드와 투샷에서 뒷벽 아래 바닥에 머리 모양의 검은 얼룩이 된다. 조명에서 아바타 머리 위(가장 높은 점)를 지나는
+        // 선이 단 윗면과 만나는 점이 단 반지름 안인지, 기본 자세와 Evidence 고정 프레임(조금 뒤에 선다)에서 본다.
+        [UnityTest]
+        public IEnumerator Stage_FloorPoolHeadShadows_LandOnPlatform()
+        {
+            var source = new PlayModeTestSupport.SteppedSource("stage-test");
+            var bootstrap = NewBootstrap(source);
+            yield return BuildOrIgnore(bootstrap);
+            var rig = bootstrap.Rig;
+            var pool = rig.Lights.Single(l => l.name == "FloorPool").transform.position;
+            var platform = rig.Root.transform.Find("Set/Platform").GetComponent<Renderer>().bounds;
+
+            void AssertOnPlatform(string pose)
+            {
+                foreach (var a in rig.Avatars)
+                {
+                    var height = a.Instance.GetComponentsInChildren<SkinnedMeshRenderer>(true).Max(r => r.bounds.max.y);
+                    var head = a.Instance.GetComponent<Animator>().GetBoneTransform(HumanBodyBones.Head).position;
+                    var top = new Vector3(head.x, height, head.z);
+                    var ray = top - pool;
+                    var hit = pool + ray * ((platform.max.y - pool.y) / ray.y);
+                    var fromCenter = new Vector2(hit.x - platform.center.x, hit.z - platform.center.z).magnitude;
+                    Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                        "[StageTest] {0} {1}: head top ({2:0.00}, {3:0.00}, {4:0.00}) shadow ({5:0.00}, {6:0.00}), {7:0.00} m from center, platform radius {8:0.00}",
+                        pose, a.Spec.Name, top.x, top.y, top.z, hit.x, hit.z, fromCenter, platform.extents.x));
+                    Assert.That(fromCenter, Is.LessThan(platform.extents.x), $"{pose} {a.Spec.Name}: head shadow falls off the platform");
+                }
+            }
+
+            AssertOnPlatform("rest pose");
+            yield return HoldFrame(source, RetargetTests.PolishFrameIndex);
+            AssertOnPlatform($"frame index {RetargetTests.PolishFrameIndex}");
         }
 
         readonly struct HdrStats
