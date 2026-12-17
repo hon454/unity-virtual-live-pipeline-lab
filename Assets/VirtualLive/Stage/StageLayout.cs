@@ -168,10 +168,15 @@ namespace VirtualLive.Stage
                 new Color(0.35f, 0.22f, 1.00f), 40f, 8f, 110f, LightShadows.None, StageLightGroup.Set),
         };
 
+        // TwoShot은 #31에 0.7 m 물러서고(z 3.0 → 3.7) 조금 높여(카메라 y 1.3 → 1.4, 보는 점 1.05 → 1.15) 팔을 위나 옆으로
+        // 뻗어도 손끝이 화면 안에 남게 했다. 전에는 두 클립 6652프레임 중 6.0%에서 손끝이 잘렸다(위로 화면 높이의 최대 115%).
+        // 지금은 손끝이 화면 높이의 최대 약 95%다. StageTests가 고정값 녹화의 모든 프레임에서 본다. 두 사람이 무대 앞으로 걸어
+        // 나오면 발은 전처럼 잘린다(전 24.8%, 후 15.7%). 발까지 늘 담으려면 Wide보다 넓어져 투샷이 아니게 된다.
+        // LowAngle은 올려다보는 구도라 팔을 위로 뻗으면 손끝이 잘린다(2.7%). 그대로 두었다.
         public static readonly StageShotSpec[] Shots =
         {
             new StageShotSpec(StageShot.Wide, new Vector3(0f, 1.4f, 5.0f), new Vector3(0f, 1.1f, 0f), 30f),
-            new StageShotSpec(StageShot.TwoShot, new Vector3(0f, 1.3f, 3.0f), new Vector3(0f, 1.05f, 0f), 36f),
+            new StageShotSpec(StageShot.TwoShot, new Vector3(0f, 1.4f, 3.7f), new Vector3(0f, 1.15f, 0f), 36f),
             new StageShotSpec(StageShot.LowAngle, new Vector3(0.9f, 0.5f, 3.2f), new Vector3(-0.1f, 1.15f, 0f), 38f),
         };
 

@@ -228,6 +228,90 @@ namespace VirtualLive.Tests
             }
         }
 
+        // 구도(#31): 팔을 위나 옆으로 뻗어도 TwoShot과 Wide에서 손끝이 화면 안에 남는다. 발은 재기만 한다. 앞으로 걸어
+        // 나오면 투샷은 정강이 아래를 자른다(두 클립 전체에서 #31 전 24.8%, 후 15.7%. Wide도 1.9%).
+        // 고정값 녹화(짧은 클립, 30프레임마다)의 모든 프레임을 하나씩 HoldFrame으로 세운다(클린업과 발 고정을 거친다). 손끝은 끝마디 뼈를 가운데 마디에서
+        // 끝마디로 가는 방향으로 그 길이의 1.2배만큼 늘린 점, 발은 Soles의 점이다. 화면 비율은 송출과 같은 16:9로 둔다.
+        const float FrameMargin = 0.02f;
+        static readonly StageShot[] FullBodyShots = { StageShot.Wide, StageShot.TwoShot };
+
+        [UnityTest]
+        public IEnumerator Stage_FullBodyShots_KeepFingertipsInFrame()
+        {
+            var source = new PlayModeTestSupport.SteppedSource("stage-test");
+            var bootstrap = NewBootstrap(source);
+            yield return BuildOrIgnore(bootstrap);
+            var rig = bootstrap.Rig;
+            var camera = rig.Director.OutputCamera;
+            var frameCount = PlayModeTestSupport.LoadRecordingFrames(PlayModeTestSupport.RetargetRecordingPath).Count;
+            var worst = FullBodyShots.ToDictionary(s => s, s => (top: float.MinValue, left: float.MaxValue, right: float.MinValue, feet: float.MaxValue));
+
+            for (var index = 0; index < frameCount; index++)
+            {
+                yield return HoldFrame(source, index);
+                foreach (var shot in FullBodyShots)
+                {
+                    rig.Director.Cut(shot);
+                    for (var i = 0; i < 2; i++) yield return null; // 같은 자세로 컷이 LateUpdate에 반영되기를 기다린다
+                    camera.aspect = 16f / 9f;
+                    var w = worst[shot];
+                    foreach (var a in rig.Avatars)
+                    {
+                        var animator = a.Instance.GetComponent<Animator>();
+                        foreach (var tip in Fingertips(animator))
+                        {
+                            var v = camera.WorldToViewportPoint(tip);
+                            w = (Mathf.Max(w.top, v.y), Mathf.Min(w.left, v.x), Mathf.Max(w.right, v.x), w.feet);
+                            Assert.That(v.y, Is.LessThan(1f - FrameMargin), $"{shot} frame index {index} {a.Spec.Name}: fingertip above the frame");
+                            Assert.That(v.x, Is.InRange(FrameMargin, 1f - FrameMargin), $"{shot} frame index {index} {a.Spec.Name}: fingertip off the side");
+                        }
+                        var feet = Soles(animator).Min(p => camera.WorldToViewportPoint(p).y);
+                        w = (w.top, w.left, w.right, Mathf.Min(w.feet, feet));
+                    }
+                    worst[shot] = w;
+                    camera.ResetAspect();
+                }
+            }
+            foreach (var shot in FullBodyShots)
+                Debug.Log(string.Format(CultureInfo.InvariantCulture,
+                    "[StageTest] {0} over {1} frames: fingertips up to {2:0.000} of the height, x {3:0.000}..{4:0.000}; feet down to {5:0.000}",
+                    shot, frameCount, worst[shot].top, worst[shot].left, worst[shot].right, worst[shot].feet));
+            rig.Director.Cut(StageLayout.FirstShot);
+        }
+
+        static readonly (HumanBodyBones middle, HumanBodyBones distal)[] FingerBones =
+        {
+            (HumanBodyBones.LeftThumbIntermediate, HumanBodyBones.LeftThumbDistal),
+            (HumanBodyBones.LeftIndexIntermediate, HumanBodyBones.LeftIndexDistal),
+            (HumanBodyBones.LeftMiddleIntermediate, HumanBodyBones.LeftMiddleDistal),
+            (HumanBodyBones.LeftRingIntermediate, HumanBodyBones.LeftRingDistal),
+            (HumanBodyBones.LeftLittleIntermediate, HumanBodyBones.LeftLittleDistal),
+            (HumanBodyBones.RightThumbIntermediate, HumanBodyBones.RightThumbDistal),
+            (HumanBodyBones.RightIndexIntermediate, HumanBodyBones.RightIndexDistal),
+            (HumanBodyBones.RightMiddleIntermediate, HumanBodyBones.RightMiddleDistal),
+            (HumanBodyBones.RightRingIntermediate, HumanBodyBones.RightRingDistal),
+            (HumanBodyBones.RightLittleIntermediate, HumanBodyBones.RightLittleDistal),
+        };
+
+        // 발바닥 점: 발목 뼈에서 8 cm 아래, 발가락 뼈에서 3 cm 아래. 스킨 메시 bounds는 자세를 따라가지 않아 쓰지 않는다.
+        static System.Collections.Generic.IEnumerable<Vector3> Soles(Animator animator)
+        {
+            yield return animator.GetBoneTransform(HumanBodyBones.LeftFoot).position + Vector3.down * 0.08f;
+            yield return animator.GetBoneTransform(HumanBodyBones.RightFoot).position + Vector3.down * 0.08f;
+            yield return animator.GetBoneTransform(HumanBodyBones.LeftToes).position + Vector3.down * 0.03f;
+            yield return animator.GetBoneTransform(HumanBodyBones.RightToes).position + Vector3.down * 0.03f;
+        }
+
+        static System.Collections.Generic.IEnumerable<Vector3> Fingertips(Animator animator)
+        {
+            foreach (var (middle, distal) in FingerBones)
+            {
+                var m = animator.GetBoneTransform(middle).position;
+                var d = animator.GetBoneTransform(distal).position;
+                yield return d + (d - m) * 1.2f;
+            }
+        }
+
         [UnityTest]
         public IEnumerator Stage_RendersFixedCameraPng()
         {
