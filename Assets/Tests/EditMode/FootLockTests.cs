@@ -360,6 +360,75 @@ namespace VirtualLive.Tests
             static bool IsFinite(Vector3 v) => !float.IsNaN(v.x + v.y + v.z) && !float.IsInfinity(v.x + v.y + v.z);
         }
 
+        sealed class FakeContact : IFootContact
+        {
+            public bool Known { get; set; } = true;
+            public bool Left, Right;
+            public bool IsPlanted(bool left) => Known && (left ? Left : Right);
+        }
+
+        // 원본 판정(#206): 바깥 판정이 있으면 이 아바타의 높이·속도 문턱이 아니라 그 판정대로 딛고 뗀다.
+        [Test]
+        public void ExternalContact_DecidesWhenFeetPlantAndLift()
+        {
+            var contact = new FakeContact();
+            _lock.Contact = contact;
+            var hips = new Vector3(0f, StandingHips(20f), 0f);
+            for (var i = 0; i < 5; i++)
+            {
+                Pose(hips);
+                _lock.Apply(Dt);
+            }
+            Assert.That(_lock.Left.Planted || _lock.Right.Planted, Is.False, "low and still, but the source says no");
+
+            contact.Left = true;
+            Pose(hips, liftLeft: 50f); // 이 아바타의 발은 들렸어도 원본이 디뎠다고 하면 딛는다
+            _lock.Apply(Dt);
+            Assert.That(_lock.Left.Planted, Is.True);
+            Assert.That(_lock.Right.Planted, Is.False);
+
+            contact.Right = true;
+            for (var i = 0; i < 10; i++)
+            {
+                Pose(hips);
+                _lock.Apply(Dt);
+            }
+            Assert.That(_lock.Left.Planted && _lock.Right.Planted, Is.True);
+
+            contact.Left = false;
+            Pose(hips);
+            _lock.Apply(Dt);
+            Assert.That(_lock.Left.Planted, Is.False, "lifted when the source lifts");
+            Assert.That(_lock.Right.Planted, Is.True);
+
+            contact.Known = false; // 다리 정보가 없는 입력: 고정을 쉰다
+            Pose(hips);
+            _lock.Apply(Dt);
+            Assert.That(_lock.Left.Planted || _lock.Right.Planted, Is.False);
+        }
+
+        // 바깥 판정이 있으면 아바타 쪽 뗌 문턱(높이·속도·밀림)은 보지 않는다. 두 아바타가 같은 때 뗀다.
+        [Test]
+        public void ExternalContact_IgnoresThisAvatarsReleaseThresholds()
+        {
+            var contact = new FakeContact { Left = true, Right = true };
+            _lock.Contact = contact;
+            var y = StandingHips(20f);
+            for (var i = 0; i < 5; i++)
+            {
+                Pose(new Vector3(0f, y, 0f));
+                _lock.Apply(Dt);
+            }
+            Assert.That(_lock.Left.Planted, Is.True);
+            for (var i = 0; i < 5; i++)
+            {
+                // 엉덩이가 프레임마다 3 cm(0.9 m/s) 밀려 이 아바타 혼자라면 속도로 뗄 자리다.
+                Pose(new Vector3(0.03f * (i + 1), y, 0f));
+                _lock.Apply(Dt);
+            }
+            Assert.That(_lock.Left.Planted && _lock.Right.Planted, Is.True);
+        }
+
         [Test]
         public void Apply_DoesNotAllocate()
         {

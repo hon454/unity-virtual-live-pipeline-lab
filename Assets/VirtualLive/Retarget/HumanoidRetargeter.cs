@@ -13,7 +13,9 @@ namespace VirtualLive.Retarget
     /// (ARCHITECTURE.md "클린업"). The frame's normalized rotations pose a
     /// <see cref="NormalizedHumanoidRig"/>; its <see cref="HumanPose"/> (muscle space) is then set on
     /// each target with its own <see cref="HumanPoseHandler"/>, so avatars of different proportions
-    /// and bone axes dance the same frame within the same Unity frame. t2 is stamped after the last
+    /// and bone axes dance the same frame within the same Unity frame. A target added with an
+    /// <see cref="AvatarCalibration"/> then gets its hips placed by its leg length (#206). Foot contact
+    /// is judged once on the source pose (<see cref="FootContact"/>). t2 is stamped after the last
     /// target is posed.
     /// <para>
     /// Bad input never throws (invariant 5). Without a frame from cleanup the targets are left alone
@@ -36,12 +38,15 @@ namespace VirtualLive.Retarget
         {
             public Transform Root;
             public HumanPoseHandler Handler;
+            public Transform Hips;               // 보정한 목표만: 엉덩이 위치를 직접 둔다
+            public AvatarCalibration Calibration;
         }
 
         readonly List<Target> _targets = new List<Target>();
         readonly MotionFrame _frame = new MotionFrame();
         NormalizedHumanoidRig _rig;
         HumanPose _pose;
+        Vector3 _sourceHips;
 
         /// <summary>Where frames come from. The owner of the source disposes it.</summary>
         public IMotionSource Source { get; set; }
@@ -51,6 +56,12 @@ namespace VirtualLive.Retarget
         /// <see cref="MotionCleanup.Enabled"/> false to apply the source's frames as they are.
         /// </summary>
         public MotionCleanup Cleanup { get; } = new MotionCleanup();
+
+        /// <summary>
+        /// Foot contact judged on the source pose of every applied frame (<see cref="SourceFootContact"/>,
+        /// #206). The same for every target; the stage's foot lock reads it.
+        /// </summary>
+        public SourceFootContact FootContact { get; } = new SourceFootContact();
 
         /// <summary>True once a frame has been applied; the pose then holds until the next one.</summary>
         public bool HasPose { get; private set; }
@@ -88,14 +99,48 @@ namespace VirtualLive.Retarget
             return AddTarget(animator.avatar, root != null ? root : animator.transform);
         }
 
-        public bool AddTarget(Avatar avatar, Transform root)
+        public bool AddTarget(Avatar avatar, Transform root) => AddTarget(avatar, root, null, default);
+
+        /// <summary>
+        /// Adds a humanoid with its <see cref="AvatarCalibration"/> (ARCHITECTURE.md "리타기팅" 체형):
+        /// after the muscle pose, its hips bone is placed from the source hips by the ratio of its leg
+        /// to the source leg (<see cref="AvatarCalibration.HipsFrom"/>), instead of Unity's human-scale
+        /// body position. An invalid calibration adds it uncalibrated.
+        /// </summary>
+        public bool AddTarget(Animator animator, Transform root, AvatarCalibration calibration)
+        {
+            if (animator == null) return false;
+            return AddTarget(animator.avatar, root != null ? root : animator.transform,
+                animator.isHuman ? animator.GetBoneTransform(HumanBodyBones.Hips) : null, calibration);
+        }
+
+        /// <summary>Adds a target whose hips bone is <paramref name="hips"/>, with its calibration (see the Animator overload).</summary>
+        public bool AddTarget(Avatar avatar, Transform root, Transform hips, AvatarCalibration calibration)
         {
             if (avatar == null || root == null || !avatar.isValid || !avatar.isHuman) return false;
             RemoveTarget(root);
             var target = new Target { Root = root, Handler = new HumanPoseHandler(avatar, root) };
+            if (hips != null && calibration.IsValid)
+            {
+                target.Hips = hips;
+                target.Calibration = calibration;
+            }
             _targets.Add(target);
-            if (HasPose) target.Handler.SetHumanPose(ref _pose);
+            if (HasPose) Pose(target);
             return true;
+        }
+
+        /// <summary>The calibration a target was added with; false if it is not a target or not calibrated.</summary>
+        public bool TryGetCalibration(Transform root, out AvatarCalibration calibration)
+        {
+            for (var i = 0; i < _targets.Count; i++)
+            {
+                if (_targets[i].Root != root || _targets[i].Hips == null) continue;
+                calibration = _targets[i].Calibration;
+                return true;
+            }
+            calibration = default;
+            return false;
         }
 
         public void RemoveTarget(Transform root)
@@ -148,6 +193,8 @@ namespace VirtualLive.Retarget
             if (IsFinite(_frame.HipsPosition)) rig.SetHipsPosition(_frame.HipsPosition);
 
             rig.GetHumanPose(ref _pose);
+            _sourceHips = rig.GetBone(HumanBodyBones.Hips).localPosition;
+            FootContact.Update(rig, _frame);
             for (var i = _targets.Count - 1; i >= 0; i--)
             {
                 var target = _targets[i];
@@ -157,13 +204,26 @@ namespace VirtualLive.Retarget
                     _targets.RemoveAt(i);
                     continue;
                 }
-                target.Handler.SetHumanPose(ref _pose);
+                Pose(target);
             }
 
             HasPose = true;
             AppliedFrameCount++;
             LastAppliedUnityFrame = Time.frameCount;
             LastRetargetTime = MotionClock.Seconds; // t2
+        }
+
+        void Pose(Target target)
+        {
+            target.Handler.SetHumanPose(ref _pose);
+            if (target.Hips == null) return;
+            // 캐릭터별 보정(#206): 엉덩이를 원본 다리 대비 이 아바타 다리의 비율로 둔다. 근육 공간의 몸 위치는
+            // human scale로 옮겨져 접지 때 발목이 T자세보다 4 cm쯤 떴다.
+            // 원본 바닥(FootContact.FloorOffset)을 빼서 디딘 원본 발목이 리그의 T자세 발목에 오게 한 뒤 옮긴다.
+            var source = _sourceHips;
+            source.y -= FootContact.FloorOffset;
+            var hips = target.Root.TransformPoint(target.Calibration.HipsFrom(source, AvatarCalibration.Source));
+            if (IsFinite(hips)) target.Hips.position = hips;
         }
 
         static bool IsUsable(Quaternion q)

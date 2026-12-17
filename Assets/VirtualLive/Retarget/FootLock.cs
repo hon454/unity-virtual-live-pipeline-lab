@@ -6,7 +6,9 @@ namespace VirtualLive.Retarget
     /// <summary>
     /// Parameters of <see cref="FootLock"/>. Lengths are meters, speeds meters per second, both in
     /// the avatar's root space scaled to the world. The defaults come from the ankle heights and
-    /// speeds of the default dance clip on both stage avatars (PR for #86).
+    /// speeds of the default dance clip on both stage avatars (PR for #86). The contact and release
+    /// thresholds apply only to a lock without <see cref="FootLock.Contact"/>; the stage judges contact
+    /// on the source instead (<see cref="SourceFootContact"/>, #206).
     /// </summary>
     [Serializable]
     public struct FootLockSettings
@@ -101,8 +103,9 @@ namespace VirtualLive.Retarget
     /// Foot locking on a humanoid's real bones, after its pose for this frame has been written
     /// (ARCHITECTURE.md "리타기팅", the stage's correction step). Call <see cref="Apply"/> once per frame.
     /// <para>
-    /// Contact: a foot plants when its ankle is near its rest (T-pose) height above the root and
-    /// moving slowly sideways; it lifts again when it rises, speeds up or drifts too far from where it
+    /// Contact: with a <see cref="Contact"/> set, a foot plants and lifts when it says so (the stage
+    /// judges the source pose, #206). Without one, a foot plants when its ankle is near its rest
+    /// (T-pose) height above the root and moving slowly sideways; it lifts again when it rises, speeds up or drifts too far from where it
     /// planted (<see cref="FootLockSettings"/>, with hysteresis), and plants again only once fully
     /// released. A planted foot's ankle is held at the
     /// point where it planted, on the floor (rest height). Planting blends over
@@ -228,6 +231,15 @@ namespace VirtualLive.Retarget
             set => _settings = value.Sanitized();
         }
 
+        /// <summary>
+        /// Where contact comes from. Null (the default) judges each foot on this avatar with the
+        /// contact and release thresholds of <see cref="Settings"/>. Set, it decides when each foot
+        /// plants and lifts (on the stage, <see cref="SourceFootContact"/>: the source pose, the same
+        /// for every avatar, #206); this lock still blends, holds the plant point and lowers the hips.
+        /// While it is not <see cref="IFootContact.Known"/> no foot plants.
+        /// </summary>
+        public IFootContact Contact { get; set; }
+
         /// <summary>Forget the lock points and speeds (the next frame starts unlocked).</summary>
         public void ResetState()
         {
@@ -326,16 +338,25 @@ namespace VirtualLive.Retarget
 
             var height = (ankle.y - leg.RestHeight) * scale;
             var wasPlanted = leg.Planted;
+            var contact = Contact;
             if (!leg.Planted)
             {
                 // 다 풀린 뒤에만 다시 디딘다. 섞여 나가는 중에 다시 고정하면, 천천히 밀리는 발이 놓친 거리를
                 // 따라잡지 못하고 조금씩 끌려가며 떨린다. 끄는 동안과 켜는 도중에는 새로 디디지 않는다(켜는 첫 프레임은 된다).
                 var mayPlant = Enabled && (_active >= 1f || _entering);
-                if (mayPlant && leg.Weight <= 0f && height < s.ContactHeight && leg.SmoothedSpeed < s.ContactSpeed)
+                var touches = contact != null
+                    ? contact.Known && contact.IsPlanted(leg == Left)
+                    : height < s.ContactHeight && leg.SmoothedSpeed < s.ContactSpeed;
+                if (mayPlant && leg.Weight <= 0f && touches)
                 {
                     leg.LockPoint = new Vector3(ankle.x, leg.RestHeight, ankle.z);
                     leg.Planted = true;
                 }
+            }
+            else if (contact != null)
+            {
+                // 원본 판정(#206): 원본이 뗀 발을 뗀다. 아바타 쪽 문턱은 보지 않아 두 아바타가 같은 때 딛고 뗀다.
+                if (!contact.Known || !contact.IsPlanted(leg == Left)) leg.Planted = false;
             }
             else
             {

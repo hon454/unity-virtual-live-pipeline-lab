@@ -12,15 +12,18 @@ namespace VirtualLive.Retarget
     /// <see cref="HumanPoseHandler"/> turns that pose into a <see cref="HumanPose"/> (muscle space)
     /// that any humanoid avatar can take, whatever its proportions or bone axes.
     /// <para>
-    /// Proportions are an adult of about 1.7 m (hips at 0.92 m). The standard frame carries no
-    /// performer size, so the hips travel is retargeted by the ratio between each avatar's human
-    /// scale and this rig's. A performer much taller or shorter than this would make the avatars'
-    /// feet float or sink; foot locking is the per-avatar correction step (M2).
+    /// Proportions are an adult of about 1.7 m (hips at 0.92 m, ankles at 0.08 m). The standard frame
+    /// carries no performer size, so this rig's leg is the source leg: a calibrated target's hips
+    /// travel is scaled by the ratio of its leg to this one (<see cref="AvatarCalibration"/>), and foot
+    /// contact is judged on this rig in its leg lengths (<see cref="SourceFootContact"/>).
     /// </para>
     /// </summary>
     public sealed class NormalizedHumanoidRig : IDisposable
     {
         public const float HipsHeight = 0.92f;
+
+        /// <summary>The ankles' height in the T-pose (m). <see cref="AvatarCalibration.Source"/> is this rig.</summary>
+        public const float AnkleHeight = 0.08f;
 
         readonly struct Joint
         {
@@ -59,11 +62,11 @@ namespace VirtualLive.Retarget
 
             new Joint(HumanBodyBones.LeftUpperLeg, HumanBodyBones.Hips, new Vector3(-0.09f, 0.87f, 0f)),
             new Joint(HumanBodyBones.LeftLowerLeg, HumanBodyBones.LeftUpperLeg, new Vector3(-0.09f, 0.48f, 0f)),
-            new Joint(HumanBodyBones.LeftFoot, HumanBodyBones.LeftLowerLeg, new Vector3(-0.09f, 0.08f, 0f)),
+            new Joint(HumanBodyBones.LeftFoot, HumanBodyBones.LeftLowerLeg, new Vector3(-0.09f, AnkleHeight, 0f)),
             new Joint(HumanBodyBones.LeftToes, HumanBodyBones.LeftFoot, new Vector3(-0.09f, 0.02f, 0.12f)),
             new Joint(HumanBodyBones.RightUpperLeg, HumanBodyBones.Hips, new Vector3(0.09f, 0.87f, 0f)),
             new Joint(HumanBodyBones.RightLowerLeg, HumanBodyBones.RightUpperLeg, new Vector3(0.09f, 0.48f, 0f)),
-            new Joint(HumanBodyBones.RightFoot, HumanBodyBones.RightLowerLeg, new Vector3(0.09f, 0.08f, 0f)),
+            new Joint(HumanBodyBones.RightFoot, HumanBodyBones.RightLowerLeg, new Vector3(0.09f, AnkleHeight, 0f)),
             new Joint(HumanBodyBones.RightToes, HumanBodyBones.RightFoot, new Vector3(0.09f, 0.02f, 0.12f)),
         };
 

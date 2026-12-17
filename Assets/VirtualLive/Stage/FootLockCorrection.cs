@@ -20,6 +20,7 @@ namespace VirtualLive.Stage
         readonly List<Vrm10Instance> _dead = new List<Vrm10Instance>();
         FootLockSettings _settings = FootLockSettings.Default;
         bool _enabled = true;
+        IFootContact _contact;
 
         public bool Enabled
         {
@@ -28,6 +29,21 @@ namespace VirtualLive.Stage
             {
                 _enabled = value;
                 foreach (var l in _locks.Values) if (l != null) l.Enabled = value;
+            }
+        }
+
+        /// <summary>
+        /// Where each lock reads foot contact (<see cref="FootLock.Contact"/>). The stage sets its
+        /// retargeter's <see cref="SourceFootContact"/>, so both avatars plant the same feet at the same
+        /// time (#206). Null judges each avatar on its own.
+        /// </summary>
+        public IFootContact Contact
+        {
+            get => _contact;
+            set
+            {
+                _contact = value;
+                foreach (var l in _locks.Values) if (l != null) l.Contact = value;
             }
         }
 
@@ -87,7 +103,7 @@ namespace VirtualLive.Stage
                 Debug.LogWarning($"[FootLock] {instance.name} has no leg bones; its feet are not locked.");
                 return null;
             }
-            return new FootLock(instance.transform, hips, left, right) { Enabled = _enabled, Settings = _settings };
+            return new FootLock(instance.transform, hips, left, right) { Enabled = _enabled, Settings = _settings, Contact = _contact };
 
             FootLock.Leg Leg(HumanBodyBones upper, HumanBodyBones lower, HumanBodyBones foot)
             {
@@ -99,6 +115,21 @@ namespace VirtualLive.Stage
             }
 
             Transform Real(HumanBodyBones bone) => rig.Bones.TryGetValue(bone, out var b) ? b.ControlTarget : null;
+        }
+
+        /// <summary>
+        /// An avatar's <see cref="AvatarCalibration"/> from the T-pose it was loaded in (UniVRM's control
+        /// rig records it), in its root's space. Invalid without a control rig, hips or feet.
+        /// </summary>
+        public static AvatarCalibration Calibrate(Vrm10Instance instance)
+        {
+            var rig = instance != null ? instance.Runtime?.ControlRig : null;
+            if (rig == null ||
+                !rig.Bones.TryGetValue(HumanBodyBones.Hips, out var hips) ||
+                !rig.Bones.TryGetValue(HumanBodyBones.LeftFoot, out var left) ||
+                !rig.Bones.TryGetValue(HumanBodyBones.RightFoot, out var right)) return default;
+            return new AvatarCalibration(hips.InitialTargetGlobalPosition.y,
+                0.5f * (left.InitialTargetGlobalPosition.y + right.InitialTargetGlobalPosition.y));
         }
 
         // 무대를 다시 만들어 파괴된 아바타의 잠금을 버린다(새 아바타를 만날 때만, 프레임마다 아님).

@@ -36,9 +36,6 @@ namespace VirtualLive.Tests
         const uint ClipFrames = 1901; // 짧은 클립의 프레임 수. 송신기의 바퀴 경계는 이 배수다
         const int MinContactTicks = 3;
 
-        // 땅에 닿은 틱을 정하는 기준(결함 없음, 고정 끔 재생). 고정의 판정 기본값과 같다.
-        const float ContactHeight = FootLockSettings.DefaultContactHeight;
-        const float ContactSpeed = FootLockSettings.DefaultContactSpeed;
 
         // 렌더 구간(결함 없음 녹화의 틱 640~759, 시퀀스 4340~4459). 고정 끔일 때 땅에 닿은 발이 가장 많이 미끄러지는 4초다.
         public const int RenderFirstTick = 640;
@@ -123,8 +120,11 @@ namespace VirtualLive.Tests
             public bool Locked;
             public Vector3[][] Ankles; // 루트 공간, 미터
             public bool[][] Planted;
+            public float[][] Weight;
             public float[][] HipsDrop;
             public bool[] Filled;
+            public bool[][] SourcePlanted; // [틱][발(왼 0, 오른 1)]: 원본 판정(#206)
+            public float[][] SourceHeight, SourceSpeed; // 원본 다리 길이 단위
         }
 
         IEnumerator Play(StageBootstrap bootstrap, PlayModeTestSupport.SteppedSource source, Dictionary<uint, MotionFrame> frames, ManifestJson m,
@@ -139,8 +139,15 @@ namespace VirtualLive.Tests
             run.Locked = locked;
             run.Ankles = new Vector3[m.count][];
             run.Planted = new bool[m.count][];
+            run.Weight = new float[m.count][];
             run.HipsDrop = new float[m.count][];
             run.Filled = new bool[m.count];
+            run.SourcePlanted = new bool[m.count][];
+            run.SourceHeight = new float[m.count][];
+            run.SourceSpeed = new float[m.count][];
+            var contact = bootstrap.Retargeter.FootContact;
+            contact.ResetState();
+            contact.ResetFloor(); // 재생마다 같은 바닥에서 시작한다
             for (var tick = 0; tick < m.count; tick++)
             {
                 var now = tick * TickSeconds;
@@ -157,7 +164,11 @@ namespace VirtualLive.Tests
                 yield return null; // UniVRM이 실제 뼈를 쓰고 발 고정이 고친 뒤
                 run.Ankles[tick] = new Vector3[avatars.Count * 2];
                 run.Planted[tick] = new bool[avatars.Count * 2];
+                run.Weight[tick] = new float[avatars.Count * 2];
                 run.HipsDrop[tick] = new float[avatars.Count];
+                run.SourcePlanted[tick] = new[] { contact.IsPlanted(true), contact.IsPlanted(false) };
+                run.SourceHeight[tick] = new[] { contact.Height(true), contact.Height(false) };
+                run.SourceSpeed[tick] = new[] { contact.Speed(true), contact.Speed(false) };
                 for (var a = 0; a < avatars.Count; a++)
                 {
                     var root = avatars[a].Instance.transform;
@@ -168,6 +179,8 @@ namespace VirtualLive.Tests
                     {
                         run.Planted[tick][a * 2] = footLock.Left.Planted;
                         run.Planted[tick][a * 2 + 1] = footLock.Right.Planted;
+                        run.Weight[tick][a * 2] = footLock.Left.Weight;
+                        run.Weight[tick][a * 2 + 1] = footLock.Right.Weight;
                         run.HipsDrop[tick][a] = footLock.HipsDrop;
                     }
                 }
@@ -233,10 +246,13 @@ namespace VirtualLive.Tests
                 var off = runs.First(r => r.Kind == kind && !r.Locked);
                 var excluded = EventTicks(kind, m, includeBoundary: false);
                 foreach (var t in Enumerable.Range(0, m.count).Where(t => off.Filled[t])) excluded.Add(t);
-                contacts[kind] = FootLockMetrics.ContactSegments(off.Ankles, rest, (float)TickSeconds, ContactHeight, ContactSpeed,
-                    MinContactTicks, excluded);
+                contacts[kind] = FootLockMetrics.SourceContactSegments(off.SourcePlanted, avatars.Count, MinContactTicks, excluded);
             }
             var rows = new List<FootLockMetrics.Row>();
+            var maxDrop = bootstrap.FootLockSettings.MaxHipsDrop;
+            // 바퀴 경계의 엉덩이 점프 틱은 튐에서 뺀다. 무대가 그 틱에 카메라를 컷한다(#205).
+            var jumps = new HashSet<int>();
+            for (var b = (m.start / ClipFrames + 1) * ClipFrames; b < m.start + m.count; b += ClipFrames) jumps.Add((int)(b - m.start));
             foreach (var run in runs)
             {
                 var contact = contacts[run.Kind];
@@ -244,12 +260,14 @@ namespace VirtualLive.Tests
                 foreach (var t in Enumerable.Range(0, m.count).Where(t => run.Filled[t])) events.Add(t);
                 for (var a = 0; a < avatars.Count; a++)
                 {
-                    var row = FootLockMetrics.Measure(run.Ankles, contact, rest, a, (float)TickSeconds, events);
+                    var row = FootLockMetrics.Measure(run.Ankles, contact, rest, a, (float)TickSeconds, events, skipSteps: jumps);
                     row.Avatar = avatars[a].Spec.Name;
                     row.Fault = KindNames[run.Kind];
                     row.Locked = run.Locked;
                     row.MaxHipsDrop = run.HipsDrop.Max(d => d[a]);
                     row.PlantedShare = run.Planted.Average(p => (p[a * 2] ? 0.5f : 0f) + (p[a * 2 + 1] ? 0.5f : 0f));
+                    row.LockedMax = LockedMax(run, rest, a);
+                    row.HipsCapShare = run.HipsDrop.Average(d => d[a] >= maxDrop - 1e-4f ? 1f : 0f);
                     row.FilledTicks = run.Filled.Count(f => f);
                     row.EventTicks = events.Count;
                     rows.Add(row);
@@ -257,7 +275,9 @@ namespace VirtualLive.Tests
                 }
             }
 
-            File.WriteAllText(Path.Combine(OutputDir, "results.md"), Markdown(m, avatars, contacts, rows));
+            var sourceShares = runs.Where(r => r.Locked).ToDictionary(r => r.Kind,
+                r => r.SourcePlanted.Average(p => (p[0] ? 0.5f : 0f) + (p[1] ? 0.5f : 0f)));
+            File.WriteAllText(Path.Combine(OutputDir, "results.md"), Markdown(m, avatars, contacts, rows, sourceShares));
             File.WriteAllText(Path.Combine(OutputDir, "results.csv"), Csv(rows));
             Debug.Log("[FootLockComparison] wrote " + Path.Combine(OutputDir, "results.md"));
 
@@ -270,6 +290,23 @@ namespace VirtualLive.Tests
                 Assert.That(on.EventMaxStep, Is.LessThan(off.EventMaxStep + 0.02f), $"{on.Avatar} {on.Fault}: step at faults and boundary");
                 Assert.That(on.MaxStep, Is.LessThan(off.MaxStep + 0.02f), $"{on.Avatar} {on.Fault}: step");
             }
+        }
+
+        // 고정이 다 들어간(가중치 1) 틱에서 발목 높이 − 기준 높이의 최대. 메운 틱은 뺀다.
+        static float LockedMax(Run run, float[] rest, int avatar)
+        {
+            var max = float.NaN;
+            for (var t = 0; t < run.Ankles.Length; t++)
+            {
+                if (run.Filled[t]) continue;
+                for (var f = avatar * 2; f < avatar * 2 + 2; f++)
+                {
+                    if (!run.Planted[t][f] || run.Weight[t][f] < 1f) continue;
+                    var h = run.Ankles[t][f].y - rest[f];
+                    if (float.IsNaN(max) || h > max) max = h;
+                }
+            }
+            return max;
         }
 
         // Evidence: 결함 없음 녹화의 같은 틱을 끔/켬으로 발이 보이는 낮은 카메라에서 그린다.
@@ -315,7 +352,7 @@ namespace VirtualLive.Tests
         static void WriteTicks(Run run, IReadOnlyList<StageAvatar> avatars)
         {
             var sb = new StringBuilder();
-            sb.Append("tick,filled");
+            sb.Append("tick,filled,src_l_planted,src_l_height,src_l_speed,src_r_planted,src_r_height,src_r_speed");
             foreach (var a in avatars)
             {
                 foreach (var f in new[] { "l", "r" })
@@ -326,6 +363,9 @@ namespace VirtualLive.Tests
             for (var t = 0; t < run.Ankles.Length; t++)
             {
                 sb.Append(t.ToString(CultureInfo.InvariantCulture)).Append(',').Append(run.Filled[t] ? 1 : 0);
+                for (var f = 0; f < 2; f++)
+                    sb.Append(string.Format(CultureInfo.InvariantCulture, ",{0},{1:0.00000},{2:0.00000}", run.SourcePlanted[t][f] ? 1 : 0,
+                        run.SourceHeight[t][f], run.SourceSpeed[t][f]));
                 for (var a = 0; a < avatars.Count; a++)
                 {
                     for (var f = 0; f < 2; f++)
@@ -345,7 +385,7 @@ namespace VirtualLive.Tests
             float.IsNaN(meters) ? "—" : (meters * 100f).ToString(format, CultureInfo.InvariantCulture);
 
         static string Markdown(ManifestJson m, IReadOnlyList<StageAvatar> avatars, Dictionary<string, FootLockMetrics.Contact> contacts,
-            IReadOnlyList<FootLockMetrics.Row> rows)
+            IReadOnlyList<FootLockMetrics.Row> rows, Dictionary<string, float> sourceShares)
         {
             var sb = new StringBuilder();
             sb.AppendLine($"실행 라벨: {(string.IsNullOrEmpty(m.label) ? "(라벨 없음)" : m.label)}");
@@ -357,30 +397,37 @@ namespace VirtualLive.Tests
                 string.Join(", ", avatars.Select(a => a.Spec.FileName))));
             sb.AppendLine();
             sb.AppendLine(string.Format(CultureInfo.InvariantCulture,
-                "땅에 닿은 틱: 같은 입력을 고정 끔으로 재생했을 때 발목이 기준(T자세) 높이 + {0} cm 아래이고 수평 속도가 {1} m/s 아래인 틱이 " +
-                "{2}틱 이상 이어진 구간. 메운 틱과 끊김·가림에서 돌아온 뒤 {3}틱은 뺀다. 끔과 켬을 같은 틱에서 잰다. " +
-                "결함·경계 뒤 최대 이동은 메운 틱, 돌아온 뒤 {3}틱, 바퀴 경계(시퀀스 {4}의 배수) 뒤 {5}틱에서 잰다.",
-                ContactHeight * 100f, ContactSpeed, MinContactTicks, ReturnTicks, ClipFrames, BoundaryTicks));
+                "땅에 닿은 틱: 같은 입력을 고정 끔으로 재생했을 때 원본 판정(`SourceFootContact`, #206)이 디딘 틱이 " +
+                "{0}틱 이상 이어진 구간. 두 아바타에 같은 틱을 쓴다. 메운 틱과 끊김·가림에서 돌아온 뒤 {1}틱은 뺀다. 끔과 켬을 같은 틱에서 잰다. " +
+                "튐(틱 최대 이동)에서 바퀴 경계의 엉덩이 점프 틱은 뺀다(무대가 그 틱에 컷한다, #205). " +
+                "결함·경계 뒤 최대 이동은 메운 틱, 돌아온 뒤 {1}틱, 바퀴 경계(시퀀스 {2}의 배수) 뒤 {3}틱에서 잰다.",
+                MinContactTicks, ReturnTicks, ClipFrames, BoundaryTicks));
             sb.AppendLine();
             foreach (var kv in contacts)
                 sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "- {0}: 발 4개 합쳐 {1}구간, {2}틱(발마다 평균 {3:0}%)",
                     KindNames[kv.Key], kv.Value.SegmentCount, kv.Value.TickCount, 100f * kv.Value.TickCount / (kv.Value.Feet * m.count)));
             sb.AppendLine();
-            sb.AppendLine("| 결함 | 아바타 | 발 고정 | 미끄러짐 (cm/s) | 구간 최대 미끄러짐 (cm) | 발목 높이 중앙값 (cm) | 최저 (cm) | 최고 (cm) | 틱 최대 이동 (cm) | 결함·경계 뒤 최대 이동 (cm) | 엉덩이 최대 내림 (cm) | 고정 비율 |");
-            sb.AppendLine("| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |");
+            sb.AppendLine("고정 비율은 발 고정이 디딘 틱의 몫(발 둘의 평균)이다. 원본 디딤 비율: " + string.Join(", ",
+                sourceShares.Select(kv => $"{KindNames[kv.Key]} {kv.Value * 100f:0}%")) + ". 고정 중 최고는 고정이 다 들어간(가중치 1) 틱의 " +
+                "발목 높이 − 기준 높이 최대, 상한 도달은 엉덩이 내림이 상한(5 cm)인 틱의 몫이다.");
+            sb.AppendLine();
+            sb.AppendLine("| 결함 | 아바타 | 발 고정 | 미끄러짐 (cm/s) | 구간 최대 미끄러짐 (cm) | 발목 높이 중앙값 (cm) | 최저 (cm) | 최고 (cm) | 틱 최대 이동 (cm) | 결함·경계 뒤 최대 이동 (cm) | 엉덩이 최대 내림 (cm) | 고정 비율 | 고정 중 최고 (cm) | 상한 도달 |");
+            sb.AppendLine("| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |");
             foreach (var r in rows)
-                sb.AppendLine($"| {r.Fault} | {r.Avatar} | {(r.Locked ? "켬" : "끔")} | {Cm(r.SlideSpeed)} | {Cm(r.MaxSegmentSlide)} | {Cm(r.HeightMedian, "+0.0;-0.0")} | {Cm(r.HeightMin, "+0.0;-0.0")} | {Cm(r.HeightMax, "+0.0;-0.0")} | {Cm(r.MaxStep)} | {Cm(r.EventMaxStep)} | {Cm(r.MaxHipsDrop)} | {(r.Locked ? (r.PlantedShare * 100f).ToString("0", CultureInfo.InvariantCulture) + "%" : "—")} |");
+                sb.AppendLine($"| {r.Fault} | {r.Avatar} | {(r.Locked ? "켬" : "끔")} | {Cm(r.SlideSpeed)} | {Cm(r.MaxSegmentSlide)} | {Cm(r.HeightMedian, "+0.0;-0.0")} | {Cm(r.HeightMin, "+0.0;-0.0")} | {Cm(r.HeightMax, "+0.0;-0.0")} | {Cm(r.MaxStep)} | {Cm(r.EventMaxStep)} | {Cm(r.MaxHipsDrop)} | {Pct(r.Locked, r.PlantedShare)} | {(r.Locked ? Cm(r.LockedMax, "+0.0;-0.0") : "—")} | {Pct(r.Locked, r.HipsCapShare)} |");
             return sb.ToString();
         }
+
+        static string Pct(bool on, float share) => on ? (share * 100f).ToString("0", CultureInfo.InvariantCulture) + "%" : "—";
 
         static string Csv(IEnumerable<FootLockMetrics.Row> rows)
         {
             var sb = new StringBuilder();
-            sb.AppendLine("fault,avatar,locked,slide_m_per_s,max_segment_slide_m,height_median_m,height_min_m,height_max_m,max_step_m,event_max_step_m,max_hips_drop_m,planted_share,filled_ticks,event_ticks");
+            sb.AppendLine("fault,avatar,locked,slide_m_per_s,max_segment_slide_m,height_median_m,height_min_m,height_max_m,max_step_m,event_max_step_m,max_hips_drop_m,planted_share,locked_max_m,hips_cap_share,filled_ticks,event_ticks");
             foreach (var r in rows)
                 sb.AppendLine(string.Join(",", r.Fault, r.Avatar, r.Locked ? "on" : "off",
                     F(r.SlideSpeed), F(r.MaxSegmentSlide), F(r.HeightMedian), F(r.HeightMin), F(r.HeightMax), F(r.MaxStep),
-                    F(r.EventMaxStep), F(r.MaxHipsDrop), F(r.PlantedShare), r.FilledTicks.ToString(CultureInfo.InvariantCulture),
+                    F(r.EventMaxStep), F(r.MaxHipsDrop), F(r.PlantedShare), F(r.LockedMax), F(r.HipsCapShare), r.FilledTicks.ToString(CultureInfo.InvariantCulture),
                     r.EventTicks.ToString(CultureInfo.InvariantCulture)));
             return sb.ToString();
 
@@ -425,6 +472,7 @@ namespace VirtualLive.Tests
             public string Fault, Avatar;
             public bool Locked;
             public float SlideSpeed, MaxSegmentSlide, HeightMedian, HeightMin, HeightMax, MaxStep, EventMaxStep, MaxHipsDrop, PlantedShare;
+            public float LockedMax = float.NaN, HipsCapShare;
             public int FilledTicks, EventTicks;
 
             public override string ToString() => string.Format(CultureInfo.InvariantCulture,
@@ -432,6 +480,30 @@ namespace VirtualLive.Tests
                 "max step {8:0.0} cm, at faults/boundary {9:0.0} cm, hips drop {10:0.0} cm, planted {11:0}%",
                 Fault, Avatar, Locked ? "on" : "off", SlideSpeed * 100f, MaxSegmentSlide * 100f, HeightMedian * 100f, HeightMin * 100f,
                 HeightMax * 100f, MaxStep * 100f, EventMaxStep * 100f, MaxHipsDrop * 100f, PlantedShare * 100f);
+        }
+
+        /// <summary>
+        /// 원본 판정(#206)으로 땅에 닿은 구간: 원본 발이 디딘 틱이 <paramref name="minTicks"/> 이상 이어진 곳. 두 아바타에 같은
+        /// 틱을 쓴다(칸 a × 2 + f는 원본 발 f). <paramref name="excluded"/> 틱은 닿지 않은 것으로 본다.
+        /// </summary>
+        public static Contact SourceContactSegments(IReadOnlyList<bool[]> planted, int avatars, int minTicks, ICollection<int> excluded = null)
+        {
+            var contact = new Contact { Feet = avatars * 2 };
+            for (var f = 0; f < contact.Feet; f++)
+            {
+                var first = -1;
+                for (var t = 0; t <= planted.Count; t++)
+                {
+                    var on = t < planted.Count && planted[t][f % 2] && (excluded == null || !excluded.Contains(t));
+                    if (on && first < 0) first = t;
+                    if (!on && first >= 0)
+                    {
+                        if (t - first >= minTicks) contact.Segments.Add((f, first, t - 1));
+                        first = -1;
+                    }
+                }
+            }
+            return contact;
         }
 
         /// <summary>
@@ -476,7 +548,7 @@ namespace VirtualLive.Tests
         /// 이웃 틱 사이 발목 이동의 최대(전체, <paramref name="events"/> 틱만).
         /// </summary>
         public static Row Measure(IReadOnlyList<Vector3[]> ankles, Contact contact, float[] rest, int avatar, float dt,
-            ICollection<int> events, int feetPerAvatar = 2)
+            ICollection<int> events, int feetPerAvatar = 2, ICollection<int> skipSteps = null)
         {
             var row = new Row();
             var path = 0f;
@@ -498,6 +570,7 @@ namespace VirtualLive.Tests
                 }
                 for (var t = 1; t < ankles.Count; t++)
                 {
+                    if (skipSteps != null && skipSteps.Contains(t)) continue;
                     var step = (ankles[t][f] - ankles[t - 1][f]).magnitude;
                     row.MaxStep = Mathf.Max(row.MaxStep, step);
                     if (events.Contains(t)) row.EventMaxStep = Mathf.Max(row.EventMaxStep, step);

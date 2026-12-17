@@ -190,7 +190,10 @@ namespace VirtualLive.Stage
         }
 
         /// <summary>The stage's foot lock (the default correction), to read its state.</summary>
-        public FootLockCorrection FootLock => _footLock ??= new FootLockCorrection { Enabled = lockFeet, Settings = footLock };
+        public FootLockCorrection FootLock => _footLock ??= new FootLockCorrection
+        {
+            Enabled = lockFeet, Settings = footLock, Contact = Retargeter.FootContact, // 디딤은 원본에서 정한다(#206)
+        };
 
         /// <summary>
         /// The per-avatar correction run after UniVRM writes the real bones and before the cameras
@@ -386,7 +389,11 @@ namespace VirtualLive.Stage
                 // 컨트롤 리그로 바뀌고, UniVRM이 LateUpdate에서 그 자세를 실제 뼈로 옮긴다.
                 _ = avatar.Instance.Runtime;
                 var animator = avatar.Instance.GetComponent<Animator>();
-                if (!retargeter.AddTarget(animator, avatar.Instance.transform))
+                // 캐릭터별 보정(#206): 불러온 T자세의 엉덩이·발목 높이로 한 번 정한다.
+                var calibration = FootLockCorrection.Calibrate(avatar.Instance);
+                if (!calibration.IsValid)
+                    Debug.LogWarning($"[Stage] {avatar.Spec.Name} has no T-pose legs to calibrate; its hips follow the human scale.");
+                if (!retargeter.AddTarget(animator, avatar.Instance.transform, calibration))
                     Debug.LogWarning($"[Stage] {avatar.Spec.Name} has no humanoid animator; it will not dance.");
                 if (!face.AddTarget(avatar.Instance))
                     Debug.LogWarning($"[Stage] {avatar.Spec.Name} has no VRM runtime; its face will not move.");
