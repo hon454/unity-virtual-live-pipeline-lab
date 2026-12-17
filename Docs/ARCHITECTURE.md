@@ -9,7 +9,7 @@ flowchart LR
     subgraph Sources["입력 (별도 프로세스)"]
         Rec["녹화 모캡 송신기<br/>BVH · 결함 주입"]
         Xs["MVN 형식 송신기<br/>녹화 클립"]
-        Cam["웹캠 추적기<br/>얼굴 · 상체 (계획)"]
+        Cam["웹캠 추적기<br/>얼굴 · 상체"]
     end
     subgraph Unity["Unity 제작 툴"]
         Ad["입력 어댑터<br/>IMotionSource"] --> Std["표준 모션 프레임"]
@@ -25,7 +25,7 @@ flowchart LR
     Rec -- "UDP 39600" --> Ad
     Console -- "UDP 39601<br/>결함 제어" --> Rec
     Xs -- "UDP 9763" --> Ad
-    Cam -- UDP --> Ad
+    Cam -- "UDP 39700" --> Ad
     Out -- Syphon --> OBS["OBS"]
 ```
 
@@ -42,7 +42,7 @@ flowchart LR
 | `Assets/Avatars/` | 아바타. `Downloaded/`는 받는 샘플(커밋 안 함) | 있음 |
 | `Assets/Photon/` | Photon Fusion SDK(커밋 안 함, 설정 파일만 커밋) | 있음 |
 | `MotionData/` | 커밋하는 모캡 클립과 출처 | 있음 |
-| `Tools/` | Python 송신기와 추적기, 받는 스크립트, SDK 가져오기. 테스트는 `Tools/tests/` | BVH 송신기와 결함 단계(`sender_faults.py`), 같은 클립을 MVN 형식과 VMC 형식으로 보내는 송신기(`mvn_udp_sender.py`, `vmc_udp_sender.py`, T자세 표는 `humanoid_pose.py` 한곳), 결함 켜기·끄기 제어 입력(`sender_control.py`), 데모 실행기(`run_demo.py`), 수신 확인 스크립트, 받는 스크립트, 테스트용 녹화 묶음 스크립트, 결함 비교 녹화와 비교 표 실행기(`make_fault_recordings.py`, `compare_cleanup.py`), 클린업 지연 측정기(`measure_cleanup_latency.py`) 있음. 추적기 (계획) |
+| `Tools/` | Python 송신기와 추적기, 받는 스크립트, SDK 가져오기. 테스트는 `Tools/tests/` | BVH 송신기와 결함 단계(`sender_faults.py`), 같은 클립을 MVN 형식과 VMC 형식으로 보내는 송신기(`mvn_udp_sender.py`, `vmc_udp_sender.py`, T자세 표는 `humanoid_pose.py` 한곳), 결함 켜기·끄기 제어 입력(`sender_control.py`), 데모 실행기(`run_demo.py`), 수신 확인 스크립트, 받는 스크립트, 테스트용 녹화 묶음 스크립트, 결함 비교 녹화와 비교 표 실행기(`make_fault_recordings.py`, `compare_cleanup.py`), 클린업 지연 측정기(`measure_cleanup_latency.py`), 웹캠 추적기(`webcam_tracker.py`, 코덱 `webcam_stream.py`, 모델 받기 `fetch_webcam_models.py`, 전용 가상 환경 `webcam/`) 있음 |
 | `Docs/` | 문서. 지도는 [AGENTS.md](../AGENTS.md) | 있음 |
 
 어셈블리는 `VirtualLive.<영역>`으로 이름 짓고 영역은 [writing.md](Guides/writing.md) "scope"를 따른다. 표준 데이터 형식을 담는 `VirtualLive.Input` 어셈블리는 다른 영역 어셈블리를 참조하지 않는다. `VirtualLive.Cleanup`은 `VirtualLive.Input`만 참조한다. `VirtualLive.Retarget`은 `VirtualLive.Input`과 `VirtualLive.Cleanup`만 참조하고 UniVRM을 모른다. `VirtualLive.Stage`가 셋을 참조해 무대에서 잇는다. `VirtualLive.Output`은 `Input`, `Retarget`, `Stage`와 KlakSyphon을 참조하고, 무대 코드는 송출을 모른다. `VirtualLive.Console`은 `Input`, `Stage`, `Output`과 Input System을 참조하고, 무대와 송출 코드는 콘솔을 모른다.
@@ -209,6 +209,32 @@ BVH 송신기(`Tools/bvh_udp_sender.py`)가 채우는 값:
 - 결함 구간은 끝날 때마다 JSON 한 줄로 남는다(표준 출력에 `fault ` 머리, `--fault-log` 파일). 첫 줄은 시드와 결함 설정이고, 구간 줄은 종류, 관절(떨림이면 세기 `degrees`도), 첫·마지막 시퀀스(양 끝 포함), 프레임 수, 첫·마지막 프레임을 처리한 송신 기기 벽시계(t0과 같은 시계, 마이크로초)다. 결함 비교 표([measurement.md](Guides/measurement.md) "결함 비교")가 이 로그를 쓴다.
 - 결함 켜기·끄기(#94): `--control-port P`를 주면 송신기가 127.0.0.1:P(UDP)에서 제어 명령을 받는다(`Tools/sender_control.py`). 데이터그램 하나가 ASCII 명령 한 줄이다: `vlfc1 status`, `vlfc1 set KIND 0|1`(KIND는 `dropout`, `occlusion`, `jitter`). 응답은 보낸 주소로 `vlfc1 state dropout=1 occlusion=0 jitter=1 seq=N`(N은 다음에 만들 프레임의 시퀀스)이나 `vlfc1 error …` 한 줄이다. 송신기는 프레임을 만들기 직전에만 블록하지 않고 읽으므로(`Sender.control.poll`) 켜고 끄기는 늘 프레임 경계에서 일어나고 프레임 일정을 흔들지 않는다. `--start`로 건너뛰는 동안은 읽지 않는다. 제어 입력을 켜면 명령줄에서 주지 않은 종류도 기본 세기(끊김 `0.05:1.0`, 가림 `left-arm:0.15:1.5`, 떨림 `all:3:0.3:2.0`, 결함 비교와 같다)로 만들어 꺼 둔 채 시작하고, 명령줄에서 준 종류는 그 세기로 켜 둔다. 꺼진 단계도 난수를 켜졌을 때와 똑같이 뽑고 결과만 싣지 않는다. 그래서 결함 위치는 켜고 끈 이력과 상관없이 프레임 순번으로 정해지고, 같은 시드에서 같은 시퀀스에 켜고 끄면 출력이 바이트까지 같다. 끈 동안의 프레임은 그 결함이 없는 출력, 켠 동안은 늘 켠 출력과 같다(`test_sender_control.py`). 결함 로그의 설정 줄에 `control`(포트와 시작 상태)이 붙고, 바꿀 때마다 `{"type": "control", "kind", "enabled", "sequence", "micros"}` 줄이 남는다. `--control-port`가 없으면 결함 단계와 출력은 이전과 같다.
 
+웹캠 추적기(`Tools/webcam_tracker.py`, #166)는 joint stream이 아니라 자기 형식(webcam stream, 버전 1)을 보낸다. MediaPipe Tasks의 Face Landmarker와 Pose Landmarker가 낸 값을 그대로 담고, 점 → 뼈 매핑과 좌표계 변환은 웹캠 어댑터(계획, 이슈 #168)가 한다(ADR-0001 결정 1). 코덱은 Python이 `Tools/webcam_stream.py`다. 리틀 엔디언, 문자열은 길이 1바이트 + UTF-8, 기본 포트는 UDP 39700(가안)이다. 프레임마다 패킷 하나이고 머리가 없다(뼈대 패킷 같은 것이 없다).
+
+| 바이트 | 형식 | 값 |
+| --- | --- | --- |
+| 4 | ASCII | 매직 `VLWC` |
+| 1 | uint8 | 버전 `1`. 다르면 버린다 |
+| 1 | uint8 | 표시: `0x01` 몸 있음, `0x02` 얼굴 있음. 다른 비트가 켜져 있으면 버린다 |
+| 1 + n | 문자열 | 소스 ID, 1\~64바이트(기본 `webcam`) |
+| 4 | uint32 | 시퀀스. 추적기가 읽은 카메라 프레임마다 1씩 는다 |
+| 8 | uint64 | t0, 카메라 프레임 읽기가 끝난 때의 송신 기기 벽시계 마이크로초 |
+| 1 | uint8 | 몸 점 수. 몸이 있으면 33, 없으면 0 |
+| 점마다 20 | float32 × 5 | 세계 좌표 x, y, z(미터, 두 엉덩이 가운데 원점, x 화면 오른쪽, y 아래, z 화면 안쪽), visibility, presence(0\~1). MediaPipe 그대로 |
+| 1 | uint8 | 블렌드셰이프 수. 얼굴이 있으면 52, 없으면 0 |
+| 얼굴이 있으면 208 | float32 × 52 | 블렌드셰이프 값(0\~1), 아래 고정 순서 |
+| 얼굴이 있으면 64 | float32 × 16 | 얼굴 변환 행렬 4×4, 행 우선(m00, m01, …, m33). MediaPipe 그대로 |
+
+- 몸 점 순서는 MediaPipe `PoseLandmark` 순서다: 0 `nose`, 1\~6 눈(`left_eye_inner`, `left_eye`, `left_eye_outer`, 오른쪽 셋), 7·8 귀, 9·10 입, 11·12 어깨, 13·14 팔꿈치, 15·16 손목, 17·18 새끼, 19·20 검지, 21·22 엄지, 23·24 엉덩이, 25·26 무릎, 27·28 발목, 29·30 뒤꿈치, 31·32 발끝(짝마다 앞 번호가 `left`). 목록은 `webcam_stream.LANDMARK_NAMES`에 있다.
+- 블렌드셰이프 순서는 Face Landmarker 블렌드셰이프 모델의 출력 순서(MediaPipe 1.4.0 `Blendshapes`)다: `_neutral`, 그다음 ARKit 이름 51개를 알파벳 순으로(`browDownLeft` … `noseSneerRight`). `tongueOut`은 없다. 목록은 `webcam_stream.BLENDSHAPE_NAMES`에 있다. 패킷에 이름표를 싣지 않는 것은 이름 52개가 약 700바이트라 MTU 하나를 넘기 때문이다. 추적기는 모델이 낸 이름으로 자리를 찾아 쓰므로(목록에 없는 이름은 버리고 내지 않은 이름은 0) 모델 출력 순서가 바뀌어도 패킷 순서는 같다. 순서를 바꾸려면 버전을 올린다.
+- 왼쪽·오른쪽은 화면 속 사람 기준이다(MediaPipe 그대로, 영상을 뒤집지 않는다). 사람이 카메라를 보고 서면 그 사람의 `left_*` 점이 화면 오른쪽(x > 0)이다.
+- 사람이 없거나 얼굴이 없는 프레임도 보낸다. 없는 쪽은 표시 비트가 꺼지고 개수가 0이며 값이 없다. 몸과 얼굴이 모두 있으면 959바이트(소스 ID `webcam`), 소스 ID 64바이트여도 1017바이트라 MTU 하나(1400바이트) 안이다.
+- 표시와 개수가 맞지 않거나, 길이가 맞지 않거나(남는 바이트 포함), 머리가 틀린 패킷은 버린다. 좌표가 유한하지 않거나 visibility·presence가 비어 있을 수 있다: 추적기는 비어 있는 visibility·presence만 0으로 쓰고 나머지는 거르지 않는다(어댑터가 거른다). 점 좌표가 비어 있으면 NaN이다.
+- 추론은 CPU 위임, VIDEO 모드(프레임마다 동기 호출)다. 사람과 얼굴은 하나씩만 잡는다(`num_poses`, `num_faces` 1). 모델은 Face Landmarker(`face_landmarker.task`)와 Pose Landmarker full(`pose_landmarker_full.task`)이고 `Tools/fetch_webcam_models.py`로 받는다([Assets.md](Assets.md) "웹캠 추적기 모델").
+- 웹캠은 실제 입력이라 결함 단계와 `--control-port`가 없다. 표준 출력에 1초마다 `frames N  face F%  body B%  capture->send avg A ms max M ms`를 찍는다. 캡처→보냄은 카메라 읽기가 끝난 때부터 `sendto`가 돌아온 때까지다(색 변환과 두 추론 포함). 카메라, 모델, 패키지가 없으면 이유를 한 줄 찍고 종료 코드 2로 끝난다.
+- 의존 패키지(MediaPipe, OpenCV)는 추적기 전용 가상 환경(`Tools/webcam/.venv`, `Tools/webcam/requirements.txt`)에 둔다(이슈 #21 결정 5 "가"). 추적기 파일은 그 둘을 실행할 때만 불러오므로 `python3 -m unittest discover -s Tools`가 그 둘 없이 돈다.
+- 어댑터 확인용 합성 고정값(T자세, 왼팔 들기, 얼굴 없음, 사람 없음)과 그것을 만드는 스크립트가 `Assets/Tests/EditMode/Fixtures/`의 `webcam_*.bytes`, `make_webcam_fixture.py`다. 사람 얼굴이나 녹화에서 나온 값이 아니다.
+
 ## UDP 수신 공통
 
 UDP로 받는 어댑터는 `VirtualLive.Input.Udp`의 `UdpFrameReceiver<TFrame>`(`Udp/UdpFrameReceiver.cs`) 위에 패킷 해석만 더한다. 이 타입은 패킷 형식을 모른다(#59). 새 UDP 어댑터는 이 파일을 고치지 않고 처리기와 변환만 쓴다.
@@ -294,6 +320,7 @@ PR 검증과 마일스톤 검토의 기준이다. 어기는 PR은 반려한다.
 | 입력 프로세스 → Unity | UDP joint stream(위 "UDP 패킷", 기본 39600), [ADR-0001](Decisions/0001-motion-input-wire-format.md) | 코덱·BVH 송신기·BVH 어댑터 있음 |
 | 입력 프로세스 → Unity(MVN 형식) | UDP MVN 실시간 스트림 자세 메시지 02(`MXTP02`, big-endian, 분절 23개 × 32바이트, 기본 9763). 같은 녹화 클립을 BVH 송신기의 결함 단계 뒤에서 이 형식으로 바꾼다. 송신 쪽 매핑과 축 가정은 `Tools/mvn_udp_sender.py` 머리 설명, 받는 쪽은 아래 "MVN 어댑터" | `Tools/mvn_udp_sender.py`, `Tools/mvn_stream.py`, `Tools/mvn_receive.py`, MVN 어댑터(아래 "MVN 어댑터"), 무대 연결(`run_demo.py --input mvn`, 위 "운영자 콘솔"의 입력 고르기) 있음 |
 | 입력 프로세스 → Unity(VMC 형식) | OSC 1.0 over UDP(기본 39539). 프레임마다 `/VMC/Ext/OK 1`, `/VMC/Ext/T`, `/VMC/Ext/Root/Pos`, 뼈마다 `/VMC/Ext/Bone/Pos`(`HumanBodyBones` 이름, Unity 좌표계 정규화 로컬 회전)를 1500바이트 이하 번들 여러 개로 보낸다. 같은 녹화 클립을 BVH 송신기의 결함 단계 뒤에서 이 형식으로 바꾸고, 가림은 그 뼈의 `Bone/Pos`를 뺀다. 송신 쪽 매핑과 축 가정은 `Tools/vmc_udp_sender.py` 머리 설명 | `Tools/vmc_udp_sender.py`, `Tools/vmc_osc.py`, `Tools/vmc_receive.py`, 교차 고정값(`Tools/make_vmc_fixture.py`), VMC 어댑터(위 "VMC 어댑터", 기본 39539, 받는 주소 기본 루프백) 있음. 무대 연결 (계획, 이슈 #160) |
+| 웹캠 추적기 → Unity | UDP webcam stream(`VLWC`, 버전 1, 위 "UDP 패킷", 기본 39700 가안). MediaPipe Pose Landmarker 세계 좌표 33점과 visibility·presence, Face Landmarker 블렌드셰이프 52개와 얼굴 변환 행렬을 그대로 보낸다. 매핑과 좌표계 변환은 어댑터가 한다 | `Tools/webcam_tracker.py`, `Tools/webcam_stream.py`, `Tools/fetch_webcam_models.py`, 합성 고정값(`Assets/Tests/EditMode/Fixtures/make_webcam_fixture.py`) 있음. 이 맥에서 실제 카메라로 돌리기 (계획, 이슈 #167), 웹캠 어댑터 (계획, 이슈 #168) |
 | 운영자 콘솔 → 녹화 모캡 송신기 | 결함 제어. 루프백 UDP(기본 39601, `--control-port`)에 ASCII 명령 한 줄, 응답 한 줄(위 "UDP 패킷"의 결함 켜기·끄기, "운영자 콘솔"의 결함 칸) | `SenderFaultControl`, `Tools/sender_control.py` 있음 |
 | Unity → OBS | Syphon(KlakSyphon), 무대 카메라만(아래 "송출") | `StageOutput` 있음. 같은 프로세스의 Syphon 클라이언트로 받는 테스트 있음 |
 | 무대 클라이언트 ↔ 원격 클라이언트(같은 맥, Photon 클라우드 경유) | Photon Fusion 2, 포즈 패킷 직접 설계 | (계획) |
