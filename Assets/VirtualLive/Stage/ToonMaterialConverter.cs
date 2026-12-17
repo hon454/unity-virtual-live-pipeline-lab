@@ -10,7 +10,8 @@ namespace VirtualLive.Stage
     // - 그림자 경계: MToon의 밝은 몫 linearstep(-1 + toony, 1 - toony, N·L + shift)를 UTS의 half Lambert
     //   h = 0.5 N·L + 0.5에 대한 Step·Feather로 바꾼다. 주광에서는 두 식이 같은 값을 낸다(EditMode 테스트).
     // - 외곽선: MToon 월드 단위(미터)를 UTS 법선 방향 외곽선(_Outline_Width, 1/1000 단위)으로. 화면 단위는 근사.
-    // - 림: fresnel 지수를 UTS RimLight_Power로(지수 8 → 0, 1 → 1). lift와 림 텍스처는 옮기지 않는다.
+    // - 림: 불투명·컷아웃 재질은 무대 림 조명 두 색을 UTS 림 둘(주광 쪽, 반대쪽)로 그린다(#134, 아래 StageRim).
+    //   반투명 재질(눈)은 MToon fresnel 지수를 UTS RimLight_Power로 옮긴다(지수 8 → 0, 1 → 1). lift와 림 텍스처는 옮기지 않는다.
     // - MToon에 없는 값은 무대 기준값(아래 상수)을 쓴다.
     // 셰이더를 찾지 못하면 재질을 MToon10 그대로 두고 false를 돌려준다.
     public static class ToonMaterialConverter
@@ -27,6 +28,24 @@ namespace VirtualLive.Stage
         public const float SecondShadeStep = 0f;
         // 빛 상한(_Is_Filter_LightColor): 주광 색을 1로 자른다. 얼굴과 흰 옷이 하얗게 날아가지 않게 하는 이유라 켠다.
         public const bool LimitLightIntensity = true;
+        // 환경광(_GI_Intensity, 0~1)을 끝까지 켠다(#134). UTS는 환경광을 색 텍스처 없이 envColor × 밝기(envColor)로 더해
+        // 무대의 어두운 환경광(StageLayout.AmbientColor, 0.11)에서는 확산 몫이 약 0.03에 그친다. 더해지는 것은 대부분
+        // 스치는 각도의 환경 반사(EnvironmentSmoothness)라 그림자 쪽 윤곽이 조금 들리고, 명암 단계(Step·Feather)는 그대로다.
+        public const float AmbientIntensity = 1f;
+        // UTS 환경광 안의 환경 반사 매끈함(_Smoothness). UTS 기본값을 그대로 적어 둔다. 0이면 환경광이 거의 0이 된다.
+        public const float EnvironmentSmoothness = 0.5f;
+        // 무대 림(#134). 무대의 림 스폿은 UTS에서 명암 단계로만 더해져 윤곽이 서지 않고(빛 상한을 꺼도 화소가 같다),
+        // 그래서 림 조명 두 색에 이 몫을 곱해 셰이더 림으로 그린다. 주광 쪽 윤곽은 RimKeySideColor(RimLightLeft),
+        // 반대쪽은 RimShadowSideColor(RimLightRight). 주광 색을 곱하지 않고, 경계를 흐리지 않는다(툰 림).
+        // 아바타 HDR p99.9가 블룸 임계(선형 1.785) 밑에 남는 만큼이다(StageTests, 1.49 안팎).
+        public const float StageRimShare = 0.6f;
+        public const float StageRimPower = 0.55f;
+        public const float StageRimInsideMask = 0.5f;
+        public static Color StageRimKeySide => Share(StageLayout.RimKeySideColor);
+        public static Color StageRimShadowSide => Share(StageLayout.RimShadowSideColor);
+
+        static Color Share(Color light) =>
+            new Color(light.r * StageRimShare, light.g * StageRimShare, light.b * StageRimShare, 1f);
         // MToon 화면 단위 외곽선을 월드 단위로 옮길 때 쓰는 화면 세로 높이(미터). 무대 구도에서 아바타 한 명 반쯤이다.
         public const float ScreenOutlineReferenceHeight = 2f;
 
@@ -171,6 +190,8 @@ namespace VirtualLive.Stage
             SetEdge(material, edge);
             material.SetFloat("_Set_SystemShadowsToBase", 1f); // MToon도 주광 그림자를 밝은 몫에 곱한다
             material.SetFloat("_Is_Filter_LightColor", LimitLightIntensity ? 1f : 0f);
+            material.SetFloat("_GI_Intensity", AmbientIntensity);
+            material.SetFloat("_Smoothness", EnvironmentSmoothness);
 
             // 노멀 맵
             material.SetTexture("_NormalMap", normalTex);
@@ -181,12 +202,8 @@ namespace VirtualLive.Stage
             material.SetColor("_HighColor", Color.black);
 
             // 림과 matcap
-            var rimOn = rimColor.maxColorComponent > 0f;
-            material.SetFloat("_RimLight", rimOn ? 1f : 0f);
-            material.SetColor("_RimLightColor", rimColor);
-            material.SetFloat("_RimLight_Power", rimPower);
-            material.SetFloat("_RimLight_InsideMask", MinFeather);
-            material.SetFloat("_Is_LightColor_RimLight", rimLit);
+            if (alpha == MToon10AlphaMode.Transparent) SetAuthorRim(material, rimColor, rimPower, rimLit);
+            else SetStageRim(material, rimColor);
             var matcapOn = matcapTex != null && matcapColor.maxColorComponent > 0f;
             material.SetFloat("_MatCap", matcapOn ? 1f : 0f);
             material.SetTexture("_MatCap_Sampler", matcapTex);
@@ -209,6 +226,43 @@ namespace VirtualLive.Stage
             SetOutline(material, outlineWidth, outlineColor, outlineLit);
             material.SetTexture("_Outline_Sampler", outlineTex != null ? outlineTex : Texture2D.whiteTexture);
             return true;
+        }
+
+        // MToon 림을 그대로: 방향 마스크 없이 fresnel 하나.
+        static void SetAuthorRim(Material material, Color rimColor, float rimPower, float rimLit)
+        {
+            material.SetFloat("_RimLight", rimColor.maxColorComponent > 0f ? 1f : 0f);
+            material.SetColor("_RimLightColor", rimColor);
+            material.SetFloat("_RimLight_Power", rimPower);
+            material.SetFloat("_RimLight_InsideMask", MinFeather);
+            material.SetFloat("_RimLight_FeatherOff", 0f);
+            material.SetFloat("_Is_LightColor_RimLight", rimLit);
+            material.SetFloat("_LightDirection_MaskOn", 0f);
+            material.SetFloat("_Add_Antipodean_RimLight", 0f);
+        }
+
+        /// <summary>
+        /// Stage rim: the key-side rim takes <see cref="StageRimKeySide"/> and the far side
+        /// <see cref="StageRimShadowSide"/>, split by the key light's half Lambert. The author's MToon rim
+        /// color stays as a floor per channel (A·C rims are grey 0.07 or off).
+        /// </summary>
+        public static void SetStageRim(Material material, Color authorRimColor)
+        {
+            var key = StageRimKeySide;
+            material.SetFloat("_RimLight", 1f);
+            material.SetColor("_RimLightColor", new Color(
+                Mathf.Max(key.r, authorRimColor.r), Mathf.Max(key.g, authorRimColor.g), Mathf.Max(key.b, authorRimColor.b), 1f));
+            material.SetFloat("_RimLight_Power", StageRimPower);
+            material.SetFloat("_RimLight_InsideMask", StageRimInsideMask);
+            material.SetFloat("_RimLight_FeatherOff", 1f);
+            material.SetFloat("_Is_LightColor_RimLight", 0f);
+            material.SetFloat("_LightDirection_MaskOn", 1f);
+            material.SetFloat("_Tweak_LightDirection_MaskLevel", 0f);
+            material.SetFloat("_Add_Antipodean_RimLight", 1f);
+            material.SetColor("_Ap_RimLightColor", StageRimShadowSide);
+            material.SetFloat("_Ap_RimLight_Power", StageRimPower);
+            material.SetFloat("_Ap_RimLight_FeatherOff", 1f);
+            material.SetFloat("_Is_LightColor_Ap_RimLight", 0f);
         }
 
         static void SetEdge(Material material, ShadeEdge edge)

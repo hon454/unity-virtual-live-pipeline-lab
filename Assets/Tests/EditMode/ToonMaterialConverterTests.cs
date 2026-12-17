@@ -118,6 +118,9 @@ namespace VirtualLive.Tests
                 Assert.That(material.GetFloat("_BaseShade_Feather"), Is.EqualTo(edge.Feather).Within(1e-6f));
                 Assert.That(material.GetFloat("_ShadeColor_Step"), Is.EqualTo(ToonMaterialConverter.SecondShadeStep));
                 Assert.That(material.GetFloat("_Is_Filter_LightColor"), Is.EqualTo(1f), "light limit on");
+                Assert.That(material.GetFloat("_GI_Intensity"), Is.EqualTo(ToonMaterialConverter.AmbientIntensity));
+                Assert.That(material.GetFloat("_GI_Intensity"), Is.EqualTo(1f), "ambient on (#134)");
+                Assert.That(material.GetFloat("_Smoothness"), Is.EqualTo(ToonMaterialConverter.EnvironmentSmoothness));
 
                 // 컷아웃: 기본 텍스처 알파 0.4 밑을 자르고, 남은 곳은 불투명하게 쓴다.
                 Assert.That(material.IsKeywordEnabled("_IS_CLIPPING_TRANSMODE"), Is.True);
@@ -127,8 +130,23 @@ namespace VirtualLive.Tests
                 Assert.That(material.GetFloat("_ZWriteMode"), Is.EqualTo(1f));
                 Assert.That(material.GetFloat("_CullMode"), Is.EqualTo((float)CullMode.Off));
 
+                // 무대 림(#134): 주광 쪽은 RimLightLeft 색, 반대쪽은 RimLightRight 색. 작가 림(0.2, 0.2, 0.3)은 채널별 바닥이다.
                 Assert.That(material.GetFloat("_RimLight"), Is.EqualTo(1f));
-                Assert.That(material.GetFloat("_RimLight_Power"), Is.EqualTo(2f / 3f).Within(1e-5f));
+                var key = ToonMaterialConverter.StageRimKeySide;
+                AssertColor(material.GetColor("_RimLightColor"),
+                    new Color(Mathf.Max(key.r, 0.2f), Mathf.Max(key.g, 0.2f), Mathf.Max(key.b, 0.3f), 1f));
+                AssertColor(material.GetColor("_RimLightColor"), new Color(0.27f, 0.45f, 0.6f, 1f));
+                Assert.That(material.GetFloat("_LightDirection_MaskOn"), Is.EqualTo(1f));
+                Assert.That(material.GetFloat("_Add_Antipodean_RimLight"), Is.EqualTo(1f));
+                AssertColor(material.GetColor("_Ap_RimLightColor"), ToonMaterialConverter.StageRimShadowSide);
+                AssertColor(material.GetColor("_Ap_RimLightColor"), new Color(0.6f, 0.42f, 0.54f, 1f));
+                Assert.That(material.GetFloat("_RimLight_Power"), Is.EqualTo(ToonMaterialConverter.StageRimPower));
+                Assert.That(material.GetFloat("_Ap_RimLight_Power"), Is.EqualTo(ToonMaterialConverter.StageRimPower));
+                Assert.That(material.GetFloat("_RimLight_InsideMask"), Is.EqualTo(ToonMaterialConverter.StageRimInsideMask));
+                Assert.That(material.GetFloat("_RimLight_FeatherOff"), Is.EqualTo(1f), "toon rim, hard edge");
+                Assert.That(material.GetFloat("_Ap_RimLight_FeatherOff"), Is.EqualTo(1f));
+                Assert.That(material.GetFloat("_Is_LightColor_RimLight"), Is.EqualTo(0f), "rim is its own light");
+                Assert.That(material.GetFloat("_Is_LightColor_Ap_RimLight"), Is.EqualTo(0f));
 
                 Assert.That(ToonMaterialConverter.HasOutline(material), Is.True);
                 Assert.That(material.GetFloat("_Outline_Width"), Is.EqualTo(2f).Within(1e-5f));
@@ -157,6 +175,12 @@ namespace VirtualLive.Tests
                 Assert.That(material.GetFloat("_ZWriteMode"), Is.EqualTo(0f));
                 Assert.That(material.GetTag("RenderType", false), Is.EqualTo("Transparent"));
                 Assert.That(ToonMaterialConverter.HasOutline(material), Is.False);
+                // 반투명(눈)은 작가의 MToon 림을 그대로 옮긴다.
+                AssertColor(material.GetColor("_RimLightColor"), new Color(0.2f, 0.2f, 0.3f, 1f));
+                Assert.That(material.GetFloat("_RimLight_Power"), Is.EqualTo(2f / 3f).Within(1e-5f));
+                Assert.That(material.GetFloat("_LightDirection_MaskOn"), Is.EqualTo(0f));
+                Assert.That(material.GetFloat("_Add_Antipodean_RimLight"), Is.EqualTo(0f));
+                Assert.That(material.GetFloat("_GI_Intensity"), Is.EqualTo(1f));
             }
             finally
             {
