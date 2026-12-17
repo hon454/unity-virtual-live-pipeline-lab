@@ -21,7 +21,7 @@
 | --- | --- | --- | --- | --- | --- |
 | UniVRM (`com.vrmc.gltf`, `com.vrmc.vrm`) | 0.131.5 | git URL 태그 `v0.131.5` | 통과 | 통과(Seed-san 런타임 불러오기, Humanoid 뼈, URP MToon10 머티리얼, 30프레임. VRM 0.x인 100Avatars 5개도 1.0으로 바뀌어 열림) | 2026-12-16 |
 | KlakSyphon (`jp.keijiro.klak.syphon`) | 1.0.4 | npm 범위 레지스트리 `jp.keijiro` | 통과 | 통과(카메라 캡처 30프레임. `StageOutputTests`: 무대 카메라를 1920×1080으로 보내고 같은 프로세스의 `SyphonClient`가 받음) | 2026-12-16 |
-| Photon Fusion 2 | 2.1.4 (Build 2500) | `Tools/import_photon_fusion.sh`로 `.unitypackage`를 가져옴(커밋 안 함) | 통과(경고만 있음) | 통과(Single 모드 NetworkRunner 시작과 틱 진행) | 2026-12-16 |
+| Photon Fusion 2 | 2.1.4 (Build 2500) | `Tools/import_photon_fusion.sh`로 `.unitypackage`를 가져옴(커밋 안 함) | 통과(경고만 있음) | 통과(Single 모드 NetworkRunner 시작과 틱 진행. Shared 모드는 Photon 서버에 붙어 틱 진행, `NetworkSharedSmokeTests`) | 2026-12-17 |
 | Cinemachine (`com.unity.cinemachine`) | 3.1.8 | Unity 레지스트리 | 통과 | 통과(`StageTests`: 구도 3개 사이 컷 전환, 출력 카메라 렌더) | 2026-12-16 |
 | Unity Toon Shader (`com.unity.toonshader`) | 0.16.1-preview | Unity 레지스트리(의존 `com.unity.film-internal-utilities` 0.20.0-preview가 따라옴, 샘플은 가져오지 않음) | 통과 | 통과(`StageTests`: AvatarSample_A·C 재질 7개씩을 `Toon/Toon`으로 바꿔 Forward+에서 그림, 외곽선 패스, 셰이더 지원. `ToonMaterialConverterTests`) | 2026-12-17 |
 | Unity Test Framework | 1.9.0 | 에디터 내장 버전 | 통과 | | 2026-12-16 |
@@ -31,7 +31,7 @@
 - UTS 외곽선은 URP Depth Priming이 꺼져 있어야 보인다([Known issues](https://github.com/Unity-Technologies/com.unity.toonshader/blob/master/com.unity.toonshader/Documentation~/Known-issue.md)). 두 렌더러 모두 `m_DepthPrimingMode: 0`(꺼짐)이고 `StageTests`가 확인한다.
 - UTS 셰이더는 코드가 이름(`Toon/Toon`)으로 찾는다. 에디터에서는 늘 찾지만, 맥용 빌드(M4)에서는 셰이더와 쓰는 키워드 변형이 빌드에 들어가게 해야 한다(아직 확인 안 함).
 - UniVRM은 VRM 1.0 패키지(`com.vrmc.vrm`)만 넣었다. VRM 0.x 파일도 이 패키지가 불러올 때 1.0으로 바꾼다. 0.x 전용 `com.vrmc.univrm`은 넣지 않았다.
-- Photon Fusion 2.1.4의 요구 사항에는 Unity 6.3.x까지만 적혀 있지만([SDK 다운로드](https://doc.photonengine.com/fusion/current/getting-started/sdk-download)) 6.7에서 컴파일과 Single 모드 실행을 확인했다. Photon 서버에 붙는 Shared·Host 모드는 App ID를 받은 뒤 확인한다.
+- Photon Fusion 2.1.4의 요구 사항에는 Unity 6.3.x까지만 적혀 있지만([SDK 다운로드](https://doc.photonengine.com/fusion/current/getting-started/sdk-download)) 6.7에서 컴파일과 Single 모드 실행을 확인했다. Shared 모드는 무료 등급 App ID로 Photon 서버(리전 kr)에 붙어 5초 안에 시작하고 틱이 진행되는 것을 확인했다(`NetworkSharedSmokeTests`, 에디터에서 실행). 이 테스트는 로컬 `PhotonAppSettings`에 App ID가 없으면 건너뛴다. Host 모드는 확인하지 않았다.
 - Fusion SDK는 Photon에 로그인한 브라우저로만 받을 수 있다. 로그인 없이 받으면 HTML 페이지가 온다.
 - Fusion을 처음 가져올 때 `NetworkProjectConfig.fusion`, `PhotonAppSettings.asset`을 만드는 `InitializeOnLoad`가 오류를 찍는다. 두 파일은 만들어지고, 프로젝트를 다시 열면 오류가 나지 않는다.
 - Fusion은 컴파일할 때 Unity 6.7 분석기 경고(`UAL0010`, `UAC0005`)와 `PlayerSettings.allowUnsafeCode` 폐기 경고를 낸다. SDK 코드라 고치지 않는다.
