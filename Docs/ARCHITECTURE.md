@@ -8,7 +8,7 @@
 flowchart LR
     subgraph Sources["입력 (별도 프로세스)"]
         Rec["녹화 모캡 송신기<br/>BVH · 결함 주입"]
-        Xs["Xsens MVN 형식 송신기<br/>(계획)"]
+        Xs["MVN 형식 송신기<br/>녹화 클립"]
         Cam["웹캠 추적기<br/>얼굴 · 상체 (계획)"]
     end
     subgraph Unity["Unity 제작 툴"]
@@ -24,7 +24,7 @@ flowchart LR
     end
     Rec -- "UDP 39600" --> Ad
     Console -- "UDP 39601<br/>결함 제어" --> Rec
-    Xs -- UDP --> Ad
+    Xs -- "UDP 9763" --> Ad
     Cam -- UDP --> Ad
     Out -- Syphon --> OBS["OBS"]
 ```
@@ -235,6 +235,24 @@ UDP로 받는 어댑터는 `VirtualLive.Input.Udp`의 `UdpFrameReceiver<TFrame>`
 
 **나쁜 값:** NaN, 무한대, 크기가 거의 0인 쿼터니언은 그 관절의 마지막 정상 로컬 회전으로 바꾸고, 그 뼈의 신뢰도를 이 프레임에서 0으로 둔다. 자식 뼈는 바꾼 값으로 계산해 그대로 신뢰도를 가진다. 유한하지 않은 루트 위치는 마지막 Hips 위치를 유지한다. 어떤 경우에도 예외를 던지지 않는다(불변식 5).
 
+## MVN 어댑터
+
+`VirtualLive.Input.Mvn`의 파일 하나(`Mvn/MvnUdpMotionSource.cs`)가 MVN 실시간 스트림 자세 메시지 02를 표준 모션 프레임으로 바꾼다(#153). 공통 UDP 코드, 표준 프레임, BVH 어댑터, 클린업, 리타기팅, 무대는 고치지 않았다(불변식 1). MVN 분절에 관한 지식은 이 파일 밖으로 나가지 않는다(불변식 2).
+
+- `MvnUdpMotionSource`(`IMotionSource`): 공통 수신기를 하나 들고(기본 포트 9763, 소스 ID `mvn-recorded`, 끊김 0.25초) 데이터그램 처리기만 더한다. MVN 형식에는 뼈대 패킷이 없어서 읽힌 데이터그램은 모두 `UsableFrame`이다. 변환은 메인 스레드의 `TryReadLatest`에서 한다.
+- `MvnDatagram.TryRead`(수신 스레드): `MXTP02`, 데이터그램 번호 0x80(한 데이터그램에 다 든 표본), 정한 캐릭터 ID(기본 0)만 받는다. 다른 메시지 종류, 나뉜 표본, 페이로드 크기가 길이 − 24나 항목 수 × 32와 다른 데이터그램, 몸 분절 1\~23 밖의 분절 ID가 하나라도 있는 데이터그램은 통째로 버린다. 소품과 손가락 항목(ID 24 이상)이 붙는 흐름도 그래서 버린다. 항목 수가 23보다 적으면(가림) 실린 분절만 표시한다. 할당이 없다.
+- `MvnFrameConverter`(메인 스레드): 매핑표(`SegmentMap`), 좌표계 변환, 정규화, 나쁜 값 처리를 한다. EditMode에서 따로 테스트한다.
+
+**매핑표:** 분절 번호 순서(분절 ID − 1)로 MVN 몸 계층과 함께 적었다. Pelvis → `Hips`, L3 → `Spine`, T8 → `Chest`, Neck, Head, Right/LeftShoulder → `Right/LeftShoulder`, UpperArm → `UpperArm`, ForeArm → `LowerArm`, Hand → `Hand`, UpperLeg → `UpperLeg`, LowerLeg → `LowerLeg`, Foot → `Foot`, Toe → `Toes`. L3와 T8은 BVH 클립의 Spine, Chest 관절과 같은 몸 부위다(송신기 표를 거꾸로 본 것). L5와 T12는 잇지 않는다. 방향이 전역 값이라 따로 할 일이 없고, `Spine`은 Pelvis 기준, `Chest`는 L3 기준으로 계산해 두 분절의 회전이 흡수된다. 분절이 없는 뼈(`UpperChest`, 손가락, 눈, 턱)는 identity와 신뢰도 0이다.
+
+**좌표계:** MVN은 오른손, Z 위, 센티미터다. 명세에 identity 자세의 정면이 없어서 송신기와 같이 정면 +X, 왼쪽 +Y로 가정한다. Unity는 왼손, Y 위, 미터이고 정면 +Z, 왼쪽 -X다. 위치 (x, y, z)는 (-y, z, x) / 100이 된다. 축 바꿈이 반사(행렬식 -1)라서 방향 (re, i, j, k)는 Unity (x, y, z, w) = (j, -k, -i, re)가 된다.
+
+**정규화:** MVN 방향은 전역 값이고 T자세에서 모든 분절이 identity라서, 축만 바꾸면 그대로 정규화 세계 회전이다. 각 뼈의 정규화 로컬 회전은 가장 가까운 이은 조상 분절의 정규화 세계 회전에 대한 상대값이다. 신뢰도는 형식에 칸이 없어서 실린 분절은 1이다. 같은 녹화 프레임을 BVH 어댑터와 이 어댑터로 바꾸면 두 쪽 모두 가진 뼈 21개가 0.1° 안에서 같고 Hips 위치가 0.1 mm 안에서 같다(교차 고정값, `MvnFrameConverterTests`).
+
+**헤더:** 시퀀스는 표본 번호, t0(`SourceTime`)은 데이터그램 시각(ms)을 초로 바꾼 값이다. 이 시각은 녹화 시작(송신기는 첫 프레임)부터 지난 시간이라 벽시계가 아니다. 클린업은 t0의 차이만 쓴다.
+
+**나쁜 값:** 데이터그램에 없는 분절(가림)과 NaN, 무한대, 크기가 거의 0인 쿼터니언은 그 뼈의 마지막 정상 로컬 회전과 신뢰도 0이다. 정상 값이 아직 없었으면 identity다. 그 분절의 세계 회전은 부모 세계 회전 × 지킨 로컬 회전으로 다시 세워, 자식 뼈는 그 기준으로 계산해 그대로 신뢰도를 가진다. Pelvis가 없거나(Hips가 가려지면 송신기는 Pelvis와 L5를 뺀다) 위치가 유한하지 않으면 마지막 Hips 위치를 유지한다. 어떤 경우에도 예외를 던지지 않는다(불변식 5).
+
 ## 불변식
 
 PR 검증과 마일스톤 검토의 기준이다. 어기는 PR은 반려한다.
@@ -252,7 +270,7 @@ PR 검증과 마일스톤 검토의 기준이다. 어기는 PR은 반려한다.
 | 경계 | 형식 | 상태 |
 | --- | --- | --- |
 | 입력 프로세스 → Unity | UDP joint stream(위 "UDP 패킷", 기본 39600), [ADR-0001](Decisions/0001-motion-input-wire-format.md) | 코덱·BVH 송신기·BVH 어댑터 있음 |
-| 입력 프로세스 → Unity(MVN 형식) | UDP MVN 실시간 스트림 자세 메시지 02(`MXTP02`, big-endian, 분절 23개 × 32바이트, 기본 9763). 같은 녹화 클립을 BVH 송신기의 결함 단계 뒤에서 이 형식으로 바꾼다. 매핑과 축 가정은 `Tools/mvn_udp_sender.py` 머리 설명 | `Tools/mvn_udp_sender.py`, `Tools/mvn_stream.py`, `Tools/mvn_receive.py` 있음. 어댑터 (계획, 이슈 #153) |
+| 입력 프로세스 → Unity(MVN 형식) | UDP MVN 실시간 스트림 자세 메시지 02(`MXTP02`, big-endian, 분절 23개 × 32바이트, 기본 9763). 같은 녹화 클립을 BVH 송신기의 결함 단계 뒤에서 이 형식으로 바꾼다. 송신 쪽 매핑과 축 가정은 `Tools/mvn_udp_sender.py` 머리 설명, 받는 쪽은 아래 "MVN 어댑터" | `Tools/mvn_udp_sender.py`, `Tools/mvn_stream.py`, `Tools/mvn_receive.py`, MVN 어댑터(아래 "MVN 어댑터") 있음. 무대 연결 (계획, 이슈 #154) |
 | 운영자 콘솔 → 녹화 모캡 송신기 | 결함 제어. 루프백 UDP(기본 39601, `--control-port`)에 ASCII 명령 한 줄, 응답 한 줄(위 "UDP 패킷"의 결함 켜기·끄기, "운영자 콘솔"의 결함 칸) | `SenderFaultControl`, `Tools/sender_control.py` 있음 |
 | Unity → OBS | Syphon(KlakSyphon), 무대 카메라만(아래 "송출") | `StageOutput` 있음. 같은 프로세스의 Syphon 클라이언트로 받는 테스트 있음 |
 | 무대 클라이언트 ↔ 원격 클라이언트(같은 맥, Photon 클라우드 경유) | Photon Fusion 2, 포즈 패킷 직접 설계 | (계획) |
