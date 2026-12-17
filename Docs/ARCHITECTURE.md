@@ -42,7 +42,7 @@ flowchart LR
 | `Assets/Avatars/` | 아바타. `Downloaded/`는 받는 샘플(커밋 안 함) | 있음 |
 | `Assets/Photon/` | Photon Fusion SDK(커밋 안 함, 설정 파일만 커밋) | 있음 |
 | `MotionData/` | 커밋하는 모캡 클립과 출처 | 있음 |
-| `Tools/` | Python 송신기와 추적기, 받는 스크립트, SDK 가져오기. 테스트는 `Tools/tests/` | BVH 송신기와 결함 단계(`sender_faults.py`), 결함 켜기·끄기 제어 입력(`sender_control.py`), 데모 실행기(`run_demo.py`), 수신 확인 스크립트, 받는 스크립트, 테스트용 녹화 묶음 스크립트, 결함 비교 녹화와 비교 표 실행기(`make_fault_recordings.py`, `compare_cleanup.py`), 클린업 지연 측정기(`measure_cleanup_latency.py`) 있음. 추적기 (계획) |
+| `Tools/` | Python 송신기와 추적기, 받는 스크립트, SDK 가져오기. 테스트는 `Tools/tests/` | BVH 송신기와 결함 단계(`sender_faults.py`), 같은 클립을 MVN 형식으로 보내는 송신기(`mvn_udp_sender.py`), 결함 켜기·끄기 제어 입력(`sender_control.py`), 데모 실행기(`run_demo.py`), 수신 확인 스크립트, 받는 스크립트, 테스트용 녹화 묶음 스크립트, 결함 비교 녹화와 비교 표 실행기(`make_fault_recordings.py`, `compare_cleanup.py`), 클린업 지연 측정기(`measure_cleanup_latency.py`) 있음. 추적기 (계획) |
 | `Docs/` | 문서. 지도는 [AGENTS.md](../AGENTS.md) | 있음 |
 
 어셈블리는 `VirtualLive.<영역>`으로 이름 짓고 영역은 [writing.md](Guides/writing.md) "scope"를 따른다. 표준 데이터 형식을 담는 `VirtualLive.Input` 어셈블리는 다른 영역 어셈블리를 참조하지 않는다. `VirtualLive.Cleanup`은 `VirtualLive.Input`만 참조한다. `VirtualLive.Retarget`은 `VirtualLive.Input`과 `VirtualLive.Cleanup`만 참조하고 UniVRM을 모른다. `VirtualLive.Stage`가 셋을 참조해 무대에서 잇는다. `VirtualLive.Output`은 `Input`, `Retarget`, `Stage`와 KlakSyphon을 참조하고, 무대 코드는 송출을 모른다. `VirtualLive.Console`은 `Input`, `Stage`, `Output`과 Input System을 참조하고, 무대와 송출 코드는 콘솔을 모른다.
@@ -252,6 +252,7 @@ PR 검증과 마일스톤 검토의 기준이다. 어기는 PR은 반려한다.
 | 경계 | 형식 | 상태 |
 | --- | --- | --- |
 | 입력 프로세스 → Unity | UDP joint stream(위 "UDP 패킷", 기본 39600), [ADR-0001](Decisions/0001-motion-input-wire-format.md) | 코덱·BVH 송신기·BVH 어댑터 있음 |
+| 입력 프로세스 → Unity(MVN 형식) | UDP MVN 실시간 스트림 자세 메시지 02(`MXTP02`, big-endian, 분절 23개 × 32바이트, 기본 9763). 같은 녹화 클립을 BVH 송신기의 결함 단계 뒤에서 이 형식으로 바꾼다. 매핑과 축 가정은 `Tools/mvn_udp_sender.py` 머리 설명 | `Tools/mvn_udp_sender.py`, `Tools/mvn_stream.py`, `Tools/mvn_receive.py` 있음. 어댑터 (계획, 이슈 #153) |
 | 운영자 콘솔 → 녹화 모캡 송신기 | 결함 제어. 루프백 UDP(기본 39601, `--control-port`)에 ASCII 명령 한 줄, 응답 한 줄(위 "UDP 패킷"의 결함 켜기·끄기, "운영자 콘솔"의 결함 칸) | `SenderFaultControl`, `Tools/sender_control.py` 있음 |
 | Unity → OBS | Syphon(KlakSyphon), 무대 카메라만(아래 "송출") | `StageOutput` 있음. 같은 프로세스의 Syphon 클라이언트로 받는 테스트 있음 |
 | 무대 클라이언트 ↔ 원격 클라이언트(같은 맥, Photon 클라우드 경유) | Photon Fusion 2, 포즈 패킷 직접 설계 | (계획) |

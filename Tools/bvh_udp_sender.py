@@ -398,7 +398,12 @@ class Sender:
         skeleton_interval=SKELETON_INTERVAL,
         spin=SPIN,
         control=None,
+        encode_frame=joint_stream.encode_frame,
+        encode_skeleton=joint_stream.encode_skeleton,
     ):
+        """encode_frame은 결함 단계를 지난 joint_stream.Frame을 보낼 바이트로 바꾼다. encode_skeleton은
+        ClipStream의 joint_stream.Skeleton을 바이트로 바꾸고, None이면 뼈대 패킷을 보내지 않는다. 기본은 둘 다
+        joint stream이다. 다른 형식의 송신기(mvn_udp_sender.py)는 결함 단계 뒤의 인코더만 바꾼다."""
         if speed <= 0:
             raise ValueError("speed must be positive")
         self.playlist = playlist
@@ -414,6 +419,8 @@ class Sender:
         # poll(다음 시퀀스)를 가진 제어 입력(sender_control.ControlServer). run이 프레임을 만들기 직전에만
         # 부르므로 켜고 끄기는 프레임 경계에서 일어나고, skip은 제어 입력을 읽지 않는다.
         self.control = control
+        self.encode_frame = encode_frame
+        self.encode_skeleton = encode_skeleton
         self.sequence = 0
         self.frames_sent = 0
         self.skeletons_sent = 0
@@ -422,8 +429,9 @@ class Sender:
 
     def _send_skeleton(self, now):
         stream = self.playlist.current
-        self.transport(joint_stream.encode_skeleton(stream.skeleton))
-        self.skeletons_sent += 1
+        if self.encode_skeleton is not None:
+            self.transport(self.encode_skeleton(stream.skeleton))
+            self.skeletons_sent += 1
         self._last_skeleton_id = stream.skeleton.skeleton_id
         self._last_skeleton_time = now
 
@@ -461,7 +469,7 @@ class Sender:
             self._send_skeleton(scheduled)
         for frame in self._run_stages(self._make_frame()):
             frame.t0_micros = self.t0_clock()
-            self.transport(joint_stream.encode_frame(frame))
+            self.transport(self.encode_frame(frame))
             self.frames_sent += 1
         interval = stream.frame_time / self.speed
         self.playlist.advance()
@@ -535,10 +543,25 @@ def build_playlist(paths, source_id):
     return Playlist([ClipStream(bvh_reader.load(p), source_id) for p in paths])
 
 
+def joint_stream_encoders(playlist):
+    """BVH 송신기의 인코더: joint stream 프레임과 뼈대 패킷."""
+    return {"encode_frame": joint_stream.encode_frame, "encode_skeleton": joint_stream.encode_skeleton}
+
+
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    run_cli(argv, __doc__, joint_stream.DEFAULT_PORT, joint_stream_encoders)
+
+
+def run_cli(argv, doc, default_port, make_encoders, source_id_option=True):
+    """명령줄을 읽어 클립을 보낸다. 형식마다 다른 것은 기본 포트와 인코더뿐이다.
+
+    make_encoders(playlist)는 Sender에 넘길 encode_frame, encode_skeleton을 담은 dict를 돌려준다. 결함 옵션,
+    시드, 결함 로그, --control-port는 형식과 상관없이 같다. source_id_option이 False면 --source-id를 받지
+    않는다(소스 ID 칸이 없는 형식).
+    """
+    parser = argparse.ArgumentParser(description=doc.split("\n\n")[0])
     parser.add_argument("--host", default="127.0.0.1", help="받는 주소 (기본 127.0.0.1)")
-    parser.add_argument("--port", type=int, default=joint_stream.DEFAULT_PORT, help="받는 포트")
+    parser.add_argument("--port", type=int, default=default_port, help=f"받는 포트 (기본 {default_port})")
     parser.add_argument(
         "--clip",
         action="append",
@@ -547,7 +570,8 @@ def main(argv=None):
         help="보낼 BVH. 여러 번 주면 그 순서로 잇는다 (기본: MotionData/BandaiNamco의 두 클립)",
     )
     parser.add_argument("--speed", type=float, default=1.0, help="재생 속도 배율 (기본 1.0)")
-    parser.add_argument("--source-id", default=DEFAULT_SOURCE_ID, help="소스 ID")
+    if source_id_option:
+        parser.add_argument("--source-id", default=DEFAULT_SOURCE_ID, help="소스 ID")
     parser.add_argument("--duration", type=float, help="이 초만큼 보내고 끝낸다 (기본: 계속)")
     parser.add_argument("--start", type=int, default=0, metavar="N",
                         help="시퀀스 0..N-1을 보내지 않고 건너뛴 뒤 N부터 보낸다(결함 위치는 처음부터 보낸 것과 같다)")
@@ -587,7 +611,7 @@ def main(argv=None):
         dropout, occlusions, jitters, initially_on = sender_control.with_defaults(dropout, occlusions, jitters)
 
     paths = [Path(p) for p in args.clips] if args.clips else DEFAULT_CLIPS
-    playlist = build_playlist(paths, args.source_id)
+    playlist = build_playlist(paths, getattr(args, "source_id", DEFAULT_SOURCE_ID))
     for stream in playlist.streams:
         clip = stream.clip
         print(
@@ -642,7 +666,8 @@ def main(argv=None):
         on = ", ".join(k for k, v in switch.state().items() if v) or "none"
         print(f"fault control on 127.0.0.1:{args.control_port} (on: {on})")
     transport = UdpTransport(args.host, args.port)
-    sender = Sender(playlist, transport, speed=args.speed, stages=stages, control=control)
+    sender = Sender(playlist, transport, speed=args.speed, stages=stages, control=control,
+                    **make_encoders(playlist))
     if args.start:
         sender.skip(args.start)
         print(f"skipped sequences 0..{args.start - 1}")
@@ -659,7 +684,8 @@ def main(argv=None):
             fault_log.close()
         if log_file:
             log_file.close()
-    print(f"sent {sender.frames_sent} frames, {sender.skeletons_sent} skeleton packets"
+    print(f"sent {sender.frames_sent} frames"
+          + (f", {sender.skeletons_sent} skeleton packets" if sender.encode_skeleton else "")
           + (f", {fault_log.segments} fault segments" if fault_log else ""))
 
 
