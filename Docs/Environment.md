@@ -65,6 +65,7 @@
 | C# 테스트용 패킷 고정값 다시 만들기 | `python3 Tools/make_joint_stream_fixture.py` |
 | 리타기팅 테스트용 녹화 고정값 다시 만들기 | `python3 Tools/make_retarget_recording.py` |
 | 리타기팅 Evidence 프레임 찍기(녹화를 `Logs/`에 만든 뒤) | `python3 Tools/make_retarget_recording.py --start 360 --count 90 --step 2 --out Logs/retarget-evidence/recording.bytes`, 그다음 `unity test --mode PlayMode --filter Evidence_FirstDance_RendersWideShotFrames -o Logs/evidence-results.xml .` |
+| M3 전후 영상 프레임 찍기(구도마다 300장, 녹화를 `Logs/`에 만든 뒤) | `python3 Tools/make_retarget_recording.py --start 180 --count 300 --step 1 --out Logs/m3-demo/recording.bytes`, 그다음 `unity test --mode PlayMode --filter Evidence_M3Demo_RendersShotFrames -o Logs/m3-demo/results.xml .`("전"은 태그 `m2`를 체크아웃한 워크트리에 같은 테스트 메서드를 붙여 돌린다. 조건은 Evidence 연대표) |
 | 클린업 설정 비교 표(결함 녹화를 쓰고 batch 모드로 재생, 에디터가 닫혀 있을 때) | `python3 Tools/compare_cleanup.py --label <실행 라벨>` |
 | 클린업 설정 비교 차트(`results.csv` → `chart.png`, macOS의 `qlmanage`·`sips`를 씀) | `python3 Tools/plot_cleanup_compare.py [--svg <경로>]` |
 | 클린업 지연(t1 → t2) 표(실시간 송신기 15조합, batch 모드, 에디터가 닫혀 있을 때, 기록은 main 체크아웃에서만) | `python3 Tools/measure_cleanup_latency.py --label <실행 라벨> [--port P] [--target-fps N] [--kinds ...] [--settings off fill filter] [--count N]` |
