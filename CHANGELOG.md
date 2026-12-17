@@ -2,7 +2,7 @@
 
 마일스톤마다 그 사이의 커밋을 type별로 모은다. 커밋 제목은 [Conventional Commits](https://www.conventionalcommits.org/) 형식 그대로 옮긴다.
 
-## M3: 캐릭터가 무대에서 아름답게 보인다 (날짜)
+## M3: 캐릭터가 무대에서 아름답게 보인다 (2026-12-17)
 
 ### 기능
 
