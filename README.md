@@ -115,7 +115,10 @@ flowchart LR
 - Unity 6.7 LTS
 - Python(송신기와 웹캠 추적기)
 - OBS Studio
-- Photon Fusion 2 SDK는 저장소에 없다. 데모와 대부분의 테스트는 SDK 없이 돈다. 네트워크 작업과 Fusion 테스트에는 Photon에서 받아 `Tools/import_photon_fusion.sh`로 넣는다.
+- Photon Fusion 2 SDK와 App ID는 저장소에 없다. 데모와 대부분의 테스트는 SDK 없이 돈다. 네트워크 작업과 Fusion 테스트에는 아래를 한 번 한다.
+  1. Photon에 로그인한 브라우저로 [SDK 다운로드](https://doc.photonengine.com/fusion/current/getting-started/sdk-download)에서 Fusion 2.1.4 `.unitypackage`를 받는다.
+  2. 에디터를 닫고 `Tools/import_photon_fusion.sh <받은 .unitypackage>`로 넣는다.
+  3. [Photon 대시보드](https://dashboard.photonengine.com/)에서 Fusion 앱을 만들고, 에디터 메뉴 `Tools/Fusion/Realtime Settings`의 `App Id Fusion` 칸에 App ID를 넣는다. 값은 `Assets/Photon/Fusion/Resources/PhotonAppSettings.asset`에 저장되고, 이 파일은 `.gitignore`에 있어 커밋되지 않는다.
 
 ## 더 읽을 거리
 

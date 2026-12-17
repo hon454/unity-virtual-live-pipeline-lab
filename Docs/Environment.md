@@ -35,7 +35,7 @@
 - Fusion SDK는 Photon에 로그인한 브라우저로만 받을 수 있다. 로그인 없이 받으면 HTML 페이지가 온다.
 - Fusion을 처음 가져올 때 `NetworkProjectConfig.fusion`, `PhotonAppSettings.asset`을 만드는 `InitializeOnLoad`가 오류를 찍는다. 두 파일은 만들어지고, 프로젝트를 다시 열면 오류가 나지 않는다.
 - Fusion은 컴파일할 때 Unity 6.7 분석기 경고(`UAL0010`, `UAC0005`)와 `PlayerSettings.allowUnsafeCode` 폐기 경고를 낸다. SDK 코드라 고치지 않는다.
-- `Assets/Photon/`은 `.gitignore`에 있고 `NetworkProjectConfig.fusion`만 커밋한다. App ID가 들어가는 `PhotonAppSettings.asset`은 커밋되지 않는다.
+- `Assets/Photon/`은 `.gitignore`에 있고 `NetworkProjectConfig.fusion`만 커밋한다. App ID가 들어가는 `PhotonAppSettings.asset`은 커밋되지 않는다. App ID를 넣는 곳은 README "환경"에 있다. Claude Code가 만드는 새 워크트리에는 `.worktreeinclude`가 main 체크아웃의 이 파일들을 복사하고, 그 워크트리에서 batch 모드(`unity test`)로 Shared 스모크 테스트가 통과했다(#147, Claude Code 2.1.118).
 - 데모와 Fusion 테스트 밖의 모든 테스트는 SDK 없이 컴파일되고 돈다. Fusion을 참조하는 테스트는 `Assets/Tests/PlayMode.Fusion/`(어셈블리 `Tests.PlayMode.Fusion`)에 있고, define constraint `VIRTUALLIVE_FUSION_SDK`가 있을 때만 컴파일된다. 그 심볼은 같은 폴더의 `csc.rsp`(커밋 안 함)에만 있고, 에디터가 뜰 때 `Fusion.Unity` 어셈블리가 있으면 `FusionTestsGate`가 만든다. 파일이 처음 생긴 실행에서는 Fusion 테스트가 빠지고 다음 실행부터 들어간다. 가져오기 스크립트는 다시 여는 단계에서 이 파일을 만든다.
 - SDK를 지울 때는 `Assets/Tests/PlayMode.Fusion/csc.rsp`도 지운다. 남아 있으면 Fusion 테스트가 컴파일 오류를 낸다.
 - 플레이어 설정의 `FUSION_*` 심볼은 Fusion이 넣은 것이 커밋돼 있어 SDK가 없어도 정의된다. 그래서 게이트로 쓰지 않는다.
