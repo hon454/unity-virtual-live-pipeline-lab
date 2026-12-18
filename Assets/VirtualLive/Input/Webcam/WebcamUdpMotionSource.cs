@@ -250,7 +250,7 @@ namespace VirtualLive.Input.Webcam
             /// <summary>Spine and Chest: shoulders (and hips when visible) give the torso, split in half.</summary>
             Torso,
 
-            /// <summary>Swing from the T-pose direction to the direction from point A to point B, twist 0.</summary>
+            /// <summary>Swing from the T-pose direction to the direction from point A to point B (depth scaled by <see cref="ArmDepthScale"/>), twist 0.</summary>
             Segment,
 
             /// <summary>Direction from wrist A to the middle of index B and pinky C, roll from C to B.</summary>
@@ -324,6 +324,16 @@ namespace VirtualLive.Input.Webcam
         /// again" agree.
         /// </summary>
         public const float ArmOutOfFramePresence = 0.5f, ArmInFramePresence = 0.6f;
+
+        /// <summary>
+        /// Scale on the depth (camera axis) of each arm segment before its direction is taken (#227). MediaPipe's
+        /// world points put raised arms about twice as far out of the image plane as the image allows: in a real
+        /// take (hands raised to the face, elbows in the frame) the median ratio of the world tilt's tangent to the
+        /// image's was 1.65 to 2.27 per segment, and the forearm leaned 40 to 45 degrees toward the camera instead
+        /// of standing up. Half the depth brought the median tilt error from 16.4 to 4.7 degrees (0.4 and 0.6 did
+        /// worse). An arm straight toward the camera or in the image plane keeps its direction.
+        /// </summary>
+        public const float ArmDepthScale = 0.5f;
 
         /// <summary>Rest pose of an arm out of the frame: the upper arm this far below the T-pose, the rest straight.</summary>
         public const float ArmRestDownDegrees = 75f;
@@ -704,7 +714,10 @@ namespace VirtualLive.Input.Webcam
             confidence = 1f;
             if (!TryPoint(frame, entry.A, out var a, ref confidence)) return false;
             if (!TryPoint(frame, entry.B, out var b, ref confidence)) return false;
-            return TrySwing(entry.Rest, Conjugate(parentWorld) * (b - a), out local);
+            // Every Segment bone is an arm: its exaggerated depth is halved in camera space, before the parent's rotation.
+            var d = b - a;
+            d.z *= ArmDepthScale;
+            return TrySwing(entry.Rest, Conjugate(parentWorld) * d, out local);
         }
 
         bool TryHand(WebcamFrame frame, BoneEntry entry, Quaternion parentWorld, out Quaternion local, out float confidence)
