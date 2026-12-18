@@ -104,7 +104,9 @@ flowchart TB
 | 녹화(BVH) | UDP joint stream, 39600 | 몸(Humanoid 뼈 회전, 엉덩이 위치), 신뢰도(녹화라 1, 가린 관절만 0) | [`BvhUdpMotionSource.cs`](Assets/VirtualLive/Input/Bvh/BvhUdpMotionSource.cs) | 0줄(PR #43. 표준 프레임과 `IMotionSource`는 그 앞의 PR #34가 만들었다) | 송신기의 결함 단계(`Tools/sender_faults.py`): 끊김, 관절 묶음 가림, 떨림. 콘솔이 UDP로 켜고 끈다 |
 | Xsens MVN 형식 | UDP MVN 실시간 스트림, 9763 | 몸, 신뢰도(형식에 칸이 없어 실린 분절 1, 빠진 분절 0) | [`MvnUdpMotionSource.cs`](Assets/VirtualLive/Input/Mvn/MvnUdpMotionSource.cs) | 0줄(PR #156) | 같은 결함 단계를 거친 프레임을 이 형식으로 바꾼다. 가린 분절은 빼고 보낸다 |
 | VMC | OSC 1.0 over UDP, 39539 | 몸, 신뢰도(칸이 없어 0.1초 안에 받은 뼈 1, 아니면 0) | [`VmcOsc.cs`](Assets/VirtualLive/Input/Vmc/VmcOsc.cs), [`VmcUdpMotionSource.cs`](Assets/VirtualLive/Input/Vmc/VmcUdpMotionSource.cs) | 0줄(PR #164) | 같은 결함 단계를 거친 프레임을 이 형식으로 바꾼다. 가린 뼈는 빼고 보낸다 |
-| 웹캠 | UDP webcam stream, 39700 | 상체, 얼굴(블렌드셰이프 52개, 머리 회전, 시선), 신뢰도(점의 visibility와 presence). 다리는 신뢰도 0 | [`WebcamUdpMotionSource.cs`](Assets/VirtualLive/Input/Webcam/WebcamUdpMotionSource.cs) | 주석 +4 −3줄, 코드 0줄(PR #175. `MotionFrame.cs`의 얼굴 칸 설명) | 없음. 실제 입력이라 결함 옵션이 없다 |
+| 웹캠 | UDP webcam stream, 39700 | 상체, 얼굴(블렌드셰이프 52개, 머리 회전, 시선), 신뢰도(점의 visibility와 presence). 화면 밖 팔은 내린 자세(PR #219), 다리는 선 자세(PR #225)로 채우고 신뢰도 1 | [`WebcamUdpMotionSource.cs`](Assets/VirtualLive/Input/Webcam/WebcamUdpMotionSource.cs) | 주석 +4 −3줄, 코드 0줄(PR #175. `MotionFrame.cs`의 얼굴 칸 설명) | 없음. 실제 입력이라 결함 옵션이 없다 |
+
+표의 공통 코드 변경은 어댑터를 붙인 PR만 센 것이다. 웹캠을 쓸 만하게 만들면서 공통 코드가 세 번 바뀌었다. 클린업이 신뢰도를 문턱(0.5, 돌아올 때 0.6)으로 읽고(PR #179), 리타기터가 아바타의 어깨 너비에 맞춰 손을 두고(PR #232), 클린업이 입력 전환을 1초에 걸쳐 섞는다(PR #235). 셋 다 어느 입력에나 같이 걸리는 규칙이고 입력 이름으로 갈리지 않는다.
 
 ## 잰 것
 
