@@ -9,17 +9,22 @@
     {"title": "...", "length": 60,
      "scenes": [{"at": 0, "title": "...", "screen": "화면에 보일 것", "human": "사람이 할 일",
                  "actions": [{"at": 0, "input": "bvh"}, {"at": 4, "cut": "TwoShot"},
-                             {"at": 42, "fault": "dropout", "on": true}]}]}
+                             {"at": 42, "fault": "dropout", "on": true},
+                             {"at": 44, "cleanup": "clean", "on": false}]}]}
 
 - 시각(at)은 모두 대본 시작에서 잰 초다. 장면은 0초에서 시작해 차례로 늘고, 한 장면은 다음 장면의 시작(마지막은
   length)에서 끝난다. 동작은 제 장면 안에 있고 장면 안에서 시각 순서다.
 - 첫 동작은 0초의 입력(input)이다. 그 입력으로 시작한다. 대본에 나오는 입력 모두를 처음 나온 순서로 함께 띄운다.
 - 결함(fault)은 그때 무대에 들어오는 입력의 송신기에 건다. 추적기(webcam)에는 결함 제어가 없어 대본 오류다.
 - 컷(cut)은 디렉터 앱의 카메라 칸 키(1, 2, 3)를 누른 것처럼 넣는다. 샷 이름과 키 순서는 CameraSection.Shots와 같다.
+- 클린업(cleanup)은 운영자 콘솔 "클린업 · 보정" 칸의 단추(이슈 #259)를 켜거나 끈다: clean(메우기), smooth(떨림 필터),
+  feet(발 고정), standby(대기 자세). 결함과 함께 써서 클린업 전후를 보인다. 대본을 시작하기 전에 대본이 건드리는
+  단추를 기본값(메우기, 떨림 필터, 발 고정은 켬, 대기 자세는 끔)으로 맞춘다.
 
 진행 방식(공통 코드를 바꾸지 않고 기존 제어 경로를 쓴다):
 - 입력 전환: 에디터(오퍼레이터)의 운영자 콘솔 입력 칸 버튼(input-<이름>, 이슈 #182)에 `unity command script eval`로
   누름(NavigationSubmitEvent)을 보낸다. 사람이 버튼을 누른 것과 같은 길이다.
+- 클린업: 같은 길로 클린업 칸의 단추(clean-motion 등)를 누른다. 무대의 값이 이미 바라는 값이면 누르지 않는다.
 - 결함: 그 입력 송신기의 결함 제어 포트(Tools/sender_control.py, vlfc1)에 켜고 끄기를 보낸다. 콘솔의 결함 칸이
   묻는 바로 그 포트라 콘솔에도 그대로 보인다.
 - 디렉터 컷: 맥용 디렉터 앱을 앞으로 가져와 숫자 키를 보낸다(osascript, System Events). 앱이 앞에 오지 않으면
@@ -45,6 +50,14 @@ MAC_KEY_CODES = (18, 19, 20)
 FAULT_KINDS = sender_control.KINDS
 INPUT_NAMES = ("bvh", "mvn", "vmc", "webcam")  # run_demo.INPUTS의 이름(테스트가 맞춰 본다)
 TRACKER_INPUTS = ("webcam",)  # 결함 제어가 없는 입력
+# 클린업 단추: 대본 이름 → (콘솔 단추 이름, StageBootstrap 속성, 기본값, 콘솔 글). CleanupSection과 같다(테스트가 맞춰 본다).
+CLEANUP_SWITCHES = {
+    "clean": ("clean-motion", "CleanMotion", True, "메우기"),
+    "smooth": ("smooth-motion", "SmoothMotion", True, "떨림 필터"),
+    "feet": ("lock-feet", "LockFeet", True, "발 고정"),
+    "standby": ("standby-pose", "StandbyPose", False, "대기 자세"),
+}
+ACTION_KINDS = ("input", "fault", "cut", "cleanup")
 INPUT_BUTTON_PREFIX = "input-"  # SourceSection이 입력 버튼에 붙이는 이름
 CONSOLE_UI_OBJECT = "OperatorConsoleUI"  # OperatorConsole이 UIDocument를 다는 자식 GameObject
 DIRECTOR_HOLDS_CUTS = "[RoleSession] the director holds the camera cuts"
@@ -58,9 +71,9 @@ class ScriptError(Exception):
 class Action:
     def __init__(self, at, kind, value, on=None, scene=0):
         self.at = at
-        self.kind = kind  # "input", "fault", "cut"
-        self.value = value  # 입력 이름, 결함 종류, 샷 이름
-        self.on = on  # 결함만: 켜기 True, 끄기 False
+        self.kind = kind  # "input", "fault", "cut", "cleanup"
+        self.value = value  # 입력 이름, 결함 종류, 샷 이름, 클린업 단추
+        self.on = on  # 결함과 클린업만: 켜기 True, 끄기 False
         self.scene = scene  # 장면 번호(0부터)
         self.target = None  # 결함만: 결함을 거는 입력(그때 무대에 들어오는 입력)
 
@@ -69,6 +82,8 @@ class Action:
             return f"입력 {self.value}"
         if self.kind == "fault":
             return f"결함 {self.value} {'켬' if self.on else '끔'} ({self.target})"
+        if self.kind == "cleanup":
+            return f"클린업 {CLEANUP_SWITCHES[self.value][3]} {'켬' if self.on else '끔'}"
         return f"디렉터 컷 {self.value} (키 {SHOTS.index(self.value) + 1})"
 
 
@@ -106,6 +121,14 @@ class Script:
     @property
     def has_cuts(self):
         return any(a.kind == "cut" for a in self.actions)
+
+    def cleanup_switches(self):
+        """대본이 건드리는 클린업 단추, 처음 나온 순서."""
+        names = []
+        for action in self.actions:
+            if action.kind == "cleanup" and action.value not in names:
+                names.append(action.value)
+        return names
 
     def fault_targets(self):
         """결함을 거는 입력, 처음 나온 순서."""
@@ -155,6 +178,7 @@ def parse(data, inputs=INPUT_NAMES):
 
     scenes = []
     current = None  # 지금 무대에 들어오는 입력
+    clean = CLEANUP_SWITCHES["clean"][2]  # 메우기가 켜져 있는가. 꺼져 있으면 떨림 필터 단추를 누를 수 없다
     for i, item in enumerate(raw_scenes):
         where = f"장면 {i + 1}"
         at = starts[i]
@@ -171,9 +195,9 @@ def parse(data, inputs=INPUT_NAMES):
             if when < last:
                 raise ScriptError(f"{spot}: {when:g}초가 앞 동작({last:g}초)보다 이르다")
             last = when
-            kinds = [k for k in ("input", "fault", "cut") if k in raw]
+            kinds = [k for k in ACTION_KINDS if k in raw]
             if len(kinds) != 1:
-                raise ScriptError(f"{spot}: input, fault, cut 가운데 하나만 준다")
+                raise ScriptError(f"{spot}: {', '.join(ACTION_KINDS)} 가운데 하나만 준다")
             kind = kinds[0]
             value = raw[kind]
             on = None
@@ -184,11 +208,13 @@ def parse(data, inputs=INPUT_NAMES):
                 if value not in SHOTS:
                     raise ScriptError(f"{spot}: 모르는 샷 {value!r} (고를 수 있는 샷: {', '.join(SHOTS)})")
             else:
-                if value not in FAULT_KINDS:
-                    raise ScriptError(f"{spot}: 모르는 결함 {value!r} (고를 수 있는 결함: {', '.join(FAULT_KINDS)})")
+                names = FAULT_KINDS if kind == "fault" else tuple(CLEANUP_SWITCHES)
+                what = "결함" if kind == "fault" else "클린업 단추"
+                if value not in names:
+                    raise ScriptError(f"{spot}: 모르는 {what} {value!r} (고를 수 있는 {what}: {', '.join(names)})")
                 on = raw.get("on")
                 if not isinstance(on, bool):
-                    raise ScriptError(f"{spot}: 결함에는 on(true 또는 false)을 준다")
+                    raise ScriptError(f"{spot}: {what}에는 on(true 또는 false)을 준다")
             action = Action(when, kind, value, on, scene=i)
             if not scenes and not actions and (kind != "input" or when != 0):
                 raise ScriptError("첫 동작은 0초의 입력(input)이어야 한다. 그 입력으로 시작한다")
@@ -198,6 +224,11 @@ def parse(data, inputs=INPUT_NAMES):
                 if current in TRACKER_INPUTS:
                     raise ScriptError(f"{spot}: {current}에는 결함 제어가 없다(추적기는 실제 입력이다)")
                 action.target = current
+            elif kind == "cleanup":
+                if value == "smooth" and not clean:
+                    raise ScriptError(f"{spot}: 메우기(clean)가 꺼진 동안에는 떨림 필터(smooth) 단추를 누를 수 없다")
+                if value == "clean":
+                    clean = on
             actions.append(action)
         if i == 0 and not actions:
             raise ScriptError("첫 동작은 0초의 입력(input)이어야 한다. 그 입력으로 시작한다")
@@ -351,6 +382,8 @@ class Runner:
             return self.controls.switch_input(action.value)
         if action.kind == "fault":
             return self.controls.set_fault(action.target, action.value, action.on)
+        if action.kind == "cleanup":
+            return self.controls.set_cleanup(action.value, action.on)
         return self.controls.cut(action.value)
 
 
@@ -396,6 +429,37 @@ def switch_input_code(name):
         "if (!button.enabledInHierarchy) return \"disabled \" + before;\n"
         "using (var e = UnityEngine.UIElements.NavigationSubmitEvent.GetPooled()) { e.target = button; button.SendEvent(e); }\n"
         "return \"pressed \" + (selector != null ? selector.CurrentInput : \"-\");\n"
+    )
+
+
+def cleanup_code(name, on):
+    """에디터에서 클린업 칸의 단추를 누르는 C# 스크립트. 무대의 값이 이미 on이면 누르지 않는다.
+    결과는 '상태 지금값' 한 줄(상태: pressed, already, no-console, no-stage, no-button, disabled; 값: true/false)."""
+    button_name, prop, _, _ = CLEANUP_SWITCHES[name]
+    want = "true" if on else "false"
+    return (
+        "var go = UnityEngine.GameObject.Find(\"" + CONSOLE_UI_OBJECT + "\");\n"
+        "if (go == null) return \"no-console -\";\n"
+        "var stage = UnityEngine.Object.FindFirstObjectByType<VirtualLive.Stage.StageBootstrap>();\n"
+        "if (stage == null) return \"no-stage -\";\n"
+        f"var before = stage.{prop};\n"
+        f"if (before == {want}) return \"already \" + (before ? \"true\" : \"false\");\n"
+        "var root = go.GetComponent<UnityEngine.UIElements.UIDocument>().rootVisualElement;\n"
+        "var button = UnityEngine.UIElements.UQueryExtensions.Q<UnityEngine.UIElements.Button>(root, \""
+        + button_name + "\");\n"
+        "if (button == null) return \"no-button \" + (before ? \"true\" : \"false\");\n"
+        "if (!button.enabledInHierarchy) return \"disabled \" + (before ? \"true\" : \"false\");\n"
+        "using (var e = UnityEngine.UIElements.NavigationSubmitEvent.GetPooled()) { e.target = button; button.SendEvent(e); }\n"
+        f"return \"pressed \" + (stage.{prop} ? \"true\" : \"false\");\n"
+    )
+
+
+def cleanup_state_code(name):
+    """무대의 클린업 값 하나를 읽는 C# 스크립트. 결과는 true, false 또는 -(무대 없음)."""
+    prop = CLEANUP_SWITCHES[name][1]
+    return (
+        "var stage = UnityEngine.Object.FindFirstObjectByType<VirtualLive.Stage.StageBootstrap>();\n"
+        f"return stage == null ? \"-\" : (stage.{prop} ? \"true\" : \"false\");\n"
     )
 
 
@@ -480,6 +544,23 @@ class LiveControls:
             return False, f"버튼을 눌렀지만 입력이 {now}에 머물렀다(포트를 열지 못했을 수 있다)"
         return True, f"콘솔 버튼 {INPUT_BUTTON_PREFIX}{name} → 지금 입력 {now}"
 
+    def set_cleanup(self, name, on):
+        """클린업 칸의 단추를 눌러 무대의 값을 on으로 맞춘다."""
+        label = CLEANUP_SWITCHES[name][3]
+        want = "true" if on else "false"
+        state, _, now = self._eval(cleanup_code(name, on)).partition(" ")
+        if state == "already":
+            return True, f"{label}는 이미 {'켬' if on else '끔'}(누르지 않음)"
+        if state != "pressed":
+            return False, f"클린업 단추 {CLEANUP_SWITCHES[name][0]}를 누르지 못했다({state}, 지금 {now or '-'})"
+        deadline = self.clock() + self.confirm_timeout
+        while now != want and self.clock() < deadline:
+            self.sleep(0.1)
+            now = self._eval(cleanup_state_code(name))
+        if now != want:
+            return False, f"단추를 눌렀지만 {label}가 {now}에 머물렀다"
+        return True, f"콘솔 단추 {CLEANUP_SWITCHES[name][0]} → {label} {'켬' if on else '끔'}"
+
     def set_fault(self, input_name, kind, on):
         port = self.control_ports.get(input_name, 0)
         if not port:
@@ -539,12 +620,18 @@ class LiveControls:
             self.sleep(0.1)
 
     def reset(self, script, out):
-        """대본 시작 전: 결함을 모두 끄고, 디렉터가 첫 컷(Wide)을 쥐게 한다."""
+        """대본 시작 전: 결함을 모두 끄고, 대본이 건드리는 클린업 단추를 기본값으로, 디렉터가 첫 컷(Wide)을 쥐게 한다."""
         for name in script.fault_targets():
             for kind in FAULT_KINDS:
                 ok, detail = self.set_fault(name, kind, False)
                 if not ok:
                     out(f"준비: {name} 결함 {kind} 끄기 실패 · {detail}")
+        touched = script.cleanup_switches()
+        for name in [n for n in CLEANUP_SWITCHES if n in touched]:  # 메우기를 먼저 켠다(떨림 필터는 그 안에 있다)
+            default = CLEANUP_SWITCHES[name][2]
+            ok, detail = self.set_cleanup(name, default)
+            if not ok:
+                out(f"준비: 클린업 {CLEANUP_SWITCHES[name][3]} {'켜기' if default else '끄기'} 실패 · {detail}")
         if script.has_cuts:
             ok, detail = self.cut_and_wait(SHOTS[0])
             out(f"준비: 디렉터 컷 {SHOTS[0]} {'완료' if ok else '실패'} · {detail}")

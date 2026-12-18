@@ -32,6 +32,7 @@ def tearDownModule():
 
 ROOT = Path(run_demo.__file__).resolve().parent.parent
 M4 = ROOT / "Tools" / "demo_scripts" / "m4.json"
+M5 = ROOT / "Tools" / "demo_scripts" / "m5.json"
 WEBCAM_GUIDE = ROOT / "Tools" / "demo_scripts" / "webcam-check.json"
 GUIDE_SECTION_CS = ROOT / "Assets" / "VirtualLive" / "Console" / "GuideSection.cs"
 GUIDE = ROOT / "Docs" / "Guides" / "demo-recording.md"
@@ -96,7 +97,102 @@ class M4ScriptTests(unittest.TestCase):
         self.assertIn(demo_script.scene_table(self.script), GUIDE.read_text(encoding="utf-8"))
 
 
+class M5ScriptTests(unittest.TestCase):
+    """M5 종합 시연(이슈 #259): ROADMAP "시연 영상"과 M1~M5를 2~3분에 담는다."""
+
+    def setUp(self):
+        self.script = demo_script.load(M5)
+
+    def test_two_to_three_minutes(self):
+        self.assertGreaterEqual(self.script.length, 120)
+        self.assertLessEqual(self.script.length, 180)
+
+    def test_four_inputs_and_back_to_the_recording(self):
+        self.assertEqual(self.script.inputs, ["bvh", "mvn", "vmc", "webcam"])
+        switches = [a.value for a in self.script.actions if a.kind == "input"]
+        self.assertEqual(switches[-1], "bvh")  # 결함은 녹화 안무에 건다
+
+    def test_each_fault_goes_on_and_off_on_a_sender(self):
+        faults = [a for a in self.script.actions if a.kind == "fault"]
+        for kind in demo_script.FAULT_KINDS:
+            self.assertEqual([a.on for a in faults if a.value == kind], [True, False], kind)
+        self.assertTrue(all(a.target == "bvh" for a in faults))
+
+    def test_cleanup_before_and_after_while_the_fault_is_on(self):
+        # 결함이 켜진 동안 그 결함을 다루는 클린업을 끈 채로 보이다가 켠다(클린업 전후)
+        pairs = {"dropout": "clean", "occlusion": "clean", "jitter": "smooth"}
+        actions = self.script.actions
+        for fault, switch in pairs.items():
+            on = next(a.at for a in actions if a.kind == "fault" and a.value == fault and a.on)
+            off = next(a.at for a in actions if a.kind == "fault" and a.value == fault and not a.on)
+            states = [(a.at, a.on) for a in actions if a.kind == "cleanup" and a.value == switch]
+            self.assertTrue(any(at <= on and not state for at, state in states), fault)
+            self.assertTrue(any(on < at < off and state for at, state in states), fault)
+
+    def test_everything_ends_as_the_stage_default(self):
+        faults, cleanup = {}, {}
+        for action in self.script.actions:
+            if action.kind == "fault":
+                faults[action.value] = action.on
+            elif action.kind == "cleanup":
+                cleanup[action.value] = action.on
+        self.assertFalse(any(faults.values()))
+        for name, on in cleanup.items():
+            self.assertEqual(on, demo_script.CLEANUP_SWITCHES[name][2], name)
+        self.assertIn("standby", cleanup)
+
+    def test_ends_with_the_remote_director(self):
+        last = self.script.scenes[-1]
+        self.assertTrue(last.actions and all(a.kind == "cut" for a in last.actions))
+        self.assertEqual({a.value for a in last.actions}, set(demo_script.SHOTS))
+        self.assertGreaterEqual(last.end - last.at, 20)
+
+    def test_only_the_webcam_scene_asks_the_human(self):
+        asks = [s for s in self.script.scenes if s.human]
+        self.assertEqual(len(asks), 1)
+        self.assertTrue(any(a.value == "webcam" for a in asks[0].actions))
+        self.assertIn("--webcam-video", asks[0].human)
+
+    def test_dry_run_reaches_the_end(self):
+        # 가짜 시계와 가짜 제어로 대본을 끝까지 돈다(Unity 없이 하는 드라이런)
+        clock = FakeClock()
+        controls = FakeControls(clock)
+        lines = []
+        runner = demo_script.Runner(self.script, controls, lines.append, clock=clock, sleep=clock.sleep)
+        self.assertEqual(runner.run(), 0)
+        self.assertEqual(len(controls.calls), len(self.script.actions))
+        self.assertIn(("cleanup", "clean", False), [c[1:] for c in controls.calls])
+        self.assertIn("대본 끝: 동작 30개, 실패 0개", lines[-1])
+
+    def test_guide_table_matches_the_script(self):
+        # 녹화 안내 문서의 장면 표는 대본에서 만든 표와 같다(python3 Tools/demo_script.py Tools/demo_scripts/m5.json)
+        self.assertIn(demo_script.scene_table(self.script), GUIDE.read_text(encoding="utf-8"))
+
+
 class ParseTests(unittest.TestCase):
+    def test_cleanup_actions(self):
+        data = minimal()
+        data["scenes"][1]["actions"] += [{"at": 7, "cleanup": "clean", "on": False},
+                                         {"at": 8, "cleanup": "clean", "on": True},
+                                         {"at": 9, "cleanup": "smooth", "on": False}]
+        script = demo_script.parse(data)
+        self.assertEqual(script.cleanup_switches(), ["clean", "smooth"])
+        self.assertEqual(script.actions[-3].describe(), "클린업 메우기 끔")
+        for bad, message in (({"cleanup": "wash", "on": True}, "모르는 클린업 단추"),
+                             ({"cleanup": "clean"}, "on"),
+                             ({"cleanup": "clean", "on": True, "cut": "Wide"}, "하나만")):
+            data = minimal()
+            data["scenes"][1]["actions"].append(dict(bad, at=7))
+            with self.assertRaisesRegex(demo_script.ScriptError, message):
+                demo_script.parse(data)
+
+    def test_smooth_needs_clean_on(self):
+        data = minimal()
+        data["scenes"][1]["actions"] += [{"at": 7, "cleanup": "clean", "on": False},
+                                         {"at": 8, "cleanup": "smooth", "on": True}]
+        with self.assertRaisesRegex(demo_script.ScriptError, "떨림 필터"):
+            demo_script.parse(data)
+
     def test_minimal(self):
         script = demo_script.parse(minimal())
         self.assertEqual(script.inputs, ["bvh", "vmc"])
@@ -203,6 +299,9 @@ class FakeControls:
 
     def cut(self, shot):
         return self._record("cut", shot)
+
+    def set_cleanup(self, name, on):
+        return self._record("cleanup", name, on)
 
 
 class RunnerTests(unittest.TestCase):
@@ -317,6 +416,57 @@ class ControlPathTests(unittest.TestCase):
         self.assertIn(demo_script.DIRECTOR_HOLDS_CUTS.split("] ", 1)[1], role)
         selector = (ROOT / "Assets/VirtualLive/Console/MotionInputSelector.cs").read_text(encoding="utf-8")
         self.assertIn(demo_script.INPUT_SWITCHED.split("] ", 1)[1], selector)
+
+    def test_cleanup_names_match_the_console_and_stage(self):
+        section = (ROOT / "Assets/VirtualLive/Console/CleanupSection.cs").read_text(encoding="utf-8")
+        stage = (ROOT / "Assets/VirtualLive/Stage/StageBootstrap.cs").read_text(encoding="utf-8")
+        for button, prop, default, label in demo_script.CLEANUP_SWITCHES.values():
+            self.assertIn(f'.name = "{button}";', section)
+            self.assertIn(f'AddButton(', section)
+            self.assertIn(f'"{label}"', section)
+            self.assertIn(f"public bool {prop}", stage)
+        for field, default in (("cleanMotion", True), ("smoothMotion", True), ("lockFeet", True)):
+            self.assertIn(f"bool {field} = {'true' if default else 'false'};", stage)
+        self.assertIn("bool _standbyPose;", stage)  # 대기 자세는 기본 끔
+
+    def test_set_cleanup_presses_the_button_once(self):
+        cli = mock.Mock()
+        cli.command.side_effect = ["pressed false"]
+        controls = demo_script.LiveControls(cli, {}, None)
+        ok, detail = controls.set_cleanup("clean", False)
+        self.assertTrue(ok, detail)
+        code = cli.command.call_args[0][3]
+        self.assertIn('"clean-motion"', code)
+        self.assertIn("stage.CleanMotion", code)
+        self.assertIn("NavigationSubmitEvent", code)
+        self.assertLess(code.index('return "already'), code.index("SendEvent"))  # 이미 그 값이면 누르지 않는다
+        cli.command.side_effect = ["already true"]
+        ok, detail = controls.set_cleanup("smooth", True)
+        self.assertTrue(ok)
+        self.assertIn("누르지 않음", detail)
+
+    def test_set_cleanup_waits_then_fails(self):
+        clock = FakeClock()
+        cli = mock.Mock()
+        cli.command.side_effect = ["pressed true"] + ["true"] * 100
+        controls = demo_script.LiveControls(cli, {}, None, clock=clock, sleep=clock.sleep)
+        self.assertFalse(controls.set_cleanup("standby", False)[0])
+        cli.command.side_effect = ["disabled true"]
+        ok, detail = controls.set_cleanup("smooth", False)
+        self.assertFalse(ok)
+        self.assertIn("disabled", detail)
+
+    def test_reset_puts_touched_cleanup_back_to_defaults_clean_first(self):
+        data = minimal()
+        data["scenes"][1]["actions"] += [{"at": 7, "cleanup": "smooth", "on": False},
+                                         {"at": 8, "cleanup": "standby", "on": True},
+                                         {"at": 9, "cleanup": "clean", "on": False}]
+        script = demo_script.parse(data)
+        controls = demo_script.LiveControls(mock.Mock(), {"vmc": 39602}, None, send=lambda *a: None)
+        calls = []
+        controls.set_cleanup = lambda name, on: calls.append((name, on)) or (True, "ok")
+        controls.reset(script, lambda line: None)
+        self.assertEqual(calls, [("clean", True), ("smooth", True), ("standby", False)])
 
     def test_fault_round_trip_with_a_real_control_server(self):
         class Stage:
@@ -481,6 +631,32 @@ class RunDemoOptionTests(unittest.TestCase):
         self.assertEqual(captured["kind"], "bvh")
         self.assertEqual(captured["extra"], ["mvn", "vmc"])
         self.assertIn("webcam 장면을 건너뛴다", out.getvalue())
+
+
+    def test_m5_with_webcam_video_launches_every_input(self):
+        # M5 대본을 실행기까지 거쳐 본다(Unity 없이): 네 입력이 모두 뜨고 추적기는 영상을 받는다
+        captured = {}
+
+        def fake_demo(*args, **kwargs):
+            captured["kind"] = kwargs["input_kind"].name
+            captured["extra"] = [f.kind.name for f in kwargs["extra_inputs"]]
+            captured["video"] = kwargs["webcam_video"]
+            raise SystemExit(0)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            video = Path(tmp) / "webcam-source.mp4"
+            video.write_bytes(b"x")
+            with mock.patch.object(run_demo, "missing_prerequisites", return_value=[]), \
+                    mock.patch.object(run_demo, "missing_director_build", return_value=None), \
+                    mock.patch.object(run_demo, "find_unity_cli", return_value="unity"), \
+                    mock.patch.object(run_demo, "Demo", side_effect=fake_demo), \
+                    redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                run_demo.main(["--role-session", "--demo-script", str(M5), "--webcam-video", str(video)])
+            code, err = self.call("--role-session", "--demo-script", str(M5), "--webcam-video", str(video),
+                                  "--skip-webcam")
+        self.assertEqual(captured, {"kind": "bvh", "extra": ["mvn", "vmc", "webcam"], "video": str(video)})
+        self.assertEqual(code, 2)
+        self.assertIn("함께 주지 않는다", err)
 
 
 class DemoRunScriptTests(unittest.TestCase):

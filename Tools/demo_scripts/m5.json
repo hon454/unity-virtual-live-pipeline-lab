@@ -1,0 +1,100 @@
+{
+  "title": "M5 종합 시연: 두 아바타, 네 입력, 결함과 클린업 전후, 원격 디렉터 컷",
+  "length": 150,
+  "scenes": [
+    {
+      "at": 0,
+      "title": "두 아바타, 녹화 안무(BVH)",
+      "screen": "체형이 다른 두 아바타가 같은 녹화 안무를 춘다. 왼쪽 운영자 콘솔의 입력 칸에 bvh가 켜져 있다",
+      "human": "",
+      "actions": [
+        {"at": 0, "input": "bvh"},
+        {"at": 5, "cut": "TwoShot"},
+        {"at": 11, "cut": "LowAngle"}
+      ]
+    },
+    {
+      "at": 16,
+      "title": "MVN 형식",
+      "screen": "입력 칸이 mvn으로 바뀌고 소스 ID와 포트(UDP 9763)가 바뀐다. 춤은 끊기지 않고 이어진다",
+      "human": "",
+      "actions": [
+        {"at": 16, "input": "mvn"},
+        {"at": 22, "cut": "Wide"}
+      ]
+    },
+    {
+      "at": 30,
+      "title": "VMC 프로토콜",
+      "screen": "입력 칸이 vmc로 바뀌고 포트가 UDP 39539가 된다. 같은 안무가 VMC로 들어와 같은 길로 입혀진다",
+      "human": "",
+      "actions": [
+        {"at": 30, "input": "vmc"},
+        {"at": 36, "cut": "LowAngle"}
+      ]
+    },
+    {
+      "at": 44,
+      "title": "웹캠",
+      "screen": "입력 칸이 webcam으로 바뀌고 두 아바타가 사람의 상체와 표정을 따라 한다. 사람 카메라 화면은 어디에도 보이지 않는다",
+      "human": "카메라 앞에서 고개를 돌리고 두 팔을 들고 입을 벌린다(--webcam-video로 미리 찍은 영상을 주면 할 일 없음)",
+      "actions": [
+        {"at": 44, "input": "webcam"},
+        {"at": 45, "cut": "TwoShot"}
+      ]
+    },
+    {
+      "at": 64,
+      "title": "끊김과 가림: 메우기 끔에서 켬으로",
+      "screen": "녹화 안무로 돌아온다. 메우기를 끄고 끊김과 가림을 넣으면 아바타가 멈췄다 튀고 가린 팔이 흐트러진다. 메우기를 켜면 빈 프레임을 채우고 돌아올 때 섞어 춤이 이어진다",
+      "human": "",
+      "actions": [
+        {"at": 64, "input": "bvh"},
+        {"at": 65, "cut": "Wide"},
+        {"at": 66, "cleanup": "clean", "on": false},
+        {"at": 68, "fault": "dropout", "on": true},
+        {"at": 68, "fault": "occlusion", "on": true},
+        {"at": 78, "cleanup": "clean", "on": true},
+        {"at": 86, "fault": "dropout", "on": false},
+        {"at": 86, "fault": "occlusion", "on": false}
+      ]
+    },
+    {
+      "at": 90,
+      "title": "떨림: 떨림 필터 끔에서 켬으로",
+      "screen": "떨림 필터를 끄고 떨림을 넣으면 팔과 머리가 떨린다. 필터를 켜면 떨림이 눌리고 춤의 움직임은 남는다",
+      "human": "",
+      "actions": [
+        {"at": 90, "cut": "TwoShot"},
+        {"at": 91, "cleanup": "smooth", "on": false},
+        {"at": 92, "fault": "jitter", "on": true},
+        {"at": 100, "cleanup": "smooth", "on": true},
+        {"at": 107, "fault": "jitter", "on": false}
+      ]
+    },
+    {
+      "at": 110,
+      "title": "대기 자세",
+      "screen": "운영자가 대기 자세를 켜면 두 아바타가 1초에 걸쳐 팔을 내린 대기 자세로 넘어가고, 끄면 섞여 춤으로 돌아온다",
+      "human": "",
+      "actions": [
+        {"at": 110, "cut": "Wide"},
+        {"at": 111, "cleanup": "standby", "on": true},
+        {"at": 117, "cleanup": "standby", "on": false}
+      ]
+    },
+    {
+      "at": 122,
+      "title": "다른 클라이언트의 디렉터 컷",
+      "screen": "디렉터 창과 무대 송출이 나란히 보인다. 디렉터가 컷을 바꾸면 Photon 클라우드를 지나 무대가 따라 바뀌고 역할 상자에 컷을 쥔 쪽이 디렉터로 보인다",
+      "human": "",
+      "actions": [
+        {"at": 124, "cut": "LowAngle"},
+        {"at": 130, "cut": "TwoShot"},
+        {"at": 136, "cut": "Wide"},
+        {"at": 142, "cut": "LowAngle"},
+        {"at": 146, "cut": "Wide"}
+      ]
+    }
+  ]
+}
