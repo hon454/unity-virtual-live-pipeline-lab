@@ -15,8 +15,9 @@ namespace VirtualLive.Retarget
     /// each target with its own <see cref="HumanPoseHandler"/>, so avatars of different proportions
     /// and bone axes dance the same frame within the same Unity frame. A target added with an
     /// <see cref="AvatarCalibration"/> then gets its hips placed by its leg length (#206). Foot contact
-    /// is judged once on the source pose (<see cref="FootContact"/>). t2 is stamped after the last
-    /// target is posed.
+    /// is judged once on the source pose (<see cref="FootContact"/>). A target added with its animator
+    /// and its <see cref="HeadShape"/> then gets its hands kept beside its face as the source's are
+    /// (<see cref="PlaceHands"/>, #231). t2 is stamped after the last target is posed.
     /// <para>
     /// Bad input never throws (invariant 5). Without a frame from cleanup the targets are left alone
     /// and keep the last pose. A bone with confidence 0 or a non-finite rotation keeps its previous rotation;
@@ -40,6 +41,10 @@ namespace VirtualLive.Retarget
             public HumanPoseHandler Handler;
             public Transform Hips;               // 보정한 목표만: 엉덩이 위치를 직접 둔다
             public AvatarCalibration Calibration;
+            public HandPlacement.Arm LeftArm, RightArm; // 애니메이터와 머리 크기로 넣은 목표만: 손 위치(#231)
+            public HandPlacement.Body Body;
+            public HeadShape Head;
+            public float MovedLeft, MovedRight;
         }
 
         readonly List<Target> _targets = new List<Target>();
@@ -47,6 +52,9 @@ namespace VirtualLive.Retarget
         NormalizedHumanoidRig _rig;
         HumanPose _pose;
         Vector3 _sourceHips;
+        HandPlacement.Source _sourceArms;
+        float _handStep = HandPlacement.MaxMove; // 이번 프레임에 손 이동이 바뀔 수 있는 거리
+        double _previousSourceTime = double.NaN;
 
         /// <summary>Where frames come from. The owner of the source disposes it.</summary>
         public IMotionSource Source { get; set; }
@@ -62,6 +70,15 @@ namespace VirtualLive.Retarget
         /// #206). The same for every target; the stage's foot lock reads it.
         /// </summary>
         public SourceFootContact FootContact { get; } = new SourceFootContact();
+
+        /// <summary>
+        /// Keep each target's hands beside its own face after the muscle pose when the source's are
+        /// beside the source face (<see cref="HandPlacement"/>, ARCHITECTURE.md "리타기팅" 손 위치, #231).
+        /// On by default, for every input. Only targets added with their animator and a valid
+        /// <see cref="HeadShape"/> are moved. Switching it does not blend: the next applied frame is posed
+        /// with or without it.
+        /// </summary>
+        public bool PlaceHands { get; set; } = true;
 
         /// <summary>True once a frame has been applied; the pose then holds until the next one.</summary>
         public bool HasPose { get; private set; }
@@ -96,7 +113,7 @@ namespace VirtualLive.Retarget
         public bool AddTarget(Animator animator, Transform root = null)
         {
             if (animator == null) return false;
-            return AddTarget(animator.avatar, root != null ? root : animator.transform);
+            return Add(animator.avatar, root != null ? root : animator.transform, null, default, null, default);
         }
 
         public bool AddTarget(Avatar avatar, Transform root) => AddTarget(avatar, root, null, default);
@@ -107,19 +124,40 @@ namespace VirtualLive.Retarget
         /// to the source leg (<see cref="AvatarCalibration.HipsFrom"/>), instead of Unity's human-scale
         /// body position. An invalid calibration adds it uncalibrated.
         /// </summary>
-        public bool AddTarget(Animator animator, Transform root, AvatarCalibration calibration)
+        public bool AddTarget(Animator animator, Transform root, AvatarCalibration calibration) =>
+            AddTarget(animator, root, calibration, default);
+
+        /// <summary>
+        /// Adds a humanoid with its <see cref="AvatarCalibration"/> and its <see cref="HeadShape"/>
+        /// (root local units, from its T-pose): with a valid head, its hands are kept beside its face
+        /// (<see cref="PlaceHands"/>).
+        /// </summary>
+        public bool AddTarget(Animator animator, Transform root, AvatarCalibration calibration, HeadShape head)
         {
             if (animator == null) return false;
-            return AddTarget(animator.avatar, root != null ? root : animator.transform,
-                animator.isHuman ? animator.GetBoneTransform(HumanBodyBones.Hips) : null, calibration);
+            return Add(animator.avatar, root != null ? root : animator.transform,
+                animator.isHuman ? animator.GetBoneTransform(HumanBodyBones.Hips) : null, calibration, animator, head);
         }
 
         /// <summary>Adds a target whose hips bone is <paramref name="hips"/>, with its calibration (see the Animator overload).</summary>
-        public bool AddTarget(Avatar avatar, Transform root, Transform hips, AvatarCalibration calibration)
+        public bool AddTarget(Avatar avatar, Transform root, Transform hips, AvatarCalibration calibration) =>
+            Add(avatar, root, hips, calibration, null, default);
+
+        bool Add(Avatar avatar, Transform root, Transform hips, AvatarCalibration calibration, Animator animator, HeadShape head)
         {
             if (avatar == null || root == null || !avatar.isValid || !avatar.isHuman) return false;
             RemoveTarget(root);
-            var target = new Target { Root = root, Handler = new HumanPoseHandler(avatar, root) };
+            var target = new Target
+            {
+                Root = root, Handler = new HumanPoseHandler(avatar, root),
+            };
+            if (animator != null && head.IsValid)
+            {
+                target.LeftArm = HandPlacement.Arm.Of(animator, false);
+                target.RightArm = HandPlacement.Arm.Of(animator, true);
+                target.Body = HandPlacement.Body.Of(animator, root);
+                target.Head = head;
+            }
             if (hips != null && calibration.IsValid)
             {
                 target.Hips = hips;
@@ -140,6 +178,36 @@ namespace VirtualLive.Retarget
                 return true;
             }
             calibration = default;
+            return false;
+        }
+
+        /// <summary>
+        /// How far the last applied frame moved a target's wrists out from its face along its shoulder
+        /// line (world units, <see cref="HandPlacement"/>). False if it is not a target.
+        /// </summary>
+        public bool TryGetHandOffsets(Transform root, out float left, out float right)
+        {
+            for (var i = 0; i < _targets.Count; i++)
+            {
+                if (_targets[i].Root != root) continue;
+                left = _targets[i].MovedLeft;
+                right = _targets[i].MovedRight;
+                return true;
+            }
+            left = right = 0f;
+            return false;
+        }
+
+        /// <summary>The head a target was added with (<see cref="HandPlacement"/>); false if it is not a target or has none.</summary>
+        public bool TryGetHeadShape(Transform root, out HeadShape head)
+        {
+            for (var i = 0; i < _targets.Count; i++)
+            {
+                if (_targets[i].Root != root || !_targets[i].Head.IsValid) continue;
+                head = _targets[i].Head;
+                return true;
+            }
+            head = default;
             return false;
         }
 
@@ -195,6 +263,14 @@ namespace VirtualLive.Retarget
             rig.GetHumanPose(ref _pose);
             _sourceHips = rig.GetBone(HumanBodyBones.Hips).localPosition;
             FootContact.Update(rig, _frame);
+            _sourceArms = HandPlacement.Source.Measure(rig.LeftArm, rig.RightArm, rig.Body, HeadShape.Source);
+            // 손 이동의 속도 한계는 원본 시간(t0)으로 잰다. 메운 프레임(같은 t0)은 그대로 두고, 첫 프레임과 0.25초 넘는
+            // 틈 뒤에는 한 번에 옮긴다.
+            var dt = _frame.SourceTime - _previousSourceTime;
+            _handStep = double.IsNaN(dt) || dt > 0.25 || dt < 0.0
+                ? HandPlacement.MaxMove
+                : (float)dt * HandPlacement.MaxMoveSpeed;
+            _previousSourceTime = _frame.SourceTime;
             for (var i = _targets.Count - 1; i >= 0; i--)
             {
                 var target = _targets[i];
@@ -216,6 +292,7 @@ namespace VirtualLive.Retarget
         void Pose(Target target)
         {
             target.Handler.SetHumanPose(ref _pose);
+            PlaceTargetHands(target);
             if (target.Hips == null) return;
             // 캐릭터별 보정(#206): 엉덩이를 원본 다리 대비 이 아바타 다리의 비율로 둔다. 근육 공간의 몸 위치는
             // human scale로 옮겨져 접지 때 발목이 T자세보다 4 cm쯤 떴다.
@@ -224,6 +301,19 @@ namespace VirtualLive.Retarget
             source.y -= FootContact.FloorOffset;
             var hips = target.Root.TransformPoint(target.Calibration.HipsFrom(source, AvatarCalibration.Source));
             if (IsFinite(hips)) target.Hips.position = hips;
+        }
+
+        // 손 위치(#231): 근육 자세 뒤에, 원본 손이 얼굴 옆에 있으면 이 아바타의 손도 제 얼굴 옆에 둔다. 뒤에서 엉덩이를
+        // 옮기면 팔과 머리가 같이 움직이므로 순서는 상관없다.
+        void PlaceTargetHands(Target target)
+        {
+            if (!PlaceHands)
+            {
+                target.MovedLeft = target.MovedRight = 0f;
+                return;
+            }
+            HandPlacement.Apply(_sourceArms, target.LeftArm, target.RightArm, target.Body, target.Head, _handStep,
+                ref target.MovedLeft, ref target.MovedRight);
         }
 
         static bool IsUsable(Quaternion q)

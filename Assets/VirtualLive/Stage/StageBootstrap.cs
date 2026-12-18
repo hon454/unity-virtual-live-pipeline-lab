@@ -393,7 +393,11 @@ namespace VirtualLive.Stage
                 var calibration = FootLockCorrection.Calibrate(avatar.Instance);
                 if (!calibration.IsValid)
                     Debug.LogWarning($"[Stage] {avatar.Spec.Name} has no T-pose legs to calibrate; its hips follow the human scale.");
-                if (!retargeter.AddTarget(animator, avatar.Instance.transform, calibration))
+                // 손 위치(#231): 불러온 T자세의 머리 크기로 손을 제 얼굴 옆에 둔다.
+                var head = AvatarHeadMeasure.Measure(avatar.Instance);
+                if (!head.IsValid)
+                    Debug.LogWarning($"[Stage] {avatar.Spec.Name} has no head mesh to measure; its hands are not kept beside its face.");
+                if (!retargeter.AddTarget(animator, avatar.Instance.transform, calibration, head))
                     Debug.LogWarning($"[Stage] {avatar.Spec.Name} has no humanoid animator; it will not dance.");
                 if (!face.AddTarget(avatar.Instance))
                     Debug.LogWarning($"[Stage] {avatar.Spec.Name} has no VRM runtime; its face will not move.");
