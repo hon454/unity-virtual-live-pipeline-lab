@@ -12,6 +12,10 @@ https://github.com/user-attachments/assets/5476cd90-6efa-4cc5-be0d-e3555fb9a484
 
 *두 영상은 녹화 입력을 한 프레임씩 그린 것이다. 실시간 송출 화면인 M2 시연(OBS 창과 Unity 에디터 창)과 M3 전후 영상은 [Evidence 연대표](Docs/Evidence/README.md)에 있다.*
 
+M4 1분 시연(61초, 그림을 누르면 영상이 열린다). 입력이 녹화(BVH), Xsens MVN 형식, 웹캠, VMC로 바뀌고 결함이 들어왔다 빠지는 동안 두 아바타가 춤을 잇고, 맥용 빌드의 카메라 디렉터가 컷하면 에디터 오퍼레이터의 무대가 따라 바뀐다. 왼쪽은 운영자 콘솔, 오른쪽 위는 무대 송출, 아래 가운데는 디렉터 화면이다. 오른쪽 아래 웹캠 화면은 사람이 찍혀 있어 가렸다. 같은 대본을 망 손상(wifi 지연 50±20 ms, 잃음 1%) 아래에서 돌린 [역할 세션 녹화](Docs/Evidence/2026-12-18-role-session/side-by-side.mp4)도 있다.
+
+[![M4 1분 시연](Docs/Evidence/2026-12-18-m4-demo/thumb.png)](Docs/Evidence/2026-12-18-m4-demo/demo.mp4)
+
 ## 되는 것
 
 - Python 송신기가 BVH 클립을 원래 속도로 UDP에 흘려보낸다. Unity는 그것을 실시간 입력처럼 받는다.
