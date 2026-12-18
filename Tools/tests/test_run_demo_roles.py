@@ -108,6 +108,8 @@ class DirectorTests(unittest.TestCase):
         self.assertEqual(cmd[cmd.index("--session") + 1], "stage-1")
         self.assertEqual(cmd[cmd.index("--impairment") + 1], "bad")
         self.assertEqual(cmd[cmd.index("-screen-fullscreen") + 1], "0")
+        self.assertEqual(cmd[cmd.index("-screen-width") + 1], "1280")  # 이슈 #250
+        self.assertEqual(cmd[cmd.index("-screen-height") + 1], "720")
         self.assertEqual(cmd[-2:], ["-logFile", "/work/p/Logs/demo-director.log"])
         self.assertNotIn("--impairment", run_demo.director_command("/work/p", "s"))
         self.assertEqual(cmd[cmd.index("--net-log") + 1], "/work/p/Logs/net-director.csv")  # 이슈 #189
