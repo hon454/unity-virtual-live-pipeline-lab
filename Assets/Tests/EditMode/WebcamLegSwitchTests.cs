@@ -99,6 +99,25 @@ namespace VirtualLive.Tests
             Assert.That(run.Avatar.MaxLegStep, Is.LessThanOrEqualTo(StepLimit));
         }
 
+        /// <summary>
+        /// PR #235 검증: 바꾸고 1초 섞는 도중에 웹캠이 0.2초(6프레임) 끊겼다 돌아와도 다리는 한 프레임 20° 안이다.
+        /// 끊김 복귀가 남은 차이를 0.3초로 섞으면 바꾼 뒤 0.1초에 끊길 때 약 25°였다(검증 세션의 계산).
+        /// </summary>
+        [TestCase(3)]
+        [TestCase(6)]
+        [TestCase(9)]
+        [TestCase(15)]
+        public void DeepKneel_DropoutDuringTheSwitchBlend_LegsMoveAtMostTwentyDegreesPerFrame(int dropoutStartFrame)
+        {
+            var run = new SwitchRun(_tpose, LowerBody.DeepKneel);
+            run.Switch();
+            for (var i = 0; i < 60; i++)
+                run.StepWebcam(present: i < dropoutStartFrame || i >= dropoutStartFrame + 6);
+            Debug.Log($"[webcam-legs] DeepKneel, dropout from frame {dropoutStartFrame}: largest leg step {run.Avatar.MaxLegStep:0.0}°");
+            Assert.That(run.Avatar.MaxLegStep, Is.LessThanOrEqualTo(StepLimit));
+            Assert.That(run.Avatar.MaxLegAngleFromIdentity(), Is.LessThan(StandingDegrees), "the legs stand in the end");
+        }
+
         [Test]
         public void WebcamFromTheStart_StandsFromTheFirstFrame()
         {
@@ -151,10 +170,12 @@ namespace VirtualLive.Tests
 
             public void Switch() => Avatar.MaxLegStep = 0f;
 
-            public void StepWebcam()
+            public void StepWebcam(bool present = true)
             {
                 _webcam.ZeroLegConfidence = ZeroLegConfidence;
-                Read(_webcam);
+                _webcam.Present = present;
+                if (present) Read(_webcam);
+                else if (_cleanup.TryRead(_webcam, _frame * Dt, _output)) Avatar.Apply(_output); // 끊김: 메운 프레임
                 _frame++;
             }
 
@@ -259,6 +280,7 @@ namespace VirtualLive.Tests
             readonly byte[] _packet;
             uint _sequence;
             public bool ZeroLegConfidence;
+            public bool Present = true;
 
             public WebcamSource(WebcamFrameConverter converter, byte[] tpose)
             {
@@ -271,6 +293,7 @@ namespace VirtualLive.Tests
 
             public bool TryReadLatest(MotionFrame destination)
             {
+                if (!Present) return false;
                 _sequence++;
                 BinaryPrimitives.WriteUInt32LittleEndian(_packet.AsSpan(SequenceOffset, 4), _sequence);
                 BinaryPrimitives.WriteUInt64LittleEndian(_packet.AsSpan(T0Offset, 8),

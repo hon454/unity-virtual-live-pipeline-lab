@@ -142,6 +142,38 @@ namespace VirtualLive.Tests
             Assert.That(hipsLeft, Is.EqualTo(remaining).Within(0.001f), "the hips position lags the same way");
         }
 
+        // 1초 전환 섞기 도중에 새 소스가 끊겼다 돌아오면 남은 차이도 1초로 섞는다(PR #235 검증). 90° 전환의
+        // 한 프레임 최대는 끊기지 않을 때와 같은 4.5°이고, 엉덩이 위치도 같다.
+        [TestCase(3)]
+        [TestCase(6)]
+        [TestCase(9)]
+        [TestCase(15)]
+        public void DropoutDuringTheSwitchBlend_KeepsSourceSwitchBlendSeconds(int dropoutStartFrame)
+        {
+            var cleanup = new MotionCleanup { Smoothing = false };
+            var a = new PoseSource(Pose("a", PoseA, HipsA));
+            var b = new PoseSource(Pose("b", PoseB, HipsB));
+            var output = new MotionFrame();
+            var effective = new Effective();
+            for (var i = 0; i < 30; i++)
+            {
+                cleanup.TryRead(a, i * Dt, output);
+                effective.Apply(output);
+            }
+            var filled = false;
+            for (var i = 0; i < 75; i++)
+            {
+                b.Present = i < dropoutStartFrame || i >= dropoutStartFrame + 6; // 0.2초 끊김
+                if (!cleanup.TryRead(b, (30 + i) * Dt, output)) continue;
+                filled |= output.IsFilled;
+                effective.Apply(output);
+            }
+            Assert.That(filled, Is.True, "the gap is a dropout, not jitter");
+            Assert.That(effective.MaxStep, Is.LessThanOrEqualTo(4.5f + 0.01f));
+            Assert.That(effective.MaxHipsStep, Is.LessThanOrEqualTo(Vector3.Distance(HipsA, HipsB) * 1.5f / 30f + 1e-4f));
+            Assert.That(MaxAngleTo(output, PoseB), Is.LessThan(0.01f), "the switch still ends on the new source");
+        }
+
         // 끊김 복귀와 대기 자세에서 돌아오기는 그대로 0.3초다(#226). 바꾼 섞기가 끝난 뒤 같은 소스가 끊겼다 돌아오면
         // 0.3초 뒤 새 입력 그대로다.
         [Test]

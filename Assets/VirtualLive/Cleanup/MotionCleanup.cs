@@ -31,7 +31,9 @@ namespace VirtualLive.Cleanup
     /// blending every bone and the hips position from the last output pose with the filter
     /// restarted, but over <see cref="SourceSwitchBlendSeconds"/> instead of <see cref="BlendSeconds"/>
     /// (#226). A bone the new source never trusts keeps its held rotation; one it trusts only later
-    /// comes back like an occluded bone, over <see cref="BlendSeconds"/>. Every bone needs the
+    /// comes back like an occluded bone, over <see cref="BlendSeconds"/>. A dropout's return that
+    /// restarts a switch blend still running keeps <see cref="SourceSwitchBlendSeconds"/>, so the
+    /// difference left is not squeezed into <see cref="BlendSeconds"/>. Every bone needs the
     /// threshold plus the hysteresis again (#181).
     /// </para>
     /// <para>
@@ -715,9 +717,12 @@ namespace VirtualLive.Cleanup
 
                 if (_hasOutput && (_held[i] || recovering) && _output.BoneConfidence[i] > 0f)
                 {
+                    // 아직 끝나지 않은 소스 전환 섞기를 끊김 복귀가 다시 시작하면 1초를 이어 쓴다: 남은 차이를 0.3초에
+                    // 몰면 바꾼 직후 끊긴 웹캠에서 다리가 한 프레임에 25°까지 꺾인다(#226). 가렸던 뼈는 붙잡힐 때
+                    // 섞기가 지워져 0.3초다.
+                    _switchBlend[i] = switched || (_switchBlend[i] && !double.IsNaN(_blendStart[i]));
                     _blendFrom[i] = _output.BoneRotations[i];
                     _blendStart[i] = now;
-                    _switchBlend[i] = switched;
                 }
                 _held[i] = false;
                 if (filtering)
@@ -757,9 +762,9 @@ namespace VirtualLive.Cleanup
                 }
                 else if (_hasOutput && recovering)
                 {
+                    _hipsSwitchBlend = switched || (_hipsSwitchBlend && !double.IsNaN(_hipsBlendStart));
                     _hipsBlendFrom = _output.HipsPosition;
                     _hipsBlendStart = now;
-                    _hipsSwitchBlend = switched;
                 }
                 var weight = BlendWeight(_hipsBlendStart, now, _hipsSwitchBlend);
                 if (weight >= 1f) _hipsBlendStart = double.NaN;
