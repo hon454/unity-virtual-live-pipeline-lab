@@ -4,6 +4,8 @@ using NUnit.Framework;
 using UnityEngine;
 using VirtualLive.Retarget;
 using Object = UnityEngine.Object;
+using UnityEngine.TestTools.Constraints;
+using Is = UnityEngine.TestTools.Constraints.Is;
 
 namespace VirtualLive.Tests
 {
@@ -286,14 +288,15 @@ namespace VirtualLive.Tests
                 TargetOverFaceNoAlloc();
                 Apply(Measure(), _target, 0.01f, ref left, ref right);
             }
-            var bytes = GC.GetAllocatedBytesForCurrentThread();
-            for (var i = 0; i < 200; i++)
+            Assert.That(() =>
             {
-                TargetOverFaceNoAlloc();
-                var source = HandPlacement.Source.Measure(_source.Left, _source.Right, _source.Body, HeadShape.Source);
-                HandPlacement.Apply(source, _target.Left, _target.Right, _target.Body, TargetHead, 0.01f, ref left, ref right);
-            }
-            Assert.That(GC.GetAllocatedBytesForCurrentThread() - bytes, Is.Zero);
+                for (var i = 0; i < 200; i++)
+                {
+                    TargetOverFaceNoAlloc();
+                    var source = HandPlacement.Source.Measure(_source.Left, _source.Right, _source.Body, HeadShape.Source);
+                    HandPlacement.Apply(source, _target.Left, _target.Right, _target.Body, TargetHead, 0.01f, ref left, ref right);
+                }
+            }, Is.Not.AllocatingGCMemory());
         }
 
         // TargetOverFace와 같은 자세를 배열 없이 쓴다(할당을 재는 동안).

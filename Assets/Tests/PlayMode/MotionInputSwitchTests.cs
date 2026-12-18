@@ -327,8 +327,8 @@ namespace VirtualLive.Tests
         }
 
         // 바꾼 뒤 처음 그리는 틱과 그 뒤 틱이 할당하지 않는다. 바꾸기 자체(소켓 열기)는 버튼 이벤트에서 한 번 한다.
-        // 콘솔 코드는 처음 바꿀 때부터 관리 힙에 할당하지 않는다(바이트 0). UI Toolkit은 클래스 목록을 처음 바꿀 때
-        // 안쪽 목록을 늘리며 GC.Alloc 표본을 남기므로, 표본 검사(Is.Not.AllocatingGCMemory)는 한 바퀴 바꿔 본 뒤에 한다.
+        // 어떤 입력을 처음 보여 주는 틱은 한 번만 GC.Alloc 표본을 남긴다(#267에서 입력마다 4개, 둘째 틱부터 0).
+        // 그 틱은 프레임마다가 아니라 재지 않고, 둘째 틱과 한 바퀴 바꿔 본 뒤의 모든 틱을 잰다.
         [UnityTest]
         public IEnumerator Tick_OnAndAfterSwitch_DoesNotAllocate()
         {
@@ -337,13 +337,11 @@ namespace VirtualLive.Tests
             rig.Console.Tick(null);
             rig.Console.Tick(null);
 
-            foreach (var name in new[] { "vmc", "mvn" }) // 처음 바꾸기: 관리 힙 바이트
+            foreach (var name in new[] { "vmc", "mvn" }) // 처음 바꾸기
             {
                 Assert.That(rig.Selector.Switch(name), Is.True, name);
-                var before = GC.GetAllocatedBytesForCurrentThread();
                 rig.Console.Tick(null);
-                rig.Console.Tick(null);
-                Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.EqualTo(0), $"managed bytes on switching to {name}");
+                Assert.That(() => rig.Console.Tick(null), Is.Not.AllocatingGCMemory(), $"the tick after first showing {name}");
                 AssertLiveInput(rig.Source, name);
                 yield return null;
             }

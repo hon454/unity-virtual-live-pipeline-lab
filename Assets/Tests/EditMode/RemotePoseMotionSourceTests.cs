@@ -4,6 +4,8 @@ using NUnit.Framework;
 using UnityEngine;
 using VirtualLive.Input;
 using VirtualLive.Network;
+using UnityEngine.TestTools.Constraints;
+using Is = UnityEngine.TestTools.Constraints.Is;
 
 namespace VirtualLive.Tests
 {
@@ -467,9 +469,10 @@ namespace VirtualLive.Tests
                 _ = source.Stats;
             }
             for (var j = 0; j < 90; j++) Step(T0 + 0.1 + j / Fps);
-            var before = GC.GetAllocatedBytesForCurrentThread();
-            for (var j = 90; j < 360; j++) Step(T0 + 0.1 + j / Fps);
-            Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+            Assert.That(() =>
+            {
+                for (var j = 90; j < 360; j++) Step(T0 + 0.1 + j / Fps);
+            }, Is.Not.AllocatingGCMemory());
         }
     }
 }

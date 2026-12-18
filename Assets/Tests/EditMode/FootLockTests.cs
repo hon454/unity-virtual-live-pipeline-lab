@@ -4,6 +4,8 @@ using NUnit.Framework;
 using UnityEngine;
 using VirtualLive.Retarget;
 using Object = UnityEngine.Object;
+using UnityEngine.TestTools.Constraints;
+using Is = UnityEngine.TestTools.Constraints.Is;
 
 namespace VirtualLive.Tests
 {
@@ -439,13 +441,14 @@ namespace VirtualLive.Tests
                 _lock.Apply(Dt);
             }
             var hips = _hips;
-            var before = GC.GetAllocatedBytesForCurrentThread();
-            for (var i = 0; i < 200; i++)
+            Assert.That(() =>
             {
-                hips.localPosition = new Vector3(0.003f * (i % 50), y + 0.02f * Mathf.Sin(i * 0.3f), 0f);
-                _lock.Apply(Dt);
-            }
-            Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+                for (var i = 0; i < 200; i++)
+                {
+                    hips.localPosition = new Vector3(0.003f * (i % 50), y + 0.02f * Mathf.Sin(i * 0.3f), 0f);
+                    _lock.Apply(Dt);
+                }
+            }, Is.Not.AllocatingGCMemory());
         }
 
         [Test]

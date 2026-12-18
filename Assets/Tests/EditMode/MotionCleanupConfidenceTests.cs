@@ -3,6 +3,8 @@ using NUnit.Framework;
 using UnityEngine;
 using VirtualLive.Cleanup;
 using VirtualLive.Input;
+using UnityEngine.TestTools.Constraints;
+using Is = UnityEngine.TestTools.Constraints.Is;
 
 namespace VirtualLive.Tests
 {
@@ -269,14 +271,15 @@ namespace VirtualLive.Tests
                 source.Next = frames[i];
                 cleanup.TryRead(source, i * Dt, output);
             }
-            var before = GC.GetAllocatedBytesForCurrentThread();
-            for (var i = 5; i < frames.Length; i++)
+            Assert.That(() =>
             {
-                if (i % 50 == 0) cleanup.Enabled = !cleanup.Enabled;
-                source.Next = i % 29 < 4 ? null : frames[i];
-                cleanup.TryRead(source, i * Dt, output);
-            }
-            Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+                for (var i = 5; i < frames.Length; i++)
+                {
+                    if (i % 50 == 0) cleanup.Enabled = !cleanup.Enabled;
+                    source.Next = i % 29 < 4 ? null : frames[i];
+                    cleanup.TryRead(source, i * Dt, output);
+                }
+            }, Is.Not.AllocatingGCMemory());
         }
     }
 }

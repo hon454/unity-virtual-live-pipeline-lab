@@ -3,6 +3,8 @@ using NUnit.Framework;
 using UnityEngine;
 using VirtualLive.Cleanup;
 using VirtualLive.Input;
+using UnityEngine.TestTools.Constraints;
+using Is = UnityEngine.TestTools.Constraints.Is;
 
 namespace VirtualLive.Tests
 {
@@ -330,15 +332,16 @@ namespace VirtualLive.Tests
             var b = new PoseSource(Pose("b", PoseB, HipsB, 0.3f));
             var output = new MotionFrame();
             for (var i = 0; i < 5; i++) cleanup.TryRead(a, i * Dt, output);
-            var before = GC.GetAllocatedBytesForCurrentThread();
-            for (var i = 5; i < 400; i++)
+            Assert.That(() =>
             {
-                var source = i / 20 % 2 == 0 ? a : b;
-                source.Present = i % 13 >= 3;
-                if (i % 90 == 0) cleanup.Enabled = !cleanup.Enabled;
-                cleanup.TryRead(source, i * Dt, output);
-            }
-            Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+                for (var i = 5; i < 400; i++)
+                {
+                    var source = i / 20 % 2 == 0 ? a : b;
+                    source.Present = i % 13 >= 3;
+                    if (i % 90 == 0) cleanup.Enabled = !cleanup.Enabled;
+                    cleanup.TryRead(source, i * Dt, output);
+                }
+            }, Is.Not.AllocatingGCMemory());
         }
     }
 }
