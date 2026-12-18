@@ -1,3 +1,4 @@
+using System;
 using System.Collections;
 using System.IO;
 using System.Threading.Tasks;
@@ -5,7 +6,6 @@ using UniVRM10;
 using UnityEngine;
 using VirtualLive.Cleanup;
 using VirtualLive.Input;
-using VirtualLive.Input.Bvh;
 using VirtualLive.Retarget;
 
 namespace VirtualLive.Stage
@@ -24,7 +24,8 @@ namespace VirtualLive.Stage
     // 아바타 파일이 없으면 받는 명령을 경고로 알리고 예외 없이 멈춘다(MissingAvatars).
     // 모션: 같은 GameObject의 HumanoidRetargeter가 MotionSource의 프레임을 클린업을 거쳐 두 아바타에 입힌다.
     // 클린업은 CleanMotion으로, 그 안의 떨림 필터(One Euro)는 SmoothMotion으로 끄고 켠다(둘 다 기본 켜짐).
-    // MotionSource를 Build 전에 넣지 않으면 기본 입력(BVH 송신기, UDP 39600)을 직접 열고 닫는다.
+    // MotionSource를 Build 전에 넣지 않으면 기본 입력을 OpenDefaultMotion으로 MotionPort에 열고 닫는다.
+    // 무대는 어댑터를 모른다. 여는 함수와 포트는 입력 고르기(MotionInputSelector)가 넣는다(장면에서는 BVH 송신기, UDP 39600).
     // 기본 입력이 포트를 열지 못해 Stopped로 남으면 ReopenMotion으로 다시 연다(운영자 콘솔의 "다시 열기").
     // 표정: 같은 GameObject의 StageFaceExpressions가 리타기팅 다음 Update에서 입힌 프레임의 얼굴을 두 아바타의 VRM 표정으로 옮긴다.
     // LateUpdate: UniVRM이 실제 뼈를 쓴 뒤 무대의 StageLateUpdate가 AvatarCorrection을 아바타마다 돌리고 카메라를 갱신한다.
@@ -35,9 +36,10 @@ namespace VirtualLive.Stage
         [Tooltip("비우면 Assets/Avatars/Downloaded")]
         [SerializeField] string avatarDirectory = "";
         [SerializeField] bool buildOnStart = true;
-        [Tooltip("MotionSource를 따로 넣지 않았을 때 기본 입력(BVH 송신기)을 받을지")]
+        [Tooltip("MotionSource를 따로 넣지 않았을 때 기본 입력(입력 고르기가 정한다)을 받을지")]
         [SerializeField] bool receiveMotion = true;
-        [SerializeField] int motionPort = BvhUdpMotionSource.DefaultPort;
+        [Tooltip("기본 입력의 UDP 포트. 0이면 입력 고르기가 그 입력의 기본 포트로 정한다")]
+        [SerializeField] int motionPort;
         [Tooltip("끄면 가림·끊김을 메우지 않고 입력을 그대로 입힌다(전후 비교용). Play 중에도 바꿀 수 있다")]
         [SerializeField] bool cleanMotion = true;
         [Tooltip("끄면 떨림을 거르지 않는다(전후 비교용). 클린업이 켜져 있을 때만 돈다. Play 중에도 바꿀 수 있다")]
@@ -217,6 +219,14 @@ namespace VirtualLive.Stage
             set => receiveMotion = value;
         }
 
+        /// <summary>
+        /// Opens the default input on a UDP port. Build calls it when no <see cref="MotionSource"/> was
+        /// set, and <see cref="ReopenMotion"/> calls it again. The stage knows no input adapter
+        /// (invariant 1): the input selector puts its default entry here (ARCHITECTURE.md "입력 고르기").
+        /// Null leaves the stage without a default input.
+        /// </summary>
+        public Func<int, IMotionSource> OpenDefaultMotion { get; set; }
+
         /// <summary>UDP port of the default input. Takes effect at the next Build or <see cref="ReopenMotion"/>.</summary>
         public int MotionPort
         {
@@ -239,11 +249,11 @@ namespace VirtualLive.Stage
         /// </summary>
         public bool ReopenMotion()
         {
-            if (!CanReopenMotion) return false;
+            if (!CanReopenMotion || OpenDefaultMotion == null) return false;
             _ownedSource.Dispose();
-            _ownedSource = new BvhUdpMotionSource(motionPort);
+            _ownedSource = OpenDefaultMotion(motionPort);
             _retargeter.Source = _ownedSource;
-            var opened = _ownedSource.Status != MotionSourceStatus.Stopped;
+            var opened = _ownedSource != null && _ownedSource.Status != MotionSourceStatus.Stopped;
             Debug.Log(opened
                 ? $"[Stage] reopened motion input on UDP {motionPort}"
                 : $"[Stage] motion input on UDP {motionPort} is still stopped");
@@ -252,7 +262,8 @@ namespace VirtualLive.Stage
 
         /// <summary>
         /// The input the avatars dance to. Set before Build to use another source; the caller then
-        /// owns (disposes) it. Left null, Build opens the default BVH source and owns it.
+        /// owns (disposes) it. Left null, Build opens the default input (<see cref="OpenDefaultMotion"/>)
+        /// and owns it.
         /// </summary>
         public IMotionSource MotionSource
         {
@@ -402,9 +413,9 @@ namespace VirtualLive.Stage
                 if (!face.AddTarget(avatar.Instance))
                     Debug.LogWarning($"[Stage] {avatar.Spec.Name} has no VRM runtime; its face will not move.");
             }
-            if (retargeter.Source == null && receiveMotion)
+            if (retargeter.Source == null && receiveMotion && OpenDefaultMotion != null)
             {
-                _ownedSource = new BvhUdpMotionSource(motionPort);
+                _ownedSource = OpenDefaultMotion(motionPort);
                 retargeter.Source = _ownedSource;
             }
         }

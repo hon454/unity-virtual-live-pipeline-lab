@@ -73,7 +73,8 @@ namespace VirtualLive.Tests
         public void Inputs_ListBvhMvnVmcAndWebcamWithTheirDefaultPorts()
         {
             Assert.That(MotionInputSelector.Find("bvh").DefaultPort, Is.EqualTo(39600));
-            Assert.That(MotionInputSelector.Find("bvh").Open, Is.Null, "bvh is the stage's own default input");
+            foreach (var input in MotionInputSelector.Inputs)
+                Assert.That(input.Open, Is.Not.Null, $"the selector opens {input.Name} too");
             Assert.That(MotionInputSelector.Find("MVN").DefaultPort, Is.EqualTo(MvnUdpMotionSource.DefaultPort));
             Assert.That(MotionInputSelector.Find("vmc").DefaultPort, Is.EqualTo(VmcUdpMotionSource.DefaultPort));
             Assert.That(MotionInputSelector.Find("webcam").DefaultPort, Is.EqualTo(WebcamUdpMotionSource.DefaultPort));
@@ -88,6 +89,8 @@ namespace VirtualLive.Tests
 
             Assert.That(stage.MotionSource, Is.Null, "the stage opens its own BVH source at Build");
             Assert.That(stage.MotionPort, Is.EqualTo(port));
+            Assert.That(stage.OpenDefaultMotion, Is.SameAs(MotionInputSelector.Find("bvh").Open),
+                "the stage opens the default input with the selector's opener");
             Assert.That(selector.OwnedSource, Is.Null);
             Assert.That(selector.ActiveInput, Is.EqualTo("bvh"));
             Assert.That(selector.ActivePort, Is.EqualTo(port));
@@ -141,6 +144,7 @@ namespace VirtualLive.Tests
 
             Assert.That(stage.MotionSource, Is.Null);
             Assert.That(stage.MotionPort, Is.EqualTo(39600));
+            Assert.That(stage.OpenDefaultMotion, Is.SameAs(MotionInputSelector.Find("bvh").Open));
             Assert.That(selector.ActiveInput, Is.Null);
         }
 
