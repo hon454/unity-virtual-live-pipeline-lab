@@ -121,8 +121,8 @@ ROLE_REQUEST = ROOT / "Logs" / "demo-role.json"  # RoleSessionRequest.FileName(�
 # 역할 세션(이슈 #188): 디렉터로 띄우는 맥용 빌드. PlayerBuild.BuildMac이 만든다.
 DIRECTOR_APP_REL = Path("Builds") / "macOS" / "VirtualLive.app"
 DIRECTOR_EXE_REL = DIRECTOR_APP_REL / "Contents" / "MacOS" / "VirtualLive"
-DIRECTOR_WINDOW_WIDTH = 1280  # 빌드는 창 크기 조절이 꺼져 있어 기본 320x212로 뜬다(이슈 #250)
-DIRECTOR_WINDOW_HEIGHT = 720
+DIRECTOR_WINDOW_WIDTH = 2560  # 픽셀 단위, Retina에서 화면상 1280×720. 빌드는 창 크기 조절이 꺼져 있어 기본 화면상 320×212pt(픽셀 640×360)로 뜬다(이슈 #250)
+DIRECTOR_WINDOW_HEIGHT = 1440
 DIRECTOR_LOG_NAME = "demo-director.log"  # Logs/ 아래
 NET_LOG_NAME = "net-director.csv"  # Logs/ 아래. 디렉터가 1초마다 원격 지연과 버퍼 수를 쓴다(이슈 #189)
 NET_LOG_ARGUMENT = "--net-log"  # RoleSessionRequest.NetLogArgument
@@ -483,7 +483,7 @@ def new_session_name(now=None, rng=None):
 
 
 def director_command(root, session, impairment=None):
-    """디렉터 앱을 띄우는 명령. 창 모드(1280×720)로 띄우고 아바타 폴더와 역할, 세션, 흉내 프리셋, 원격 수치 로그, 로그 파일을 준다."""
+    """디렉터 앱을 띄우는 명령. 창 모드(픽셀 2560×1440, Retina에서 화면상 1280×720)로 띄우고 아바타 폴더와 역할, 세션, 흉내 프리셋, 원격 수치 로그, 로그 파일을 준다."""
     root = Path(root)
     cmd = [str(root / DIRECTOR_EXE_REL),
            AVATAR_DIRECTORY_ARGUMENT, str(root / AVATAR_DIR),
