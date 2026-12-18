@@ -13,6 +13,8 @@ using VirtualLive.Input.Vmc;
 using VirtualLive.Output;
 using VirtualLive.Retarget;
 using Object = UnityEngine.Object;
+using UnityEngine.TestTools.Constraints;
+using Is = UnityEngine.TestTools.Constraints.Is;
 
 namespace VirtualLive.Tests
 {
@@ -260,10 +262,10 @@ namespace VirtualLive.Tests
                     yield return null; // 받는 쪽이 없으면 ICMP 거부가 돌아올 틈
                 }
 
-                var before = GC.GetAllocatedBytesForCurrentThread();
-                for (var i = 0; i < 20; i++) output.Send(retargeter.LastFrame);
-                var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-                Assert.That(allocated, Is.Zero, $"allocated {allocated} bytes in 20 frames");
+                Assert.That(() =>
+                {
+                    for (var i = 0; i < 20; i++) output.Send(retargeter.LastFrame);
+                }, Is.Not.AllocatingGCMemory(), "20 frames");
                 Assert.That(output.LastDatagramCount, Is.GreaterThanOrEqualTo(2));
                 if (receiverPresent) Assert.That(output.SendErrorCount, Is.Zero);
             }

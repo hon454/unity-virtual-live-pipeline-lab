@@ -502,15 +502,16 @@ namespace VirtualLive.Tests
             var source = new DanceSource();
             var output = new MotionFrame();
             for (var i = 0; i < 5; i++) cleanup.TryRead(source, i * Dt, output);
-            var before = GC.GetAllocatedBytesForCurrentThread();
-            for (var i = 5; i < 600; i++)
+            Assert.That(() =>
             {
-                source.Present = i % 70 >= 20;
-                if (i % 45 == 0) cleanup.Standby = !cleanup.Standby;
-                if (i % 130 == 0) cleanup.Enabled = !cleanup.Enabled;
-                cleanup.TryRead(source, i * Dt, output);
-            }
-            Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+                for (var i = 5; i < 600; i++)
+                {
+                    source.Present = i % 70 >= 20;
+                    if (i % 45 == 0) cleanup.Standby = !cleanup.Standby;
+                    if (i % 130 == 0) cleanup.Enabled = !cleanup.Enabled;
+                    cleanup.TryRead(source, i * Dt, output);
+                }
+            }, Is.Not.AllocatingGCMemory());
         }
     }
 }

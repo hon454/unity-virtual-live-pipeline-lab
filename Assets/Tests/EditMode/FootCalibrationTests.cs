@@ -5,6 +5,8 @@ using UnityEngine;
 using VirtualLive.Input;
 using VirtualLive.Retarget;
 using Object = UnityEngine.Object;
+using UnityEngine.TestTools.Constraints;
+using Is = UnityEngine.TestTools.Constraints.Is;
 
 namespace VirtualLive.Tests
 {
@@ -269,16 +271,17 @@ namespace VirtualLive.Tests
         public void Contact_Update_DoesNotAllocate()
         {
             for (var i = 0; i < 5; i++) Step(Standing());
-            var before = GC.GetAllocatedBytesForCurrentThread();
-            for (var i = 0; i < 200; i++)
+            Assert.That(() =>
             {
-                _time += Dt;
-                _frame.SourceTime = _time;
-                _frame.HipsPosition = new Vector3(0.003f * (i % 50), 0.92f + 0.02f * Mathf.Sin(i * 0.3f), 0f);
-                _rig.SetHipsPosition(_frame.HipsPosition);
-                _contact.Update(_rig, _frame);
-            }
-            Assert.That(GC.GetAllocatedBytesForCurrentThread() - before, Is.Zero);
+                for (var i = 0; i < 200; i++)
+                {
+                    _time += Dt;
+                    _frame.SourceTime = _time;
+                    _frame.HipsPosition = new Vector3(0.003f * (i % 50), 0.92f + 0.02f * Mathf.Sin(i * 0.3f), 0f);
+                    _rig.SetHipsPosition(_frame.HipsPosition);
+                    _contact.Update(_rig, _frame);
+                }
+            }, Is.Not.AllocatingGCMemory());
         }
     }
 }

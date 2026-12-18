@@ -8,6 +8,8 @@ using UnityEngine;
 using UnityEngine.TestTools;
 using VirtualLive.Input;
 using VirtualLive.Network;
+using UnityEngine.TestTools.Constraints;
+using Is = UnityEngine.TestTools.Constraints.Is;
 
 namespace VirtualLive.Tests
 {
@@ -188,12 +190,9 @@ namespace VirtualLive.Tests
             rig.Latency = n => 0.05 + (n % 7) * 0.003;
             rig.Run(2.0);
             var rowsBefore = rig.Log.Rows;
-            var before = GC.GetAllocatedBytesForCurrentThread();
-            rig.Run(8.0);
-            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.That(() => rig.Run(8.0), Is.Not.AllocatingGCMemory());
             Assert.That(rig.Log.Rows - rowsBefore, Is.GreaterThanOrEqualTo(15));
             Assert.That(writer.Chars, Is.GreaterThan(1000));
-            Assert.That(allocated, Is.Zero);
         }
 
         // 쓰기가 실패하면 한 번 알리고 멈춘다. 예외를 던지지 않는다.
