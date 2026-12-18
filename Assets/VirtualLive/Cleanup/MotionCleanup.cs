@@ -28,9 +28,13 @@ namespace VirtualLive.Cleanup
     /// Source switch: when reads move to another <see cref="IMotionSource"/> instance, the pose
     /// already output stays held. Until the new source's first frame the read is a dropout (filled
     /// frames after <see cref="GapSeconds"/>); that first frame is treated as a return from dropout,
-    /// blending every bone and the hips position from the last output pose over
-    /// <see cref="BlendSeconds"/> with the filter restarted. A bone the new source never trusts keeps
-    /// its held rotation. Every bone needs the threshold plus the hysteresis again (#181).
+    /// blending every bone and the hips position from the last output pose with the filter
+    /// restarted, but over <see cref="SourceSwitchBlendSeconds"/> instead of <see cref="BlendSeconds"/>
+    /// (#226). A bone the new source never trusts keeps its held rotation; one it trusts only later
+    /// comes back like an occluded bone, over <see cref="BlendSeconds"/>. A dropout's return that
+    /// restarts a switch blend still running keeps <see cref="SourceSwitchBlendSeconds"/>, so the
+    /// difference left is not squeezed into <see cref="BlendSeconds"/>. Every bone needs the
+    /// threshold plus the hysteresis again (#181).
     /// </para>
     /// <para>
     /// Hips jump (#205): a real frame whose hips move sideways further than
@@ -100,6 +104,16 @@ namespace VirtualLive.Cleanup
         /// moves at most 4.5° per frame at 30 fps.
         /// </summary>
         public const float StandbyBlendSeconds = 1f;
+
+        /// <summary>
+        /// How long the first frame of a new source blends in from the last output pose (#226, PR #225
+        /// question 1). Two inputs can be as far apart as any two poses: a knee bent 155° by a recorded
+        /// dance against the webcam's straight legs is 25.8° a frame over <see cref="BlendSeconds"/>
+        /// at 30 fps, and 7.75° over this. Like <see cref="StandbyBlendSeconds"/>, the avatars settle
+        /// into the new input rather than snap: every bone, the upper body included, follows it late
+        /// for this long. Returns from dropout, occlusion and standby keep <see cref="BlendSeconds"/>.
+        /// </summary>
+        public const float SourceSwitchBlendSeconds = 1f;
 
         /// <summary>How far the standby pose lowers each upper arm from the T-pose, in degrees.</summary>
         public const float StandbyArmDownDegrees = 75f;
@@ -177,8 +191,11 @@ namespace VirtualLive.Cleanup
         readonly bool[] _trusted = new bool[BoneCount];
         readonly Quaternion[] _blendFrom = new Quaternion[BoneCount];
         readonly double[] _blendStart = new double[BoneCount];
+        // Whether the bone's running blend started on a source switch: it lasts SourceSwitchBlendSeconds.
+        readonly bool[] _switchBlend = new bool[BoneCount];
         Vector3 _hipsBlendFrom;
         double _hipsBlendStart = double.NaN;
+        bool _hipsSwitchBlend;
         // The last real frame's finite hips position and its read time, to tell a jump (#205).
         Vector3 _inputHips;
         double _inputHipsTime;
@@ -617,6 +634,7 @@ namespace VirtualLive.Cleanup
                 if (_enabled && _hasOutput)
                 {
                     // 소스가 바뀌었다: 내보낸 자세를 붙잡고, 새 소스의 첫 실제 프레임을 끊김 복귀처럼 섞는다(#181).
+                    // 섞는 시간만 SourceSwitchBlendSeconds(1초)다(#226).
                     // 그 전까지는 끊김과 같다. 믿었는지는 소스마다 따로라 새 소스의 뼈는 문턱 + 히스테리시스가 필요하다.
                     _source = source;
                     _switched = true;
@@ -699,6 +717,10 @@ namespace VirtualLive.Cleanup
 
                 if (_hasOutput && (_held[i] || recovering) && _output.BoneConfidence[i] > 0f)
                 {
+                    // 아직 끝나지 않은 소스 전환 섞기를 끊김 복귀가 다시 시작하면 1초를 이어 쓴다: 남은 차이를 0.3초에
+                    // 몰면 바꾼 직후 끊긴 웹캠에서 다리가 한 프레임에 25°까지 꺾인다(#226). 가렸던 뼈는 붙잡힐 때
+                    // 섞기가 지워져 0.3초다.
+                    _switchBlend[i] = switched || (_switchBlend[i] && !double.IsNaN(_blendStart[i]));
                     _blendFrom[i] = _output.BoneRotations[i];
                     _blendStart[i] = now;
                 }
@@ -709,7 +731,7 @@ namespace VirtualLive.Cleanup
                     rotation = mix <= 0f ? filtered : Quaternion.Slerp(filtered, rotation, mix);
                 }
 
-                var weight = BlendWeight(_blendStart[i], now);
+                var weight = BlendWeight(_blendStart[i], now, _switchBlend[i]);
                 if (weight >= 1f) _blendStart[i] = double.NaN;
                 _output.BoneRotations[i] = weight >= 1f ? rotation : Quaternion.Slerp(_blendFrom[i], rotation, weight);
                 _output.BoneConfidence[i] = Mathf.Min(confidence, 1f);
@@ -740,10 +762,11 @@ namespace VirtualLive.Cleanup
                 }
                 else if (_hasOutput && recovering)
                 {
+                    _hipsSwitchBlend = switched || (_hipsSwitchBlend && !double.IsNaN(_hipsBlendStart));
                     _hipsBlendFrom = _output.HipsPosition;
                     _hipsBlendStart = now;
                 }
-                var weight = BlendWeight(_hipsBlendStart, now);
+                var weight = BlendWeight(_hipsBlendStart, now, _hipsSwitchBlend);
                 if (weight >= 1f) _hipsBlendStart = double.NaN;
                 _output.HipsPosition = weight >= 1f ? hips : Vector3.LerpUnclamped(_hipsBlendFrom, hips, weight);
             }
@@ -806,6 +829,11 @@ namespace VirtualLive.Cleanup
 
         // Smoothstep from 0 at the blend start to 1 after BlendSeconds. NaN start: no blend.
         float BlendWeight(double start, double now) => Smoothstep(start, now, _blendSeconds);
+
+        // The same for a held bone or the hips: a blend started on a source switch takes
+        // SourceSwitchBlendSeconds (#226).
+        float BlendWeight(double start, double now, bool switched) =>
+            Smoothstep(start, now, switched ? SourceSwitchBlendSeconds : _blendSeconds);
 
         static float Smoothstep(double start, double now, float seconds)
         {
