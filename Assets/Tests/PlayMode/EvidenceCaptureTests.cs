@@ -104,6 +104,75 @@ namespace VirtualLive.Tests
                       $"{StageLayout.Shots.Length} shots and a close-up in {PolishDir}");
         }
 
+        // 다듬기 렌더 비용(#254): 다듬기 촬영과 같은 프레임에서 구도마다 무대 카메라를 1920x1080 RenderTexture에 여러 번 그리고,
+        // 한 번 그릴 때마다 GPU가 끝낼 때까지 기다린 벽시계 시간을 잰다. 다른 세션의 부하는 시간을 늘리기만 하므로
+        // 최소값을 전후 비교에 쓴다(measurement.md "렌더 비용"). 표는 Logs/render-cost/results.md다.
+        const string RenderCostDir = "Logs/render-cost";
+        const int RenderCostWarmup = 30;
+        const int RenderCostSamples = 300;
+
+        [UnityTest, Explicit("Measurement"), Category("Measurement")]
+        public IEnumerator Measure_StageRenderCost_WritesTable()
+        {
+            var recording = PlayModeTestSupport.Recording.Load(PlayModeTestSupport.RetargetRecordingPath);
+            UdpStage stage = null;
+            yield return BuildUdpStage(s => stage = s);
+            var camera = stage.Camera;
+            var director = stage.Bootstrap.Director;
+            yield return stage.Send(recording, PolishFrameIndex);
+            yield return PlayModeTestSupport.WaitForShaders(() => PlayModeTestSupport.RenderScratch(camera));
+
+            var rt = new RenderTexture(1920, 1080, 24, RenderTextureFormat.ARGB32);
+            var previousTarget = camera.targetTexture;
+            var samples = new double[RenderCostSamples];
+            var rows = new List<string>();
+            var watch = new System.Diagnostics.Stopwatch();
+            try
+            {
+                foreach (var spec in StageLayout.Shots)
+                {
+                    director.Cut(spec.Shot);
+                    yield return stage.Send(recording, PolishFrameIndex);
+                    for (var i = 0; i < 3; i++) yield return null;
+                    camera.targetTexture = rt;
+                    for (var i = -RenderCostWarmup; i < RenderCostSamples; i++)
+                    {
+                        UnityEngine.Rendering.AsyncGPUReadback.Request(rt, 0, 0, 1, 0, 1, 0, 1).WaitForCompletion();
+                        watch.Restart();
+                        camera.Render();
+                        UnityEngine.Rendering.AsyncGPUReadback.Request(rt, 0, 0, 1, 0, 1, 0, 1).WaitForCompletion();
+                        watch.Stop();
+                        if (i >= 0) samples[i] = watch.Elapsed.TotalMilliseconds;
+                    }
+                    camera.targetTexture = previousTarget;
+                    var sorted = samples.OrderBy(s => s).ToArray();
+                    double Q(double q) => sorted[(int)Math.Round(q * (sorted.Length - 1))];
+                    rows.Add($"| {spec.Shot} | {sorted[0]:0.00} | {Q(0.5):0.00} | {Q(0.95):0.00} | {sorted.Length} |");
+                }
+            }
+            finally
+            {
+                camera.targetTexture = previousTarget;
+                Object.Destroy(rt);
+            }
+
+            Directory.CreateDirectory(RenderCostDir);
+            var device = $"{SystemInfo.processorType}, {SystemInfo.graphicsDeviceName}, {SystemInfo.operatingSystem}";
+            var lines = new List<string>
+            {
+                $"- 기기: {device}",
+                $"- 모드: batch 모드 PlayMode, 무대 카메라를 1920x1080 RenderTexture에 그림(후처리·그림자·SMAA 포함, UI 없음)",
+                $"- 입력: retarget_short_clip.bytes 시퀀스 {recording.Frames[PolishFrameIndex].Sequence} 고정 자세",
+                $"- 표본: 구도마다 {RenderCostWarmup}번 버린 뒤 {RenderCostSamples}번, 한 번마다 그리기 + GPU 완료 대기(ms)",
+                "",
+                "| 구도 | 최소 | 중앙 | p95 | 표본 |",
+                "| --- | --- | --- | --- | --- |",
+            };
+            lines.AddRange(rows);
+            File.WriteAllLines(Path.Combine(RenderCostDir, "results.md"), lines);
+            Debug.Log("[RenderCost]\n" + string.Join("\n", lines));
+        }
+
         // 투샷 근접(#134): 근접 카메라 자리(CloseUpPosition)에서 화각만 좁혀 화면 왼쪽 아바타(SampleC, 짧은 검은 머리)의 머리와 어깨를 그린다.
         // 림 조명이 머리 가장자리에 닿는지 본다. 카메라 값은 그린 뒤 되돌린다(다음 LateUpdate에 감독이 다시 잡는다).
         public const float CloseUpFieldOfView = 12f;

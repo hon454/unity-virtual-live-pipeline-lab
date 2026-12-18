@@ -205,6 +205,7 @@ namespace VirtualLive.Stage
         }
 
         // URP 포스트 프로세싱(#126, 툰 캐릭터 기준): 톤매핑 없음, 빛 막대에만 걸리는 블룸, 약한 비네트.
+        // M5 다듬기(#254)에 블룸 세기 0.8 → 1.0, 비네트 0.2 → 0.32(부드러움 0.45 → 0.5)로 올렸다. 블룸 임계는 그대로라 아바타에는 걸리지 않는다.
         // 툰 재질(Unity Toon Shader, 원래 MToon)은 세기 1의 흰 주광 아래에서 텍스처 색이 그대로 화면 색이 되도록 그린 재질이다. 톤매핑(ACES)과
         // 대비·채도·색온도 보정은 그 색과 명암 단계를 바꾸므로 끈다. 아바타의 가장 밝은 픽셀(얼굴, 흰 옷)은
         // 선형 1.4~1.7(StageTests 측정, StageLayout.BloomThreshold 주석)이고, 블룸 임계는 그보다 높게, 빛 막대(LightBarIntensity)보다 낮게 둔다.
@@ -225,12 +226,12 @@ namespace VirtualLive.Stage
 
             var bloom = profile.Add<Bloom>(true);
             bloom.threshold.Override(StageLayout.BloomThreshold);
-            bloom.intensity.Override(0.8f);
+            bloom.intensity.Override(1.0f);
             bloom.scatter.Override(0.7f);
 
             var vignette = profile.Add<Vignette>(true);
-            vignette.intensity.Override(0.2f);
-            vignette.smoothness.Override(0.45f);
+            vignette.intensity.Override(0.32f);
+            vignette.smoothness.Override(0.5f);
 
             volume.sharedProfile = profile;
             return volume;
