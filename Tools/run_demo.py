@@ -67,6 +67,16 @@
   웹캠 추적기가 준비되지 않았거나 --skip-webcam이면 추적기를 띄우지 않고 웹캠 입력 전환만 건너뛴다(알린다).
   --demo-script에는 --input, --inputs, --duration을 주지 않는다(대본이 정한다).
 
+- --guide 파일은 단계 안내(이슈 #220)를 운영자 콘솔 맨 위에 띄운다. 예: --input webcam --guide
+  Tools/demo_scripts/webcam-check.json. 안내 대본은 시연 대본과 같은 형식이고 장면 하나가 단계 하나다(제목이 지금 할
+  동작). 동작은 0초의 입력 하나만 두고, 그 입력으로 띄운다(--input을 주면 같아야 한다).
+  무대가 준비되면 `unity command script eval`로 콘솔의 안내 칸을 한 번 켠다. 시작 시각(벽시계)을 함께 넘겨 콘솔이 제
+  시계로 지금 할 동작과 남은 시간, 다음 동작과 그때까지 남은 초를 매 프레임 센다. 안내는 콘솔(화면
+  UI)에만 있고 Syphon 화면에는 없다. --demo-lead초(기본 10) 뒤 첫 단계가 시작하고, 대본 길이가 지나면 --demo-tail초
+  (기본 5) 뒤 데모를 끝낸다(실행 시간은 대본이 정한다). 단계마다 시작 시각을 Logs/demo-guide.log에 밀리초까지 남긴다
+  (에디터 콘솔에도 "[Guide] step"). --skip-webcam이면 추적기를 띄우지 않는다(무대의 webcam 입력은 기다리는 중).
+  --guide에는 --demo-script, --inputs, --duration을 주지 않는다.
+
 무대는 MotionSource가 비어 있으면 BVH 소스를 직접 연다(StageBootstrap). 다른 입력은 무대 밖의 입력 고르기가
 넣는다. 그래서 이 명령은 무대 코드를 바꾸지 않고 송신기, 요청 파일, 에디터만 다룬다.
 """
@@ -169,6 +179,7 @@ STAGE_READY = "[Stage] ready"
 STAGE_FAILURES = ("[Stage] avatar files missing", "[Stage] failed")
 
 DEMO_SCRIPT_LOG = ROOT / "Logs" / "demo-script.log"
+DEMO_GUIDE_LOG = ROOT / "Logs" / "demo-guide.log"
 DIRECTOR_TIMEOUT = 120.0  # 초. 디렉터 앱이 Photon 세션에 붙어 컷을 쥘 때까지 기다리는 시간
 
 READY_TIMEOUT = 180.0  # 초. 첫 Play는 아바타 두 명을 불러오느라 수십 초 걸릴 수 있다
@@ -200,16 +211,19 @@ class DemoError(Exception):
 WEBCAM_MODELS = ("face_landmarker.task", "pose_landmarker_full.task")  # fetch_webcam_models의 FACE, POSE
 
 
-def missing_prerequisites(root, clip, input_kind=None):
+def missing_prerequisites(root, clip, input_kind=None, with_tracker=True):
     """없는 준비물과 그것을 준비하는 명령을 (무엇, 명령) 목록으로 돌려준다.
 
-    추적기 입력은 BVH 클립 대신 추적기 가상 환경의 python과 모델을 본다(root 기준).
+    추적기 입력은 BVH 클립 대신 추적기 가상 환경의 python과 모델을 본다(root 기준). with_tracker가 False면
+    (--skip-webcam, 추적기를 띄우지 않음) 추적기 입력에는 아바타만 본다.
     """
     root = Path(root)
     missing = []
     avatars = [name for name in AVATAR_FILES if not (root / AVATAR_DIR / name).is_file()]
     if avatars:
         missing.append((f"아바타 파일 ({', '.join(avatars)})", FETCH_AVATARS))
+    if input_kind is not None and input_kind.tracker and not with_tracker:
+        return missing
     if input_kind is not None and input_kind.tracker:
         venv = root / WEBCAM_REL / ".venv"
         if not venv_python(venv).is_file():
@@ -487,7 +501,7 @@ class Demo:
     def __init__(self, cli, root, clip, port, batchmode, out=say, clock=time.monotonic,
                  sleep=time.sleep, popen=subprocess.Popen, fault_args=(), control_port=0,
                  input_kind=None, request_path=INPUT_REQUEST, camera=0, extra_inputs=(),
-                 role_session=None, role_request_path=ROLE_REQUEST, impairment=None):
+                 role_session=None, role_request_path=ROLE_REQUEST, impairment=None, skip_tracker=False):
         self.cli = cli
         self.input = input_kind or INPUTS[DEFAULT_INPUT]
         self.request_path = Path(request_path)
@@ -506,6 +520,7 @@ class Demo:
         self.role_session = role_session  # 역할 세션 이름. None이면 역할 세션 없이 지금처럼 돈다
         self.role_request_path = Path(role_request_path)
         self.impairment = impairment  # 디렉터가 받은 포즈에 거는 받는 쪽 흉내 프리셋. None이면 없음
+        self.skip_tracker = skip_tracker  # True면 첫 입력이 추적기여도 띄우지 않는다(--guide --skip-webcam)
         self.director = None  # 디렉터 앱 프로세스
         self.sender = None
         self.sender_log = None
@@ -531,8 +546,12 @@ class Demo:
 
     def start_sender(self, log_path):
         log_path = Path(log_path)
-        self.sender, self.sender_log = self._launch(self.input, self.port, self.control_port, log_path, FAULT_LOG)
-        self.sender_log_path = log_path
+        if self.skip_tracker and self.input.tracker:
+            self.out(f"{self.input.label}를 띄우지 않는다({self.input.name}, --skip-webcam). "
+                     f"무대의 {self.input.name} 입력은 UDP {self.port}에서 기다리는 중으로 남는다.")
+        else:
+            self.sender, self.sender_log = self._launch(self.input, self.port, self.control_port, log_path, FAULT_LOG)
+            self.sender_log_path = log_path
         for feed in self.extra:
             # 함께 띄우는 입력은 로그와 결함 로그를 따로 쓴다(송신기가 결함 로그를 새로 쓰므로 나눈다)
             feed.log_path = log_path.with_name(f"{log_path.stem}-{feed.kind.name}{log_path.suffix}")
@@ -807,17 +826,7 @@ class Demo:
             controls.reset(script, out)
             if lead > 0:
                 out(f"OBS 녹화를 시작한다. {lead:g}초 뒤 대본이 시작한다.")
-                end = self.clock() + lead
-                shown = None
-                while True:
-                    left = end - self.clock()
-                    if left <= 0:
-                        break
-                    whole = int(left + 0.999)
-                    if whole != shown and (whole <= 5 or whole % 5 == 0):
-                        out(f"  {whole}…")
-                        shown = whole
-                    self.sleep(min(0.1, left))
+                self._count_down(self.clock() + lead, out)
             runner = demo_script.Runner(script, controls, out, clock=self.clock, sleep=self.sleep, skip=skip,
                                         check=self.running_reason)
             try:
@@ -828,16 +837,96 @@ class Demo:
                 return None
             if tail > 0:
                 out(f"OBS 녹화를 멈춘다. {tail:g}초 뒤 데모를 끝낸다.")
-                end = self.clock() + tail
-                while self.clock() < end:
-                    reason = self.running_reason()
-                    if reason:
-                        self.stop_reason = reason
-                        return failed
-                    self.sleep(min(POLL_INTERVAL, max(0.0, end - self.clock())))
+                if not self._hold(tail):
+                    return failed
             self.stop_reason = "대본이 끝났다"
             out(f"기록: {log_path}")
             return failed
+
+    def _count_down(self, end, out, check=False):
+        """end(self.clock 기준)까지 5초 단위와 마지막 5초를 센다. check면 1초마다(끝 1초 안은 빼고) 끝날 이유를
+        보고, 있으면 stop_reason을 채우고 False."""
+        shown = None
+        last_check = None
+        while True:
+            left = end - self.clock()
+            if left <= 0:
+                return True
+            whole = int(left + 0.999)
+            if whole != shown and (whole <= 5 or whole % 5 == 0):
+                out(f"  {whole}…")
+                shown = whole
+            # 에디터에 묻는 데 1초 가까이 걸릴 수 있어 시작 1초 안에서는 묻지 않는다(Runner.CHECK_MARGIN과 같다).
+            if check and left > demo_script.Runner.CHECK_MARGIN and (
+                    last_check is None or self.clock() - last_check >= POLL_INTERVAL):
+                last_check = self.clock()
+                reason = self.running_reason()
+                if reason:
+                    self.stop_reason = reason
+                    return False
+            self.sleep(min(0.1, max(0.0, end - self.clock())))
+
+    def _hold(self, seconds):
+        """seconds 동안 데모를 둔다. 끝날 이유가 생기면 stop_reason을 채우고 False."""
+        end = self.clock() + seconds
+        while self.clock() < end:
+            reason = self.running_reason()
+            if reason:
+                self.stop_reason = reason
+                return False
+            self.sleep(min(POLL_INTERVAL, max(0.0, end - self.clock())))
+        return True
+
+    # 단계 안내(이슈 #220)
+    def start_guide(self, script, start_unix):
+        """운영자 콘솔의 안내 칸을 켠다. (켰는지, 콘솔이 돌려준 글이나 오류)."""
+        code = demo_script.guide_begin_code(script, round(start_unix * 1000))
+        try:
+            answer = demo_script.eval_text(self.cli.command("script", "eval", "--code", code, timeout=30))
+        except DemoError as e:
+            return False, str(e)
+        return answer == demo_script.GUIDE_STARTED, answer
+
+    def run_guide(self, script, lead=10.0, tail=5.0, log_path=DEMO_GUIDE_LOG, wall=time.time):
+        """안내 대본대로 콘솔에 단계를 띄우고 단계마다 시작 시각을 남긴다. 끝까지 가면 True, 콘솔에 안내를 켜지
+        못했으면 False(시각 기록은 그래도 끝까지 남긴다), 도중에 데모가 끝나면 None."""
+        log_path = Path(log_path)
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(log_path, "w", encoding="utf-8") as log:
+            def out(line):
+                self.out(line)
+                log.write(f"{clock_stamp(wall())} {line}\n")
+                log.flush()
+
+            out(f"안내 대본: {script.title}, 입력 {self.input.name}, {script.length:g}초, 단계 {len(script.scenes)}개")
+            # 콘솔과 이 명령이 같은 순간을 시작으로 센다: 벽시계 시각은 콘솔에, 단조 시계 시각은 Runner에.
+            start_unix = wall() + lead
+            start = self.clock() + lead
+            shown, answer = self.start_guide(script, start_unix)
+            if shown:
+                out(f"콘솔 안내를 켰다. 첫 단계 시작 {clock_stamp(start_unix)}")
+            else:
+                out(f"경고: 콘솔에 안내를 켜지 못했다({answer}). 단계 시각 기록은 그대로 남긴다.")
+            if lead > 0:
+                out(f"{lead:g}초 뒤 첫 단계가 시작한다.")
+                if not self._count_down(start, out, check=True):
+                    out(f"안내를 멈췄다: {self.stop_reason}")
+                    return None
+            runner = demo_script.Runner(demo_script.guide_steps(script), None, out, clock=self.clock,
+                                        sleep=self.sleep, check=self.running_reason, label="단계")
+            try:
+                runner.run(start=start)  # 콘솔과 같은 0초. 콘솔에 묻느라 늦었어도 단계 시각은 밀리지 않는다
+            except demo_script.Stopped as e:
+                self.stop_reason = str(e)
+                out(f"안내를 멈췄다: {e}")
+                return None
+            if tail > 0:
+                out(f"{tail:g}초 뒤 데모를 끝낸다.")
+                if not self._hold(tail):
+                    return None
+            self.stop_reason = "안내 대본이 끝났다"
+            out(f"기록: {log_path}")
+            return shown
 
     # 끝
     def cleanup(self):
@@ -882,6 +971,12 @@ class Demo:
             self.cli.close()
             self.out("이 명령이 연 batchmode 에디터를 닫았다.")
             self.opened_editor = False
+
+
+def clock_stamp(unix):
+    """벽시계 시각을 HH:MM:SS.mmm(현지 시각)으로. 녹화와 추적기 로그를 단계에 맞춰 볼 때 쓴다."""
+    ms = int(round(unix * 1000))
+    return time.strftime("%H:%M:%S", time.localtime(ms // 1000)) + f".{ms % 1000:03d}"
 
 
 def fault_args(args):
@@ -954,17 +1049,49 @@ def main(argv=None):
     parser.add_argument("--demo-script", metavar="FILE",
                         help="시연 대본(JSON)대로 입력 전환, 결함, 디렉터 컷을 넣는다 (--role-session과 함께. "
                              "예: Tools/demo_scripts/m4.json)")
+    parser.add_argument("--guide", metavar="FILE",
+                        help="단계 안내 대본(JSON)의 남은 시간과 지금·다음 동작을 운영자 콘솔에 띄우고 단계 시작 시각을 "
+                             "Logs/demo-guide.log에 남긴다. 실행 시간은 대본이 정한다 "
+                             "(예: --input webcam --guide Tools/demo_scripts/webcam-check.json)")
     parser.add_argument("--demo-lead", type=float, default=10.0,
-                        help="--demo-script: 준비가 끝난 뒤 대본을 시작하기까지 세는 초 (기본 10, 이 사이에 OBS 녹화 시작)")
+                        help="--demo-script, --guide: 준비가 끝난 뒤 대본을 시작하기까지 세는 초 "
+                             "(기본 10, 이 사이에 OBS 녹화 시작이나 자리 잡기)")
     parser.add_argument("--demo-tail", type=float, default=5.0,
-                        help="--demo-script: 대본이 끝난 뒤 데모를 끝내기까지 기다리는 초 (기본 5)")
+                        help="--demo-script, --guide: 대본이 끝난 뒤 데모를 끝내기까지 기다리는 초 (기본 5)")
     parser.add_argument("--skip-webcam", action="store_true",
-                        help="--demo-script: 웹캠 추적기를 띄우지 않고 웹캠 장면의 입력 전환을 건너뛴다(리허설)")
+                        help="--demo-script: 웹캠 추적기를 띄우지 않고 웹캠 장면의 입력 전환을 건너뛴다(리허설). "
+                             "--guide: 추적기를 띄우지 않는다(무대의 webcam 입력은 기다리는 중)")
     args = parser.parse_args(argv)
 
     script = None
+    guide = None
     skip = set()
-    if args.demo_script is not None:
+    if args.guide is not None:
+        if args.demo_script is not None:
+            print("--guide와 --demo-script는 함께 주지 않는다.", file=sys.stderr)
+            return 2
+        if args.inputs or args.duration is not None:
+            print("--guide에는 --inputs, --duration을 주지 않는다. 안내 대본이 정한다.", file=sys.stderr)
+            return 2
+        if args.demo_lead < 0 or args.demo_tail < 0:
+            print("--demo-lead와 --demo-tail은 0 이상이다.", file=sys.stderr)
+            return 2
+        try:
+            guide = demo_script.load_guide(args.guide, tuple(INPUTS))
+        except demo_script.ScriptError as e:
+            print(f"안내 대본 오류: {e}", file=sys.stderr)
+            return 2
+        name = guide.inputs[0]
+        if args.input and args.input != name:
+            print(f"안내 대본은 {name} 입력용이다. --input {args.input}과 다르다.", file=sys.stderr)
+            return 2
+        args.input = name
+        if args.skip_webcam:
+            if not INPUTS[name].tracker:
+                print("--skip-webcam은 웹캠 입력에만 준다.", file=sys.stderr)
+                return 2
+            skip.add(name)
+    elif args.demo_script is not None:
         if not args.role_session:
             print("--demo-script는 --role-session과 함께 준다(디렉터 컷이 대본에 있다).", file=sys.stderr)
             return 2
@@ -994,7 +1121,7 @@ def main(argv=None):
             return 2
         args.inputs = ",".join(name for name in names if name not in skip)
     elif args.skip_webcam:
-        print("--skip-webcam은 --demo-script와 함께 준다.", file=sys.stderr)
+        print("--skip-webcam은 --demo-script나 --guide와 함께 준다.", file=sys.stderr)
         return 2
 
     if not args.role_session and (args.session is not None or args.receive_impairment):
@@ -1033,7 +1160,9 @@ def main(argv=None):
 
     missing = []
     for k in kinds:
-        for item in missing_prerequisites(ROOT, args.clip, k):
+        found = (missing_prerequisites(ROOT, args.clip, k, with_tracker=False) if k.name in skip
+                 else missing_prerequisites(ROOT, args.clip, k))
+        for item in found:
             if item not in missing:
                 missing.append(item)
     if args.role_session:
@@ -1052,7 +1181,8 @@ def main(argv=None):
 
     demo = Demo(UnityCli(exe, ROOT), ROOT, args.clip, ports[0], args.batchmode,
                 fault_args=faults, control_port=control_port, input_kind=kind, camera=args.camera,
-                extra_inputs=extra, role_session=session, impairment=args.receive_impairment)
+                extra_inputs=extra, role_session=session, impairment=args.receive_impairment,
+                skip_tracker=guide is not None and kind.name in skip)
     install_stop_signals()
     code = 0
     try:
@@ -1071,6 +1201,9 @@ def main(argv=None):
                                      skip=skip)
             if failed is None or failed:
                 code = 1  # 대본을 끝까지 못 갔거나 동작이 실패했다. 기록은 Logs/demo-script.log
+        elif guide is not None:
+            if not demo.run_guide(guide, lead=args.demo_lead, tail=args.demo_tail):
+                code = 1  # 콘솔에 안내를 켜지 못했거나 끝까지 못 갔다. 기록은 Logs/demo-guide.log
         else:
             demo.watch(args.duration)
         if demo.sender_failed:

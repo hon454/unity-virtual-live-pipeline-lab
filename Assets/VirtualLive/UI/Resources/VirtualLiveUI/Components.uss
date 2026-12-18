@@ -198,3 +198,64 @@
 .vl-console .vl-status--stopped {
     color: var(--vl-color-danger);
 }
+
+/* 단계 안내 띠(#220): 콘솔 맨 위 두 줄. run_demo.py --guide가 켤 때만 보인다. 강조 테두리 안에 지금 할 동작을 굵게 */
+.vl-console .vl-guide {
+    background-color: var(--vl-color-control);
+    border-top-width: var(--vl-border-width);
+    border-bottom-width: var(--vl-border-width);
+    border-left-width: var(--vl-border-width);
+    border-right-width: var(--vl-border-width);
+    border-top-color: var(--vl-color-accent);
+    border-bottom-color: var(--vl-color-accent);
+    border-left-color: var(--vl-color-accent);
+    border-right-color: var(--vl-color-accent);
+    border-top-left-radius: var(--vl-radius);
+    border-top-right-radius: var(--vl-radius);
+    border-bottom-left-radius: var(--vl-radius);
+    border-bottom-right-radius: var(--vl-radius);
+    padding-left: var(--vl-space-3);
+    padding-right: var(--vl-space-3);
+    padding-top: var(--vl-space-2);
+    padding-bottom: var(--vl-space-2);
+    margin-top: 0;
+}
+
+/* 지금 할 동작: 줄의 남은 자리를 다 쓰고 길면 줄을 바꾼다. 남은 시간은 오른쪽 */
+.vl-guide-now {
+    -unity-font-definition: initial;
+    -unity-font: url("Fonts/NotoSansKR-Bold.otf");
+    font-size: var(--vl-font-size-body);
+    color: var(--vl-color-accent);
+    white-space: normal;
+    flex-shrink: 1;
+    flex-grow: 1;
+    padding: 0;
+}
+
+.vl-console .vl-guide .vl-guide-remaining {
+    flex-shrink: 0;
+    margin-left: var(--vl-space-2);
+}
+
+.vl-guide-next {
+    margin-top: var(--vl-space-1);
+}
+
+.vl-console .vl-guide .vl-guide-next-text {
+    white-space: normal;
+    flex-shrink: 1;
+    margin-right: var(--vl-space-2);
+}
+
+/* 다음 동작이 몇 초 안에 온다: 다음 줄을 경고색으로 */
+.vl-console .vl-guide--soon {
+    border-top-color: var(--vl-color-warning);
+    border-bottom-color: var(--vl-color-warning);
+    border-left-color: var(--vl-color-warning);
+    border-right-color: var(--vl-color-warning);
+}
+
+.vl-console .vl-guide--soon .vl-value {
+    color: var(--vl-color-warning);
+}
