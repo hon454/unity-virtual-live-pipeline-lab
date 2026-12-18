@@ -2,6 +2,78 @@
 
 마일스톤마다 그 사이의 커밋을 type별로 모은다. 커밋 제목은 [Conventional Commits](https://www.conventionalcommits.org/) 형식 그대로 옮긴다.
 
+## M4: 역할 세션과 장비 어댑터 (2026-12-18)
+
+### 기능
+
+- feat(tools): add mvn format sender (#155)
+- feat(input): add mvn udp adapter (#156)
+- feat(tools): add vmc format sender (#162)
+- feat(input): add vmc udp adapter (#164)
+- feat(tools): run stage demo with mvn input (#163)
+- feat(tools): add webcam tracker (#172)
+- feat(output): add vmc motion sender (#173)
+- feat(tools): run stage demo with vmc input (#174)
+- feat(input): add webcam udp adapter (#175)
+- feat(stage): drive vrm expressions from face frame (#177)
+- feat(cleanup): treat low confidence as occluded (#179)
+- feat(tools): run stage demo with webcam input (#180)
+- feat(cleanup): blend across motion source switches (#190)
+- feat(network): add pose packet codec (#191)
+- feat(console): switch motion input during play (#192)
+- feat(network): add jitter buffer and interpolation for remote poses (#193)
+- feat(cleanup): ease into a standby pose on long input loss (#194)
+- feat(network): stream operator poses over a shared session (#195)
+- feat(network): let the camera director cut the operator's stage (#200)
+- feat(tools): launch two role clients with network impairment (#201)
+- feat(stage): polish visuals for m4 demo (#202)
+- feat(stage): cut the camera instead of sliding at clip boundaries (#209)
+- feat(retarget): calibrate each avatar and detect foot contact on the source (#210)
+- feat(tools): script the m4 demo run for recording (#216)
+- feat(tools): show a timed step guide in the console during the webcam check (#221)
+- feat(tools): print the step guide and timer in the terminal during the webcam check (#223)
+- feat(retarget): place the avatar's hands for its own shoulder width (#232)
+
+### 수정
+
+- fix(input): stamp both vmc bundles of one pose with the same time (#178)
+- fix(cleanup): keep feet above the floor when easing into standby from a crouch (#197)
+- fix(retarget): skip foot lock and hide avatars until the first frame (#207)
+- fix(input): let webcam arms recover after leaving the frame and start from the real pose (#219)
+- fix(input): stand the webcam avatar's legs instead of holding the previous source's pose (#225)
+- fix(input): make webcam arms match the person's arm direction (#228)
+- fix(input): keep webcam forearms upright when the hands are held at face height (#230)
+- fix(cleanup): blend a source switch over 1 s so deep knee bends stay under 20° a frame (#235)
+
+### 리팩터
+
+- refactor(input): split shared udp receive code from bvh source (#148)
+- refactor(input): keep the face channel order with the standard frame (#248)
+
+### 테스트
+
+- test(network): add shared mode connection smoke test (#146)
+- test: share comparison test helpers and keep console tests off 39601 (#151)
+- test(input): stop the vmc bundle test from depending on read timing (#199)
+- test(network): record director numbers for the impairment check (#203)
+- test(input): prepare the vmc tool exchange check (#237)
+- test(input): exchange motion with an existing vmc tool (#239)
+
+### 빌드와 패키지
+
+- build: make first macos player build (#149)
+- build(packages): copy photon sdk and app settings into new worktrees (#150)
+
+### 잡일
+
+- chore(tools): set up webcam tracker on this mac (#217)
+
+### 문서
+
+- docs: add m4 comparison tables and role diagram to readme (#215)
+- docs: add m4 demo video to readme and evidence (#234)
+- docs: fix the readme input table and architecture drift found in the m4 review (#247)
+
 ## M3: 캐릭터가 무대에서 아름답게 보인다 (2026-12-17)
 
 ### 기능
