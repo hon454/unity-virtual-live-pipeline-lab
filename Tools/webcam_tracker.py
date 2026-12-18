@@ -18,6 +18,7 @@ left/right는 화면 속 사람 기준이다. 사람이나 얼굴이 없는 프�
     python3 Tools/fetch_webcam_models.py
     Tools/webcam/.venv/bin/python Tools/webcam_tracker.py              # 카메라 0번
     Tools/webcam/.venv/bin/python Tools/webcam_tracker.py --video clip.mp4
+    Tools/webcam/.venv/bin/python Tools/webcam_tracker.py --video clip.mp4 --loop   # 끝나면 처음부터 다시(이슈 #259)
 
 카메라나 모델, 패키지가 없으면 이유를 한 줄 찍고 2로 끝난다.
 """
@@ -192,12 +193,26 @@ def parse_args(argv=None):
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--camera", type=int, default=0, help="카메라 번호(기본 0)")
     source.add_argument("--video", type=Path, help="카메라 대신 읽을 영상 파일. 파일의 fps로 보낸다")
+    parser.add_argument("--loop", action="store_true",
+                        help="--video가 끝나면 처음부터 다시 읽는다(시연 녹화에서 카메라 대신, 이슈 #259)")
     parser.add_argument("--host", default="127.0.0.1", help="받는 주소(기본 127.0.0.1)")
     parser.add_argument("--port", type=int, default=ws.DEFAULT_PORT, help=f"받는 포트(기본 {ws.DEFAULT_PORT})")
     parser.add_argument("--source-id", default=ws.DEFAULT_SOURCE_ID, help=f"소스 ID(기본 {ws.DEFAULT_SOURCE_ID})")
     parser.add_argument("--models-dir", type=Path, default=MODELS_DIR, help="모델 폴더(기본 Tools/webcam/models)")
     parser.add_argument("--duration", type=float, default=0.0, help="이 초만큼 돌고 끝낸다(0이면 Ctrl+C까지)")
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.loop and args.video is None:
+        parser.error("--loop은 --video와 함께 준다")
+    return args
+
+
+def read_frame(capture, loop, rewind):
+    """프레임 하나를 읽는다. loop이면 끝에서 rewind()로 처음으로 돌아가 한 번 더 읽는다(빈 영상은 끝)."""
+    ok, frame = capture.read()
+    if not ok and loop:
+        rewind()
+        ok, frame = capture.read()
+    return ok, frame
 
 
 def fail(message):
@@ -253,7 +268,7 @@ def run(args):
     code = 0
     try:
         while True:
-            ok, bgr = capture.read()
+            ok, bgr = read_frame(capture, args.loop, lambda: capture.set(cv2.CAP_PROP_POS_FRAMES, 0))
             captured = time.perf_counter()
             t0 = time.time_ns() // 1000
             if not ok:

@@ -606,6 +606,23 @@ class WebcamTests(unittest.TestCase):
             self.assertNotIn(absent, cmd)
         self.assertTrue(any("추적기 시작(webcam)" in line for line in demo.lines), demo.lines)
 
+    def test_webcam_video_replaces_the_camera_and_loops(self):
+        demo = make_demo(FakeCli(), input_kind=self.kind(), port=39700)
+        demo.webcam_video = "/clips/take.mp4"
+        cmd, _ = self.start(demo)
+        demo.cleanup()
+        self.assertEqual(cmd[cmd.index("--video") + 1], "/clips/take.mp4")
+        self.assertIn("--loop", cmd)
+        self.assertNotIn("--camera", cmd)
+        self.assertTrue(any("영상 take.mp4(되풀이)" in line for line in demo.lines), demo.lines)
+
+    def test_webcam_video_must_exist(self):
+        err = io.StringIO()
+        with redirect_stderr(err), redirect_stdout(io.StringIO()):
+            code = run_demo.main(["--input", "webcam", "--webcam-video", "/nonexistent/take.mp4"])
+        self.assertEqual(code, 2)
+        self.assertIn("--webcam-video", err.getvalue())
+
     def test_tracker_never_gets_fault_options_or_control_port(self):
         demo = make_demo(FakeCli(), input_kind=self.kind(), port=39700)
         demo.control_port = 39671

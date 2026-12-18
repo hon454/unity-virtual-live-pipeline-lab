@@ -33,7 +33,7 @@
   결함 제어 포트도 같은 파일에 실어, 콘솔의 결함 칸이 --control-port로 띄운 송신기에 묻는다.
   파일이 없으면(이 명령 없이 Play) 인스펙터 값(기본 bvh)을 쓴다.
 - webcam은 송신기가 아니라 실제 입력이다. 추적기를 전용 가상 환경(Tools/webcam/.venv)의 python으로 띄우고
-  (--camera로 카메라 번호), BVH 클립과 결함 옵션은 쓰지 않는다. 추적기에는 결함 제어 포트가 없어 요청 파일에
+  (--camera로 카메라 번호, --webcam-video FILE이면 카메라 대신 그 영상을 되풀이해 읽는다), BVH 클립과 결함 옵션은 쓰지 않는다. 추적기에는 결함 제어 포트가 없어 요청 파일에
   controlPort 0을 쓰고, 콘솔의 결함 칸은 "이 입력에는 결함 제어가 없다"를 보인다. 가상 환경이나 모델이 없으면
   준비 명령을 알려 주고 아무것도 띄우지 않는다. 추적기가 카메라 없음, 권한 없음, 패키지 없음으로 멈추면 추적기가
   찍은 이유를 한 줄로 보이고 끝낸다(종료 코드 1).
@@ -690,7 +690,7 @@ class Demo:
                  sleep=time.sleep, popen=subprocess.Popen, fault_args=(), control_port=0,
                  input_kind=None, request_path=INPUT_REQUEST, camera=0, extra_inputs=(),
                  role_session=None, role_request_path=ROLE_REQUEST, impairment=None, skip_tracker=False,
-                 external=False, vmc_out=None):
+                 external=False, vmc_out=None, webcam_video=None):
         self.cli = cli
         self.input = input_kind or INPUTS[DEFAULT_INPUT]
         self.request_path = Path(request_path)
@@ -705,6 +705,7 @@ class Demo:
         self.fault_args = list(fault_args)  # 송신기에 그대로 넘기는 결함 옵션
         self.control_port = control_port  # 0이면 송신기의 결함 제어 포트를 열지 않는다
         self.camera = camera  # 추적기의 카메라 번호
+        self.webcam_video = webcam_video  # 주면 추적기가 카메라 대신 이 영상을 되풀이해 읽는다
         self.extra = list(extra_inputs)  # 함께 띄우는 다른 입력(Feed). 콘솔에서 Play 중에 바꾼다
         self.role_session = role_session  # 역할 세션 이름. None이면 역할 세션 없이 지금처럼 돈다
         self.role_request_path = Path(role_request_path)
@@ -759,8 +760,12 @@ class Demo:
         python = str(kind.python or sys.executable)
         if kind.tracker:
             # 추적기는 실제 입력이다. 클립, 결함 옵션, 결함 제어 포트를 넘기지 않는다.
-            cmd = [python, "-u", str(kind.sender), "--port", str(port), "--camera", str(self.camera)]
-            what = f"카메라 {self.camera}번"
+            if self.webcam_video is not None:
+                cmd = [python, "-u", str(kind.sender), "--port", str(port), "--video", str(self.webcam_video), "--loop"]
+                what = f"영상 {Path(self.webcam_video).name}(되풀이)"
+            else:
+                cmd = [python, "-u", str(kind.sender), "--port", str(port), "--camera", str(self.camera)]
+                what = f"카메라 {self.camera}번"
         else:
             cmd = [python, "-u", str(kind.sender), "--clip", str(self.clip), "--port", str(port)]
             if control_port:
@@ -1333,6 +1338,8 @@ def main(argv=None):
     parser.add_argument("--port", type=int,
                         help="송신 포트이자 무대가 받는 포트 (기본: bvh 39600, mvn 9763, vmc 39539, webcam 39700)")
     parser.add_argument("--camera", type=int, default=0, help="--input webcam에서 추적기가 읽을 카메라 번호 (기본 0)")
+    parser.add_argument("--webcam-video", metavar="FILE",
+                        help="웹캠 추적기가 카메라 대신 이 영상을 처음부터 되풀이해 읽는다(시연 녹화, 이슈 #259)")
     parser.add_argument("--duration", type=float, help="무대가 준비된 뒤 이 초만큼 돌고 끝낸다 (기본: Ctrl+C까지)")
     parser.add_argument("--batchmode", action="store_true",
                         help="에디터가 없을 때 창 없이 연다. 끝날 때 그 에디터를 닫는다")
@@ -1378,6 +1385,12 @@ def main(argv=None):
                              f"(값 없이 주면 {DEFAULT_VMC_OUT[0]}:{DEFAULT_VMC_OUT[1]}, 이슈 #161)")
     args = parser.parse_args(argv)
 
+    if args.webcam_video is not None and args.skip_webcam:
+        print("--webcam-video와 --skip-webcam은 함께 주지 않는다.", file=sys.stderr)
+        return 2
+    if args.webcam_video is not None and not Path(args.webcam_video).is_file():
+        print(f"--webcam-video 파일이 없다: {args.webcam_video}", file=sys.stderr)
+        return 2
     vmc_out = None
     if args.vmc_out is not None:
         try:
@@ -1538,7 +1551,8 @@ def main(argv=None):
     demo = Demo(UnityCli(exe, ROOT), ROOT, args.clip, ports[0], args.batchmode,
                 fault_args=faults, control_port=control_port, input_kind=kind, camera=args.camera,
                 extra_inputs=extra, role_session=session, impairment=args.receive_impairment,
-                skip_tracker=guide is not None and kind.name in skip, external=args.external, vmc_out=vmc_out)
+                skip_tracker=guide is not None and kind.name in skip, external=args.external, vmc_out=vmc_out,
+                webcam_video=args.webcam_video)
     install_stop_signals()
     code = 0
     try:

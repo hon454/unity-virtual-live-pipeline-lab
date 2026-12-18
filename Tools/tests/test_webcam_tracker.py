@@ -365,6 +365,35 @@ class CommandLineTests(unittest.TestCase):
         with self.assertRaises(SystemExit), mock.patch("sys.stderr", io.StringIO()):
             tracker.parse_args(["--camera", "1", "--video", "a.mp4"])
 
+    def test_loop_needs_a_video(self):
+        self.assertTrue(tracker.parse_args(["--video", "a.mp4", "--loop"]).loop)
+        self.assertFalse(tracker.parse_args(["--video", "a.mp4"]).loop)
+        with self.assertRaises(SystemExit), mock.patch("sys.stderr", io.StringIO()):
+            tracker.parse_args(["--loop"])
+
+    def test_read_frame_rewinds_only_when_looping(self):
+        class Capture:
+            def __init__(self, frames):
+                self.frames = list(frames)
+                self.position = 0
+
+            def read(self):
+                if self.position < len(self.frames):
+                    self.position += 1
+                    return True, self.frames[self.position - 1]
+                return False, None
+
+            def rewind(self):
+                self.position = 0
+
+        capture = Capture(["a", "b"])
+        got = [tracker.read_frame(capture, True, capture.rewind)[1] for _ in range(5)]
+        self.assertEqual(got, ["a", "b", "a", "b", "a"])
+        capture = Capture(["a"])
+        self.assertEqual([tracker.read_frame(capture, False, capture.rewind)[0] for _ in range(2)], [True, False])
+        empty = Capture([])
+        self.assertFalse(tracker.read_frame(empty, True, empty.rewind)[0])  # 빈 영상은 되풀이해도 끝
+
     def test_missing_models_stop_before_mediapipe(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch("sys.stderr", io.StringIO()) as err:
             code = tracker.main(["--models-dir", tmp])
