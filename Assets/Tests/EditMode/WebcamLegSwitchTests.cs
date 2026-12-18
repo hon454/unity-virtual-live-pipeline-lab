@@ -77,17 +77,20 @@ namespace VirtualLive.Tests
             }
             Debug.Log($"[webcam-legs] {pose}: standing after {stoodAt} frames, largest leg step {run.Avatar.MaxLegStep:0.0}°");
             Assert.That(stoodAt, Is.GreaterThan(0), "the legs stand");
-            Assert.That(stoodAt * Dt, Is.LessThanOrEqualTo(1.0), "within one second of the switch");
+            // 바꾼 첫 프레임(i = 0)부터 잰다. 소스 전환 섞기가 1초(#226)라 30프레임째에 끝난다.
+            Assert.That((stoodAt - 1) * Dt, Is.LessThanOrEqualTo(MotionCleanup.SourceSwitchBlendSeconds + 1e-6),
+                "within one second of the switch");
             Assert.That(run.Avatar.Hips, Is.EqualTo(WebcamFrameConverter.FixedHipsPosition));
         }
 
         /// <summary>
         /// 이슈 #224 완료 기준 "넘어가는 동안 한 프레임 회전 변화 20° 이하". 넘어가기는 클린업의 소스 전환 섞기(#181,
-        /// 0.3초 smoothstep)가 한다. 가장 빠른 프레임이 차이 × 1.5 / 9라서 차이 120°까지 20° 안이다.
+        /// #226부터 1초 smoothstep)가 한다. 가장 빠른 프레임이 차이 × 1.5 / 30이라서 차이 400°까지, 곧 어떤 두 자세
+        /// 사이도 20° 안이다(무릎 155°는 7.75°). 0.3초였을 때는 차이 × 1.5 / 9라 무릎 155°가 25.8°였다.
         /// </summary>
         [TestCase(LowerBody.WideStance)]
         [TestCase(LowerBody.Crouch)]
-        [TestCase(LowerBody.DeepKneel, Ignore = "PR 질문 1: 무릎 155°는 0.3초 섞기에서 한 프레임 25.8°다. 웹캠 어댑터 안에서는 늘릴 수 없다")]
+        [TestCase(LowerBody.DeepKneel)]
         public void SwitchToWebcam_LegsMoveAtMostTwentyDegreesPerFrame(LowerBody pose)
         {
             var run = new SwitchRun(_tpose, pose);
