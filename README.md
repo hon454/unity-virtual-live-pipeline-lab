@@ -71,6 +71,7 @@ flowchart TB
         Stage --> Out["Syphon 송출<br/>지연 표시"]
         Console["운영자 콘솔"] --- Stage
         Ret -- "입힌 프레임" --> Role["역할 세션"]
+        Ret -- "입힌 프레임" --> VmcOut["VMC 출력<br/>기본 꺼짐"]
         Role -- "디렉터 컷 · 컷 잠금" --> Stage
     end
     Rec -- "UDP 39600" --> Ad
@@ -79,6 +80,7 @@ flowchart TB
     Cam -- "UDP 39700" --> Ad
     Console -- "UDP · 결함 제어" --> Rec
     Out --> OBS["OBS"]
+    VmcOut -- "UDP · OSC" --> VmcTool["VMC 받는 도구"]
     Role -- "포즈 패킷 · 비신뢰 RPC" --> Cloud["Photon 클라우드<br/>Fusion 2 Shared 모드"]
     Cloud -- "컷 · 신뢰 RPC" --> Role
     subgraph Director["카메라 디렉터 (맥용 빌드)"]
