@@ -291,8 +291,8 @@ namespace VirtualLive.Input.Webcam
 
         /// <summary>
         /// MediaPipe points → humanoid bones, parents first (landmarks on the performer's own side).
-        /// Every other bone is identity: Hips, UpperChest and the shoulders with confidence 1 (a standing
-        /// upper body), legs, feet, toes, fingers, eyes and jaw with confidence 0.
+        /// Every other bone is identity: Hips, UpperChest, the shoulders and the legs (upper and lower legs,
+        /// feet, toes) with confidence 1 (a person standing still), fingers, eyes and jaw with confidence 0.
         /// </summary>
         public static readonly BoneEntry[] BoneMap =
         {
@@ -458,8 +458,8 @@ namespace VirtualLive.Input.Webcam
         /// <item>A mapped bone whose points are missing (no body or no face in the packet), not
         /// finite, or too close to give a direction keeps its last good local rotation with
         /// confidence 0. Its children are computed against that kept rotation.</item>
-        /// <item>Other bones are identity; Hips, shoulders and UpperChest have confidence 1 (they stay
-        /// at the T-pose), legs, feet, toes, fingers, eyes and jaw 0.</item>
+        /// <item>Other bones are identity; Hips, shoulders, UpperChest and the legs (upper and lower
+        /// legs, feet, toes) have confidence 1 (they stand at the T-pose), fingers, eyes and jaw 0.</item>
         /// <item>An arm whose elbow or wrist MediaPipe places outside the image (presence below
         /// <see cref="ArmOutOfFramePresence"/>, back at <see cref="ArmInFramePresence"/>) eases into a
         /// rest pose, hanging <see cref="ArmRestDownDegrees"/> below the T-pose, over
@@ -627,10 +627,33 @@ namespace VirtualLive.Input.Webcam
             return TrySwing(rest, new Vector3(rest.x * Mathf.Cos(a), -Mathf.Sin(a), 0f), out var r) ? r : Quaternion.identity;
         }
 
-        /// <summary>Bones the webcam does not move but whose T-pose is right for a standing upper body.</summary>
-        static bool IsHeldAtRest(HumanBodyBones bone) =>
-            bone == HumanBodyBones.Hips || bone == HumanBodyBones.UpperChest ||
-            bone == HumanBodyBones.LeftShoulder || bone == HumanBodyBones.RightShoulder;
+        /// <summary>
+        /// Bones the webcam does not move but whose T-pose is right for a person standing still. The legs are
+        /// here too (#224): sent with confidence 0 they would be held by the cleanup and the retargeter at the
+        /// previous input's pose (a crouch or a wide stance) for as long as the webcam runs. At full confidence
+        /// they stand, and the cleanup's source-switch blend eases them in from what the stage showed.
+        /// </summary>
+        static bool IsHeldAtRest(HumanBodyBones bone)
+        {
+            switch (bone)
+            {
+                case HumanBodyBones.Hips:
+                case HumanBodyBones.UpperChest:
+                case HumanBodyBones.LeftShoulder:
+                case HumanBodyBones.RightShoulder:
+                case HumanBodyBones.LeftUpperLeg:
+                case HumanBodyBones.RightUpperLeg:
+                case HumanBodyBones.LeftLowerLeg:
+                case HumanBodyBones.RightLowerLeg:
+                case HumanBodyBones.LeftFoot:
+                case HumanBodyBones.RightFoot:
+                case HumanBodyBones.LeftToes:
+                case HumanBodyBones.RightToes:
+                    return true;
+                default:
+                    return false;
+            }
+        }
 
         // ---- body ----
 
