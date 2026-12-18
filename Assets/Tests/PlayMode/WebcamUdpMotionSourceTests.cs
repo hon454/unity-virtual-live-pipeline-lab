@@ -178,7 +178,7 @@ namespace VirtualLive.Tests
             Send(new byte[] { 1, 2, 3 });
             Send(_tpose.AsSpan(0, _tpose.Length - 1).ToArray());
             var version = (byte[])_tpose.Clone();
-            version[4] = 2;
+            version[4] = 1; // 이미지 좌표 전의 버전(#233)
             Send(version);
             var foreign = (byte[])_tpose.Clone();
             foreign[7] = (byte)'W';

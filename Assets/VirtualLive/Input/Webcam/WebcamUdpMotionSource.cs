@@ -9,7 +9,7 @@ using static VirtualLive.Input.MotionMath;
 namespace VirtualLive.Input.Webcam
 {
     /// <summary>
-    /// <see cref="IMotionSource"/> for the webcam tracker's packets (webcam stream, <c>VLWC</c> version 1,
+    /// <see cref="IMotionSource"/> for the webcam tracker's packets (webcam stream, <c>VLWC</c> version 2,
     /// sent by <c>Tools/webcam_tracker.py</c>; ARCHITECTURE.md "UDP 패킷" and "웹캠 어댑터"). The shared
     /// <see cref="UdpFrameReceiver{TFrame}"/> receives on a background thread, stamps t1 and keeps the
     /// newest frame; this class adds only the packet handler (<see cref="WebcamPacket.TryRead"/>) and
@@ -97,6 +97,18 @@ namespace VirtualLive.Input.Webcam
         public bool HasBody;
         public bool HasFace;
 
+        /// <summary>The packet carried the body's image points (only with a body, #233).</summary>
+        public bool HasImage;
+
+        /// <summary>Camera image width over height (with <see cref="HasImage"/>).</summary>
+        public float ImageAspect;
+
+        /// <summary>
+        /// Pose Landmarker image coordinates of the same points: x right and y down, each 0 to 1 across the
+        /// image's width and height (with <see cref="HasImage"/>).
+        /// </summary>
+        public readonly Vector2[] ImagePoints = new Vector2[WebcamPacket.BodyLandmarkCount];
+
         /// <summary>Pose Landmarker world coordinates (meters, origin between the hips, x right, y down, z into the screen).</summary>
         public readonly Vector3[] Landmarks = new Vector3[WebcamPacket.BodyLandmarkCount];
 
@@ -111,15 +123,19 @@ namespace VirtualLive.Input.Webcam
     }
 
     /// <summary>
-    /// The webcam stream packet layout (version 1): little-endian, <c>Tools/webcam_stream.py</c> is the
+    /// The webcam stream packet layout (version 2: the image block, #233): little-endian, <c>Tools/webcam_stream.py</c> is the
     /// Python codec and ARCHITECTURE.md "UDP 패킷" the table.
     /// </summary>
     public static class WebcamPacket
     {
-        public const byte Version = 1;
+        public const byte Version = 2;
         public const byte FlagBody = 0x01;
         public const byte FlagFace = 0x02;
-        public const byte KnownFlags = FlagBody | FlagFace;
+
+        /// <summary>The image block follows the body's points: aspect, then x, y per point (only with a body).</summary>
+        public const byte FlagImage = 0x04;
+
+        public const byte KnownFlags = FlagBody | FlagFace | FlagImage;
         public const int MaxSourceIdBytes = 64;
 
         public const int BodyLandmarkCount = 33;
@@ -127,12 +143,15 @@ namespace VirtualLive.Input.Webcam
         public const int MatrixFloatCount = 16;
         public const int LandmarkSize = 20;
 
+        /// <summary>Aspect (float32) and x, y (float32 each) of every body point.</summary>
+        public const int ImageBlockSize = 4 + BodyLandmarkCount * 8;
+
         const int HeadSize = 6; // magic, version, flags
         const int TimingSize = 12; // sequence, t0
 
-        /// <summary>Body and face with a 64-byte source ID: 1017 bytes.</summary>
+        /// <summary>Body, image block and face with a 64-byte source ID: 1285 bytes.</summary>
         public const int MaxPacketSize = HeadSize + 1 + MaxSourceIdBytes + TimingSize
-            + 1 + BodyLandmarkCount * LandmarkSize + 1 + (BlendShapeCount + MatrixFloatCount) * 4;
+            + 1 + BodyLandmarkCount * LandmarkSize + ImageBlockSize + 1 + (BlendShapeCount + MatrixFloatCount) * 4;
 
         /// <summary>Larger than any valid packet, so a cut datagram never looks valid.</summary>
         public const int ReceiveBufferSize = 2048;
@@ -163,7 +182,7 @@ namespace VirtualLive.Input.Webcam
 
         /// <summary>
         /// Reads one packet into <paramref name="frame"/>. Returns false, leaving the frame in an
-        /// unspecified state, for a wrong magic or version, unknown flag bits, a source ID other than
+        /// unspecified state, for a wrong magic or version, unknown flag bits, an image block without a body, a source ID other than
         /// <paramref name="sourceId"/>, counts that do not match the flags, or a length that does not
         /// match exactly. Values are not checked here (the converter filters them). Does not allocate.
         /// </summary>
@@ -182,8 +201,10 @@ namespace VirtualLive.Input.Webcam
 
             var hasBody = (flags & FlagBody) != 0;
             var hasFace = (flags & FlagFace) != 0;
+            var hasImage = (flags & FlagImage) != 0;
+            if (hasImage && !hasBody) return false;
             var expected = pos + TimingSize + 1 + (hasBody ? BodyLandmarkCount * LandmarkSize : 0)
-                + 1 + (hasFace ? (BlendShapeCount + MatrixFloatCount) * 4 : 0);
+                + (hasImage ? ImageBlockSize : 0) + 1 + (hasFace ? (BlendShapeCount + MatrixFloatCount) * 4 : 0);
             if (packet.Length != expected) return false;
 
             frame.Sequence = BinaryPrimitives.ReadUInt32LittleEndian(packet.Slice(pos, 4));
@@ -200,6 +221,13 @@ namespace VirtualLive.Input.Webcam
                     frame.Presence[i] = Float(packet, pos + 16);
                 }
             }
+            if (hasImage)
+            {
+                frame.ImageAspect = Float(packet, pos);
+                pos += 4;
+                for (var i = 0; i < BodyLandmarkCount; i++, pos += 8)
+                    frame.ImagePoints[i] = new Vector2(Float(packet, pos), Float(packet, pos + 4));
+            }
 
             if (packet[pos++] != (hasFace ? BlendShapeCount : 0)) return false;
             if (hasFace)
@@ -209,6 +237,7 @@ namespace VirtualLive.Input.Webcam
             }
             frame.HasBody = hasBody;
             frame.HasFace = hasFace;
+            frame.HasImage = hasImage;
             return true;
         }
 
@@ -257,7 +286,10 @@ namespace VirtualLive.Input.Webcam
             /// <summary>Spine and Chest: shoulders (and hips when visible) give the torso, split in half.</summary>
             Torso,
 
-            /// <summary>Swing from the T-pose direction to the direction from point A to point B (depth scaled by <see cref="ArmDepthScale"/>), twist 0.</summary>
+            /// <summary>
+            /// Swing from the T-pose direction to the direction from point A to point B, twist 0: turned in the image
+            /// plane to the image points' direction when the packet has them (#233), depth scaled by <see cref="ArmDepthScale"/>.
+            /// </summary>
             Segment,
 
             /// <summary>
@@ -626,10 +658,49 @@ namespace VirtualLive.Input.Webcam
             confidence = 1f;
             if (!TryPoint(frame, entry.A, out var a, ref confidence)) return false;
             if (!TryPoint(frame, entry.B, out var b, ref confidence)) return false;
-            // Every Segment bone is an arm: its exaggerated depth is halved in camera space, before the parent's rotation.
+            // Every Segment bone is an arm. In camera space, before the parent's rotation: its direction in the image
+            // plane comes from the image points when there are some (#233), and its exaggerated depth is halved (#227).
             var d = b - a;
+            if (frame.HasImage && TryImageDirection(frame, entry.A, entry.B, out var inPlane))
+            {
+                var planar = Mathf.Sqrt(d.x * d.x + d.y * d.y);
+                d.x = inPlane.x * planar;
+                d.y = inPlane.y * planar;
+            }
             d.z *= ArmDepthScale;
             return TrySwing(entry.Rest, Conjugate(parentWorld) * d, out local);
+        }
+
+        /// <summary>
+        /// Unit direction from point A to point B in the image plane, in the avatar's normalized frame (x, y; see the
+        /// class summary), from the image points with the image's aspect. False when a point or the aspect is not
+        /// finite or the points are too close to give a direction: the world points' own direction is used then.
+        /// <para>
+        /// MediaPipe's world points turn the arms in the image plane away from where the image shows them (#233). In a
+        /// real take (hands raised beside the face, palms to the camera, elbows out) the right forearm's world direction
+        /// leaned 21.2 degrees further in than the image's (median, p90 27.6) and both left segments 8.9 (p90 10.8 and
+        /// 11.4); in the #231 take the segments differed by 2.6 to 11.9. With the world directions the avatars' right
+        /// wrists came to their collars while the person's was beside the chin. The image points are the model's own
+        /// 2D fit to the picture, which the world points are not held to. Their length in the image plane is left to the
+        /// world points and <see cref="ArmDepthScale"/>, which only the image's foreshortening could tell apart.
+        /// </para>
+        /// </summary>
+        bool TryImageDirection(WebcamFrame frame, int a, int b, out Vector2 direction)
+        {
+            direction = Vector2.zero;
+            var aspect = frame.ImageAspect;
+            var pa = frame.ImagePoints[Point(a)];
+            var pb = frame.ImagePoints[Point(b)];
+            if (!(aspect > 0f) || !IsFinite(aspect) || !IsFinite(pa.x) || !IsFinite(pa.y) || !IsFinite(pb.x) ||
+                !IsFinite(pb.y)) return false;
+            // Image x right, y down, x in widths: as a pose point (x, y) of the same camera, then into the avatar's frame.
+            var x = (pb.x - pa.x) * aspect;
+            var y = pb.y - pa.y;
+            var avatar = new Vector2(Mirror ? -x : x, -y);
+            var length = avatar.magnitude;
+            if (!(length > ImageMinLength) || !IsFinite(length)) return false;
+            direction = avatar / length;
+            return true;
         }
 
         /// <summary>
@@ -715,6 +786,9 @@ namespace VirtualLive.Input.Webcam
         // ---- math (pure, no engine calls that log) ----
 
         const float MinLength = 1e-4f;
+
+        // 이미지 높이의 1/1000(720 픽셀 영상의 1픽셀 안팎)보다 짧은 마디는 방향을 주지 않는다.
+        const float ImageMinLength = 1e-3f;
 
         /// <summary>The rotation taking +Z to <paramref name="forward"/> and +Y to <paramref name="up"/> made perpendicular.</summary>
         static bool TryBasis(Vector3 forward, Vector3 up, out Quaternion rotation)

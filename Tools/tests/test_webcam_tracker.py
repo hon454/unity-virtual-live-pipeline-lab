@@ -46,6 +46,10 @@ def face_values():
     return [i / 64.0 for i in range(ws.BLENDSHAPES)]
 
 
+def image_points():
+    return [(i / 64.0, 1.0 - i / 32.0) for i in range(ws.BODY_LANDMARKS)]
+
+
 def full_frame(**overrides):
     values = dict(source_id="webcam", sequence=7, t0_micros=1_234_567_890_123,
                   landmarks=body(), blendshapes=face_values(), face_matrix=ws.IDENTITY)
@@ -69,8 +73,8 @@ class FakeCategory:
     score: float
 
 
-def fake_pose(points):
-    return SimpleNamespace(pose_landmarks=[], pose_world_landmarks=[points] if points else [])
+def fake_pose(points, image=None):
+    return SimpleNamespace(pose_landmarks=[image] if image else [], pose_world_landmarks=[points] if points else [])
 
 
 def fake_face(categories, matrix):
@@ -82,7 +86,7 @@ class PacketLayoutTests(unittest.TestCase):
     def test_header_bytes(self):
         data = ws.encode(full_frame())
         self.assertEqual(data[:4], b"VLWC")
-        self.assertEqual(data[4], 1)  # 버전
+        self.assertEqual(data[4], 2)  # 버전
         self.assertEqual(data[5], ws.FLAG_BODY | ws.FLAG_FACE)
         self.assertEqual(data[6], 6)
         self.assertEqual(data[7:13], b"webcam")
@@ -106,12 +110,22 @@ class PacketLayoutTests(unittest.TestCase):
         self.assertEqual(matrix, ws.IDENTITY)
         self.assertEqual(len(data), pos + 1 + 52 * 4 + 16 * 4)
 
+    def test_image_section_between_body_and_face(self):
+        data = ws.encode(full_frame(image=image_points(), image_aspect=16 / 9))
+        self.assertEqual(data[5], ws.FLAG_BODY | ws.FLAG_FACE | ws.FLAG_IMAGE)
+        pos = 26 + 33 * 20
+        self.assertAlmostEqual(struct.unpack_from("<f", data, pos)[0], 16 / 9, places=6)
+        self.assertEqual(struct.unpack_from("<2f", data, pos + 4), image_points()[0])
+        self.assertEqual(struct.unpack_from("<2f", data, pos + 4 + 32 * 8), image_points()[32])
+        self.assertEqual(data[pos + 4 + 33 * 8], ws.BLENDSHAPES)
+
     def test_full_packet_fits_one_mtu(self):
-        data = ws.encode(full_frame())
-        self.assertEqual(len(data), 959)
+        self.assertEqual(len(ws.encode(full_frame())), 959)
+        data = ws.encode(full_frame(image=image_points(), image_aspect=16 / 9))
+        self.assertEqual(len(data), 959 + 4 + 33 * 8)
         self.assertEqual(len(data), ws.max_packet_size())
         self.assertLessEqual(len(data), ws.MTU_BUDGET)
-        longest = ws.encode(full_frame(source_id="s" * ws.MAX_SOURCE_ID_BYTES))
+        longest = ws.encode(full_frame(source_id="s" * ws.MAX_SOURCE_ID_BYTES, image=image_points(), image_aspect=1.0))
         self.assertLessEqual(len(longest), ws.MTU_BUDGET)
         self.assertLessEqual(len(longest), 1472)  # 이더넷 MTU 1500 - IP·UDP 머리
 
@@ -142,7 +156,9 @@ class PacketLayoutTests(unittest.TestCase):
 class CodecTests(unittest.TestCase):
     def test_round_trip(self):
         for frame in (full_frame(), full_frame(blendshapes=[], face_matrix=()),
-                      full_frame(landmarks=[]), full_frame(landmarks=[], blendshapes=[], face_matrix=())):
+                      full_frame(landmarks=[]), full_frame(landmarks=[], blendshapes=[], face_matrix=()),
+                      full_frame(image=image_points(), image_aspect=0.5),
+                      full_frame(blendshapes=[], face_matrix=(), image=image_points(), image_aspect=2.0)):
             decoded = ws.decode(ws.encode(frame))
             self.assertEqual(decoded, frame)
 
@@ -155,6 +171,8 @@ class CodecTests(unittest.TestCase):
             full_frame(face_matrix=ws.IDENTITY[:15]),
             full_frame(source_id=""),
             full_frame(source_id="s" * 65),
+            full_frame(landmarks=[], image=image_points(), image_aspect=1.0),
+            full_frame(image=image_points()[:32], image_aspect=1.0),
         ]
         for frame in bad:
             with self.assertRaises(ValueError):
@@ -163,11 +181,16 @@ class CodecTests(unittest.TestCase):
     def test_decode_rejects_broken_packets(self):
         good = ws.encode(full_frame())
         no_face = ws.encode(full_frame(blendshapes=[], face_matrix=()))
+        with_image = ws.encode(full_frame(image=image_points(), image_aspect=1.0))
         broken = {
             "empty": b"",
             "magic": b"XXXX" + good[4:],
-            "version": good[:4] + b"\x02" + good[5:],
-            "unknown flag": good[:5] + b"\x07" + good[6:],
+            "version 1": good[:4] + b"\x01" + good[5:],
+            "version 3": good[:4] + b"\x03" + good[5:],
+            "unknown flag": good[:5] + b"\x0b" + good[6:],
+            "flag without image": good[:5] + bytes([ws.FLAG_BODY | ws.FLAG_FACE | ws.FLAG_IMAGE]) + good[6:],
+            "image without flag": with_image[:5] + bytes([ws.FLAG_BODY | ws.FLAG_FACE]) + with_image[6:],
+            "image without body": with_image[:5] + bytes([ws.FLAG_FACE | ws.FLAG_IMAGE]) + with_image[6:],
             "flag without body": good[:5] + bytes([ws.FLAG_FACE]) + good[6:],
             "flag without face": no_face[:5] + bytes([ws.FLAG_BODY | ws.FLAG_FACE]) + no_face[6:],
             "truncated": good[:-1],
@@ -180,10 +203,10 @@ class CodecTests(unittest.TestCase):
                 ws.decode(data)
 
     def test_every_truncation_is_rejected(self):
-        good = ws.encode(full_frame())
-        for length in range(len(good)):
-            with self.assertRaises(ValueError):
-                ws.decode(good[:length])
+        for good in (ws.encode(full_frame()), ws.encode(full_frame(image=image_points(), image_aspect=1.0))):
+            for length in range(len(good)):
+                with self.assertRaises(ValueError):
+                    ws.decode(good[:length])
 
     def test_names(self):
         self.assertEqual(ws.LANDMARK_NAMES[11], "left_shoulder")
@@ -238,6 +261,32 @@ class ResultTests(unittest.TestCase):
         self.assertEqual(tracker.face_from_result(fake_face([FakeCategory("jawOpen", 1.0)], None)), ([], ()))
         self.assertEqual(tracker.face_from_result(fake_face(None, [[0] * 4] * 4)), ([], ()))
         self.assertEqual(tracker.face_from_result(SimpleNamespace()), ([], ()))
+
+    def test_image_copies_normalized_points_and_aspect(self):
+        world = [FakeLandmark(0.0, 0.0, 0.0) for _ in range(33)]
+        image = [FakeLandmark(i / 40.0, 1 - i / 40.0, 0.5) for i in range(33)]
+        points, aspect = tracker.image_from_result(fake_pose(world, image), 1280, 720)
+        self.assertEqual(len(points), 33)
+        self.assertEqual(points[8], (0.2, 0.8))
+        self.assertAlmostEqual(aspect, 16 / 9)
+
+    def test_no_image_without_points_or_size(self):
+        world = [FakeLandmark(0.0, 0.0, 0.0) for _ in range(33)]
+        image = [FakeLandmark(0.5, 0.5, 0.0) for _ in range(33)]
+        self.assertEqual(tracker.image_from_result(fake_pose(world), 640, 360), ([], 0.0))
+        self.assertEqual(tracker.image_from_result(fake_pose(world, image[:5]), 640, 360), ([], 0.0))
+        self.assertEqual(tracker.image_from_result(fake_pose(world, image), 0, 0), ([], 0.0))
+
+    def test_build_frame_sends_image_with_body_only(self):
+        world = [FakeLandmark(0.1, 0.2, 0.3) for _ in range(33)]
+        image = [FakeLandmark(0.25, 0.75, 0.0) for _ in range(33)]
+        decoded = ws.decode(ws.encode(tracker.build_frame("webcam", 1, 2, fake_pose(world, image), fake_face(None, None),
+                                                          640, 480)))
+        self.assertTrue(decoded.has_image)
+        self.assertEqual(decoded.image[0], (0.25, 0.75))
+        self.assertAlmostEqual(decoded.image_aspect, 4 / 3, places=6)
+        no_body = tracker.build_frame("webcam", 1, 2, fake_pose(None, image), fake_face(None, None), 640, 480)
+        self.assertFalse(no_body.has_image)
 
     def test_build_frame_encodes_both_absent(self):
         frame = tracker.build_frame("webcam", 3, 99, fake_pose(None), fake_face(None, None))
