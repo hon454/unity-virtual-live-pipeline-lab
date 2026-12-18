@@ -330,8 +330,9 @@ namespace VirtualLive.Input.Webcam
         /// world points put raised arms about twice as far out of the image plane as the image allows: in a real
         /// take (hands raised to the face, elbows in the frame) the median ratio of the world tilt's tangent to the
         /// image's was 1.65 to 2.27 per segment, and the forearm leaned 40 to 45 degrees toward the camera instead
-        /// of standing up. Half the depth brought the median tilt error from 16.4 to 4.7 degrees (0.4 and 0.6 did
-        /// worse). An arm straight toward the camera or in the image plane keeps its direction.
+        /// of standing up. Half the depth brought the median tilt error from 16.4 to 4.7 degrees (p90 25.1 to 13.2).
+        /// By the median 0.4 (6.1) and 0.6 (5.6) did worse; by p90 0.6 did better (12.1) and 0.4 worse (16.6).
+        /// An arm straight toward the camera or in the image plane keeps its direction.
         /// </summary>
         public const float ArmDepthScale = 0.5f;
 
