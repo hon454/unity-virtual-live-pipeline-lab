@@ -64,6 +64,7 @@ namespace VirtualLive.Console
         // 콘솔의 칸. 뒤 이슈는 칸 클래스 하나를 만들고 여기에 한 줄을 더한다.
         static IEnumerable<ConsoleSection> CreateSections()
         {
+            yield return new GuideSection(); // 맨 위 띠. run_demo.py --guide가 켤 때만 보인다(#220)
             yield return new SourceSection();
             yield return new CameraSection();
             yield return new CleanupSection();
