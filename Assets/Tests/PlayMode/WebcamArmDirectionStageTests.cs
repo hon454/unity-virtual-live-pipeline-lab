@@ -6,6 +6,7 @@ using UnityEngine;
 using UnityEngine.TestTools;
 using VirtualLive.Input;
 using VirtualLive.Input.Webcam;
+using VirtualLive.Retarget;
 using VirtualLive.Stage;
 using Object = UnityEngine.Object;
 
@@ -51,6 +52,11 @@ namespace VirtualLive.Tests
             public void Dispose() { }
         }
 
+        // 손을 얼굴 옆에 두는 자세: 손 위치(#231)가 손을 아바타 얼굴 옆으로 옮겨 팔 방향이 일부러 사람과 달라진다.
+        // 이 둘은 손 위치를 끈 방향만의 리타기팅으로 보고, 나머지 셋(한 손 들기, 머리 위, 차렷)은 켠 채로도 본다.
+        static bool HandsAtTheFace(WebcamArmPoses.Pose pose) =>
+            pose == WebcamArmPoses.Pose.HandsAtFace || pose == WebcamArmPoses.Pose.HandsBesideFace;
+
         [UnityTest]
         public IEnumerator StageAvatarArms_FollowThePerson([Values] WebcamArmPoses.Pose pose)
         {
@@ -62,12 +68,26 @@ namespace VirtualLive.Tests
             bootstrap.MotionSource = new PoseSource(WebcamArmPoses.Packet(pose, WebcamArmPoses.DepthRatioHigh));
             yield return bootstrap.Build();
             Assert.That(bootstrap.Status, Is.EqualTo(StageStatus.Ready));
+
             var until = Time.realtimeSinceStartup + 1.5f;
             while (Time.realtimeSinceStartup < until) yield return null;
+            var placed = Worst(bootstrap, pose, "hands placed", out var placedAt);
 
-            var log = new StringBuilder($"[webcam-arms] {pose} x{WebcamArmPoses.DepthRatioHigh}:");
+            bootstrap.Retargeter.PlaceHands = false;
+            until = Time.realtimeSinceStartup + 0.3f;
+            while (Time.realtimeSinceStartup < until) yield return null;
+            var directionOnly = Worst(bootstrap, pose, "direction only", out var directionOnlyAt);
+
+            Assert.That(directionOnly, Is.LessThan(WebcamArmPoses.ToleranceDegrees), $"{pose} direction only: worst {directionOnlyAt}");
+            if (!HandsAtTheFace(pose))
+                Assert.That(placed, Is.LessThan(WebcamArmPoses.ToleranceDegrees), $"{pose} hands placed: worst {placedAt}");
+        }
+
+        static float Worst(StageBootstrap bootstrap, WebcamArmPoses.Pose pose, string label, out string worstAt)
+        {
+            var log = new StringBuilder($"[webcam-arms] {pose} x{WebcamArmPoses.DepthRatioHigh} {label}:");
             var worst = 0f;
-            var worstAt = "";
+            worstAt = "";
             foreach (var avatar in bootstrap.Rig.Avatars)
             {
                 var animator = avatar.Instance.Humanoid;
@@ -86,7 +106,86 @@ namespace VirtualLive.Tests
                 }
             }
             Debug.Log(log.ToString());
-            Assert.That(worst, Is.LessThan(WebcamArmPoses.ToleranceDegrees), $"{pose}: worst {worstAt}");
+            return worst;
+        }
+
+        // 이슈 #231: 손을 어깨 너비로 벌려 얼굴 옆에 든 자세에서, 두 아바타의 손(손목에서 가운뎃손가락 끝까지)이 제 얼굴
+        // 가장자리 밖에 있는지. 아바타 머리는 어깨만큼 넓거나 더 넓어서, 방향만 옮기면 손끝이 턱과 뺨 앞에 왔다. 같은 무대에서
+        // 손 위치를 끄고 다시 재서, 손 위치가 손을 밖으로 옮겼는지도 확인한다.
+        [UnityTest]
+        public IEnumerator StageAvatarHands_StayBesideTheirOwnFaces()
+        {
+            var host = new GameObject("WebcamHandPlacementStageTest");
+            _objects.Add(host);
+            var bootstrap = host.AddComponent<StageBootstrap>();
+            bootstrap.BuildOnStart = false;
+            PlayModeTestSupport.IgnoreIfStageAvatarsMissing(bootstrap);
+            bootstrap.MotionSource = new PoseSource(WebcamArmPoses.Packet(WebcamArmPoses.Pose.HandsBesideFace, WebcamArmPoses.DepthRatioHigh));
+            yield return bootstrap.Build();
+            Assert.That(bootstrap.Status, Is.EqualTo(StageStatus.Ready));
+            var retargeter = bootstrap.Retargeter;
+            Assert.That(retargeter.PlaceHands, Is.True, "on by default");
+
+            var until = Time.realtimeSinceStartup + 1.5f;
+            while (Time.realtimeSinceStartup < until) yield return null;
+            var placed = HandGaps(bootstrap, "on");
+
+            retargeter.PlaceHands = false;
+            until = Time.realtimeSinceStartup + 0.3f;
+            while (Time.realtimeSinceStartup < until) yield return null;
+            var directionOnly = HandGaps(bootstrap, "off");
+
+            foreach (var kv in placed)
+            {
+                Assert.That(kv.Value, Is.GreaterThan(0.03f), $"{kv.Key}: the hand covers the face");
+                Assert.That(kv.Value, Is.LessThan(HandPlacement.MaxGap + 0.03f), $"{kv.Key}: the hand is thrown far out");
+            }
+            // 합성 자세는 실제 테이크보다 덜 안쪽이라 방향만 옮겨도 손이 얼굴 가장자리에 걸치는 정도(1~3 cm)다. 손 위치가 손을
+            // 그보다 밖으로 옮겼는지 본다(실제 테이크의 전후는 #231의 PR 본문).
+            foreach (var kv in directionOnly)
+                Assert.That(placed[kv.Key] - kv.Value, Is.GreaterThan(0.02f), $"{kv.Key}: hand placement did not move the hand out");
+        }
+
+        // 아바타마다 두 손의 얼굴 간격(미터): 손목, 가운데, 손가락 끝 중 머리 높이(턱~정수리)에 든 점이 제 쪽 얼굴 가장자리
+        // 밖으로 떨어진 거리의 가장 작은 값. 틀은 HandPlacement와 같다(어깨선과 엉덩이 → 목).
+        static Dictionary<string, float> HandGaps(StageBootstrap bootstrap, string label)
+        {
+            var gaps = new Dictionary<string, float>();
+            var log = new StringBuilder($"[webcam-hands] {label}:");
+            foreach (var avatar in bootstrap.Rig.Avatars)
+            {
+                var root = avatar.Instance.transform;
+                Assert.That(bootstrap.Retargeter.TryGetHeadShape(root, out var head), Is.True, avatar.Spec.Name);
+                var a = avatar.Instance.Humanoid;
+                Vector3 P(HumanBodyBones b) => a.GetBoneTransform(b).position;
+                var x = (P(HumanBodyBones.RightUpperArm) - P(HumanBodyBones.LeftUpperArm)).normalized;
+                var up = P(HumanBodyBones.Neck) - P(HumanBodyBones.Hips);
+                up = (up - Vector3.Dot(up, x) * x).normalized;
+                var center = P(HumanBodyBones.Head);
+                var scale = root.lossyScale.y;
+                foreach (var (side, hand, middle, distal) in new[]
+                         {
+                             (-1f, HumanBodyBones.LeftHand, HumanBodyBones.LeftMiddleIntermediate, HumanBodyBones.LeftMiddleDistal),
+                             (1f, HumanBodyBones.RightHand, HumanBodyBones.RightMiddleIntermediate, HumanBodyBones.RightMiddleDistal),
+                         })
+                {
+                    var wrist = P(hand);
+                    var tip = P(distal) + (P(distal) - P(middle));
+                    var gap = float.PositiveInfinity;
+                    foreach (var p in new[] { wrist, 0.5f * (wrist + tip), tip })
+                    {
+                        var d = p - center;
+                        var y = Vector3.Dot(d, up);
+                        if (y < -head.Below * scale || y > head.Above * scale) continue;
+                        gap = Mathf.Min(gap, side * Vector3.Dot(d, x) - head.HalfWidth * scale);
+                    }
+                    var key = $"{avatar.Spec.Name} {hand}";
+                    gaps[key] = gap;
+                    log.Append($"\n  {key}: {gap * 100f:0.0} cm (head {head})");
+                }
+            }
+            Debug.Log(log.ToString());
+            return gaps;
         }
     }
 }

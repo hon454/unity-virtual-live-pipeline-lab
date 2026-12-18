@@ -182,6 +182,8 @@ namespace VirtualLive.Tests
             yield return BuildStageOrIgnore(source, b => bootstrap = b);
             bootstrap.LockFeet = false; // 리타기팅만 잰다. 발 고정의 전후는 FootLockComparisonTests
             var retargeter = bootstrap.Retargeter;
+            // 손 위치(#231)도 끄고 뼈 방향만 잰다. 손 위치는 손을 아바타 얼굴 옆으로 옮겨 팔 방향을 일부러 바꾼다. 켠 값은 아래 두 번째 재생.
+            retargeter.PlaceHands = false;
             Assert.That(retargeter.TargetCount, Is.EqualTo(StageLayout.Avatars.Length));
 
             // 엉덩이 높이 정규화 확인: T자세(불러온 직후)의 발목 높이를 기준으로, 프레임마다 낮은 쪽 발목이
@@ -225,6 +227,32 @@ namespace VirtualLive.Tests
             Assert.That(stats.Count, Is.EqualTo(recording.Frames.Count * 9 * StageLayout.Avatars.Length));
             Assert.That(stats.Max, Is.LessThan(MaxAngleTolerance), stats.Report());
             Assert.That(stats.Mean, Is.LessThan(MeanAngleTolerance), stats.Report());
+
+            // 손 위치를 켠 무대 기본값으로 한 번 더: 원본 손이 얼굴 옆인데 아바타 손이 얼굴을 가린 프레임만 팔이 바뀐다.
+            // 그 프레임의 차이는 의도라 최대는 보지 않고 평균만 본다(차이는 ARCHITECTURE.md "리타기팅"의 "오차").
+            // 첫 프레임은 클린업이 앞 재생의 마지막 자세에서 섞어 오므로(다리까지 40° 다르다) 세지 않는다.
+            retargeter.PlaceHands = true;
+            var placed = new AngleStats();
+            var first = true;
+            foreach (var (sequence, packet) in recording.Frames)
+            {
+                yield return PlayModeTestSupport.SendAndWaitApplied(sender, source, retargeter, recording, sequence, packet, ReceiveTimeout);
+                yield return null;
+                if (first)
+                {
+                    first = false;
+                    continue;
+                }
+                foreach (var avatar in bootstrap.Rig.Avatars)
+                {
+                    var humanoid = avatar.Instance.Humanoid;
+                    foreach (var segment in directions[sequence])
+                        placed.Add(avatar.Spec.Name, sequence, segment,
+                            SegmentDirection(avatar.Instance.transform, humanoid.GetBoneTransform, segment));
+                }
+            }
+            Debug.Log("[RetargetTest] stage avatars vs BVH original, hands placed\n" + placed.Report());
+            Assert.That(placed.Mean, Is.LessThan(MeanAngleTolerance), placed.Report());
         }
 
         // 불변식 5: 입력이 끊기면(Stalled) 예외 없이 마지막 자세를 유지한다. 클린업을 켜든 끄든 같다.

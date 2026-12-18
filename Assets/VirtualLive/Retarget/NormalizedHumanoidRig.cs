@@ -144,6 +144,18 @@ namespace VirtualLive.Retarget
         public Transform GetBone(HumanBodyBones bone) =>
             bone >= 0 && bone < HumanBodyBones.LastBone ? _bones[(int)bone] : null;
 
+        /// <summary>The rig's left arm for <see cref="HandPlacement"/> (no fingers: the palm reaches <see cref="HandPlacement.SourcePalmLength"/> along -X).</summary>
+        public HandPlacement.Arm LeftArm => new HandPlacement.Arm(-1f, GetBone(HumanBodyBones.LeftUpperArm),
+            GetBone(HumanBodyBones.LeftLowerArm), GetBone(HumanBodyBones.LeftHand), null, null, Vector3.left, HandPlacement.SourcePalmLength);
+
+        /// <summary>The rig's right arm for <see cref="HandPlacement"/> (the palm reaches along +X).</summary>
+        public HandPlacement.Arm RightArm => new HandPlacement.Arm(1f, GetBone(HumanBodyBones.RightUpperArm),
+            GetBone(HumanBodyBones.RightLowerArm), GetBone(HumanBodyBones.RightHand), null, null, Vector3.right, HandPlacement.SourcePalmLength);
+
+        /// <summary>The rig's body for <see cref="HandPlacement"/>; its head is <see cref="HeadShape.Source"/>.</summary>
+        public HandPlacement.Body Body => new HandPlacement.Body(Root, GetBone(HumanBodyBones.Hips),
+            GetBone(HumanBodyBones.Neck), GetBone(HumanBodyBones.Head));
+
         public void SetHipsPosition(Vector3 position) => _bones[(int)HumanBodyBones.Hips].localPosition = position;
 
         /// <summary>Normalized local rotation, as in the standard frame. Ignored for bones the rig lacks.</summary>
