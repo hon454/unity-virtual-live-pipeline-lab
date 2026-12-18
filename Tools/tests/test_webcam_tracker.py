@@ -260,20 +260,35 @@ class StatsTests(unittest.TestCase):
     def test_line_every_second(self):
         out = io.StringIO()
         stats = tracker.Stats(start=10.0, out=out)
-        stats.add(True, True, 0.020)
-        stats.add(False, True, 0.030)
-        stats.add(True, False, 0.010)
-        stats.add(True, True, 0.020)
+        stats.add(True, True, 0.020, (True, True))
+        stats.add(False, True, 0.030, (True, False))
+        stats.add(True, False, 0.010, (True, True))  # 몸이 없는 프레임은 팔 비율에 들지 않는다
+        stats.add(True, True, 0.020, (False, False))
         self.assertIsNone(stats.tick(10.5))
         line = stats.tick(11.0)
-        self.assertEqual(line, "frames 4  face 75%  body 75%  capture->send avg 20.0 ms max 30.0 ms")
+        self.assertEqual(line, "frames 4  face 75%  body 75%  arms in L 67% R 33%  capture->send avg 20.0 ms max 30.0 ms")
         self.assertEqual(out.getvalue(), line + "\n")
         self.assertEqual(stats.frames, 0)
         self.assertIsNone(stats.tick(11.5))
 
     def test_empty_window(self):
         stats = tracker.Stats(start=0.0, out=io.StringIO())
-        self.assertEqual(stats.tick(1.0), "frames 0  face -  body -  capture->send -")
+        self.assertEqual(stats.tick(1.0), "frames 0  face -  body -  arms in -  capture->send -")
+
+    def test_no_body_window_has_no_arm_rate(self):
+        stats = tracker.Stats(start=0.0, out=io.StringIO())
+        stats.add(True, False, 0.010)
+        self.assertEqual(stats.tick(1.0), "frames 1  face 100%  body 0%  arms in -  capture->send avg 10.0 ms max 10.0 ms")
+
+    def test_arms_in_frame_uses_elbow_and_wrist_presence(self):
+        def body(left_wrist_presence, right_elbow_presence):
+            points = [ws.Landmark(0.0, 0.0, 0.0, 0.9, 0.9) for _ in range(ws.BODY_LANDMARKS)]
+            points[ws.LANDMARK_NAMES.index("left_wrist")] = ws.Landmark(0.0, 0.0, 0.0, 0.9, left_wrist_presence)
+            points[ws.LANDMARK_NAMES.index("right_elbow")] = ws.Landmark(0.0, 0.0, 0.0, 0.9, right_elbow_presence)
+            return points
+        self.assertEqual(tracker.arms_in_frame(body(0.5, 0.9)), (True, True))
+        self.assertEqual(tracker.arms_in_frame(body(0.05, 0.49)), (False, False))
+        self.assertEqual(tracker.arms_in_frame([]), (False, False))
 
     def test_video_clock_is_strictly_increasing(self):
         clock = tracker.VideoClock()

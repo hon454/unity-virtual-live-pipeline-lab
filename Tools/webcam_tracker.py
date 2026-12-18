@@ -6,7 +6,8 @@
 left/right는 화면 속 사람 기준이다. 사람이나 얼굴이 없는 프레임도 보내고 표시 비트로 알린다.
 
 웹캠은 실제 입력이라 결함 옵션과 --control-port가 없다(이슈 #20 결정 1 근거). 1초마다 표준 출력에 그동안
-받은 프레임 수, 얼굴·몸을 잡은 비율, 캡처→보냄 시간(평균·최대)을 한 줄로 찍는다. 캡처 시각은 카메라에서
+받은 프레임 수, 얼굴·몸을 잡은 비율, 몸을 잡은 프레임 중 두 팔이 화면 안이었던 비율, 캡처→보냄 시간(평균·최대)을
+한 줄로 찍는다. 캡처 시각은 카메라에서
 프레임 읽기가 끝난 때이고 패킷의 t0(벽시계 마이크로초)도 그때 잰다.
 
 의존 패키지(MediaPipe, OpenCV)는 추적기 전용 가상 환경에 둔다(이슈 #21 결정 5 "가"). 나머지 Tools/는
@@ -53,6 +54,24 @@ def body_from_result(pose_result):
     ]
 
 
+# 팔이 화면 안이라고 볼 presence(팔꿈치·손목 중 작은 값). 어댑터의 WebcamFrameConverter.ArmOutOfFramePresence와 같다
+ARM_IN_FRAME_PRESENCE = 0.5
+_ARM_POINTS = {
+    side: (ws.LANDMARK_NAMES.index(f"{side}_elbow"), ws.LANDMARK_NAMES.index(f"{side}_wrist"))
+    for side in ("left", "right")
+}
+
+
+def arms_in_frame(landmarks):
+    """사람 자신의 (왼팔, 오른팔)이 화면 안인지. 팔꿈치와 손목의 presence가 모두 문턱 이상이면 안이다."""
+    if not landmarks:
+        return (False, False)
+    return tuple(
+        min(landmarks[e].presence, landmarks[w].presence) >= ARM_IN_FRAME_PRESENCE
+        for e, w in (_ARM_POINTS["left"], _ARM_POINTS["right"])
+    )
+
+
 def face_from_result(face_result):
     """Face Landmarker 결과의 첫 얼굴 (블렌드셰이프 52개, 행렬 16개). 얼굴이 없으면 ([], ()).
 
@@ -86,7 +105,8 @@ def build_frame(source_id, sequence, t0_micros, pose_result, face_result):
 
 
 class Stats:
-    """1초마다 한 줄: 받은 프레임 수, 얼굴·몸 비율, 캡처→보냄 시간(평균·최대)."""
+    """1초마다 한 줄: 받은 프레임 수, 얼굴·몸 비율, 몸을 잡은 프레임 중 팔이 화면 안인 비율(사람 자신의 왼팔·오른팔),
+    캡처→보냄 시간(평균·최대)."""
 
     def __init__(self, start, interval=1.0, out=None):
         self.interval = interval
@@ -98,24 +118,33 @@ class Stats:
         self.frames = 0
         self.faces = 0
         self.bodies = 0
+        self.left_arm = 0
+        self.right_arm = 0
         self.latency_sum = 0.0
         self.latency_max = 0.0
 
-    def add(self, has_face, has_body, latency_seconds):
+    def add(self, has_face, has_body, latency_seconds, arms=(False, False)):
         self.frames += 1
         self.faces += bool(has_face)
         self.bodies += bool(has_body)
+        if has_body:
+            self.left_arm += bool(arms[0])
+            self.right_arm += bool(arms[1])
         self.latency_sum += latency_seconds
         self.latency_max = max(self.latency_max, latency_seconds)
 
     def line(self):
         if self.frames == 0:
-            return "frames 0  face -  body -  capture->send -"
+            return "frames 0  face -  body -  arms in -  capture->send -"
         face = 100.0 * self.faces / self.frames
         body = 100.0 * self.bodies / self.frames
+        if self.bodies:
+            arms = f"L {100.0 * self.left_arm / self.bodies:.0f}% R {100.0 * self.right_arm / self.bodies:.0f}%"
+        else:
+            arms = "-"
         avg = 1000.0 * self.latency_sum / self.frames
         peak = 1000.0 * self.latency_max
-        return (f"frames {self.frames}  face {face:.0f}%  body {body:.0f}%  "
+        return (f"frames {self.frames}  face {face:.0f}%  body {body:.0f}%  arms in {arms}  "
                 f"capture->send avg {avg:.1f} ms max {peak:.1f} ms")
 
     def tick(self, now):
@@ -222,7 +251,7 @@ def run(args):
                                 face.detect_for_video(image, stamp))
             sock.sendto(ws.encode(frame), address)
             sent = time.perf_counter()
-            stats.add(frame.has_face, frame.has_body, sent - captured)
+            stats.add(frame.has_face, frame.has_body, sent - captured, arms_in_frame(frame.landmarks))
             stats.tick(sent)
             sequence += 1
             if args.duration > 0 and sent - start >= args.duration:
