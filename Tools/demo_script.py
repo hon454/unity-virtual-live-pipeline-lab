@@ -254,9 +254,10 @@ class Runner:
     CHECK_MARGIN = 1.0  # 초. 다음 동작까지 이만큼 남아야 check()를 부른다
 
     def __init__(self, script, controls, out, clock=time.monotonic, sleep=time.sleep, skip=(), check=None,
-                 poll=0.1, check_interval=1.0, label="장면"):
+                 poll=0.1, check_interval=1.0, label="장면", note=None):
         self.script = script
         self.label = label  # 기록에서 장면을 부르는 이름(안내 대본은 "단계")
+        self.note = note  # note(scene)이 돌려준 글을 장면 시작 줄 끝에 붙인다(안내 대본의 "다음 단계")
         self.controls = controls
         self.out = out
         self.clock = clock
@@ -316,7 +317,8 @@ class Runner:
         for scene in self.script.scenes:
             self._wait_until(scene.at)
             self.out(f"[{self.elapsed():6.2f}초] {self.label} {scene.index + 1} ({_seconds(scene.at)}~{_seconds(scene.end)}초): "
-                     f"{scene.title}" + (f" · 사람: {scene.human}" if scene.human else ""))
+                     f"{scene.title}" + (f" · 사람: {scene.human}" if scene.human else "")
+                     + (self.note(scene) if self.note else ""))
             for action in scene.actions:
                 self._wait_until(action.at)
                 started = self.elapsed()
@@ -607,6 +609,16 @@ def guide_begin_code(script, start_unix_ms):
         f"{_float_literal(script.length)}, {int(start_unix_ms)}L);\n"
         "return ok ? \"" + GUIDE_STARTED + "\" : \"rejected\";\n"
     )
+
+
+def next_step_note(script):
+    """안내 단계 시작 줄에 붙일 다음 단계. 마지막 단계면 끝나는 초."""
+    def note(scene):
+        following = script.scenes[scene.index + 1] if scene.index + 1 < len(script.scenes) else None
+        if following is None:
+            return f" · 다음: 끝({_seconds(script.length)}초)"
+        return f" · 다음({_seconds(following.at)}초): {following.title}"
+    return note
 
 
 def guide_steps(script):
