@@ -123,7 +123,7 @@ flowchart LR
 
 `VirtualLive.Stage`의 `StageFaceExpressions`(`[DefaultExecutionOrder(200)]`)가 리타기터가 입힌 프레임(`HumanoidRetargeter.LastFrame`)의 얼굴(`Face`)을 두 아바타의 VRM 1.0 표정과 시선으로 옮긴다(이슈 #21 결정 2 "가"). `StageBootstrap`이 같은 GameObject에 붙이고(`Face`) `Build`에서 아바타를 넣는다. 리타기팅(`Update` 100) 다음 `Update`에서 가중치를 정하고, UniVRM이 같은 프레임의 `LateUpdate`(11000)에서 입힌다. 입력 어댑터와 클린업은 고치지 않았다(불변식 1).
 
-- **표(`FaceExpressionMap`, 한곳):** 블렌드셰이프 자리는 표준 프레임의 ARKit 서수 순(위 "표준 모션 프레임")이고, 테스트가 웹캠 어댑터의 이름 목록과 맞는지 본다. 값은 0\~1로 자르고 유한하지 않으면 0이다.
+- **표(`FaceExpressionMap`, 한곳):** 블렌드셰이프 자리는 표준 프레임의 ARKit 서수 순(위 "표준 모션 프레임")이고, 이름으로 `FaceFrame.Slot`에서 찾는다. 값은 0\~1로 자르고 유한하지 않으면 0이다.
 
 | VRM 1.0 프리셋 | ARKit 블렌드셰이프 | 처리 |
 | --- | --- | --- |
@@ -219,7 +219,7 @@ flowchart LR
 | `BoneRotations` | `Quaternion[55]` | `HumanBodyBones` 순서의 정규화 로컬 회전 |
 | `BoneConfidence` | `float[55]`, 0\~1 | 관절별 신뢰도. 0이면 그 뼈는 이 프레임에 값이 없다(추적 안 함, 가림) |
 | `IsFilled` | bool | 클린업이 끊긴 동안 메운 프레임이면 true. 마지막 자세와 시각을 되풀이한다. 어댑터는 쓰지 않는다 |
-| `Face` | `FaceFrame` | 얼굴: `HasData`(얼굴이 잡힌 프레임에만 true), 블렌드셰이프 52개(0\~1, ARKit 이름 서수 순: 0 `browDownLeft` … 51 `tongueOut`), 머리 회전(정규화 세계 회전), 시선(머리 공간 단위 벡터). 지금은 웹캠 어댑터만 채우고(아래 "웹캠 어댑터"), 다른 입력은 비워 둔다. 무대의 표정 단계가 읽는다(위 "표정") |
+| `Face` | `FaceFrame` | 얼굴: `HasData`(얼굴이 잡힌 프레임에만 true), 블렌드셰이프 52개(0\~1, ARKit 이름 서수 순: 0 `browDownLeft` … 51 `tongueOut`; 이름·순서는 `FaceFrame.BlendShapeNames` 한 곳에만 있고, 어댑터와 무대는 `FaceFrame.Slot`으로 자리를 찾는다), 머리 회전(정규화 세계 회전), 시선(머리 공간 단위 벡터). 지금은 웹캠 어댑터만 채우고(아래 "웹캠 어댑터"), 다른 입력은 비워 둔다. 무대의 표정 단계가 읽는다(위 "표정") |
 
 - **정규화 로컬 회전:** Unity 좌표계(왼손, Y 위, +Z 정면, 미터)에서 기준 T자세일 때 모든 뼈가 identity이고, 각 회전은 휴머노이드 부모 뼈의 정규화 좌표계 기준이다. 아바타마다 다른 뼈 축과 기준 자세는 리타기팅이 흡수한다.
 - `MotionFrame`은 다시 쓰는 버퍼다. 한 번 만들고 `CopyFrom`으로 채워 프레임마다 할당하지 않는다.
@@ -433,7 +433,7 @@ UDP로 받는 어댑터는 `VirtualLive.Input.Udp`의 `UdpFrameReceiver<TFrame>`
 
 **얼굴 칸:** 얼굴이 있는 패킷에서만 `HasData`가 true다. 얼굴이 없으면 얼굴 칸을 비우고(`FaceFrame.Clear`), `Neck`·`Head`는 마지막 정상 회전과 신뢰도 0이다.
 
-- 블렌드셰이프 순서(`FaceFrame.BlendShapes`)는 ARKit 이름 52개를 서수(대소문자 구분 알파벳) 순으로 놓은 것이다: 0 `browDownLeft`, 1 `browDownRight`, … 50 `noseSneerRight`, 51 `tongueOut`. 목록은 `WebcamFrameConverter.ArkitBlendShapeNames`에 있다. MediaPipe가 내는 51개가 0\~50 자리, 내지 않는 `tongueOut`이 마지막이다.
+- 블렌드셰이프 순서(`FaceFrame.BlendShapes`)는 ARKit 이름 52개를 서수(대소문자 구분 알파벳) 순으로 놓은 것이다: 0 `browDownLeft`, 1 `browDownRight`, … 50 `noseSneerRight`, 51 `tongueOut`. 목록은 `FaceFrame.BlendShapeNames`에 있다. MediaPipe가 내는 51개가 0\~50 자리, 내지 않는 `tongueOut`이 마지막이다.
 - 자리는 이름으로 찾는다. 패킷 순서(`WebcamPacket.BlendShapeNames`, `webcam_stream.BLENDSHAPE_NAMES`)의 `_neutral`은 버리고, 패킷에 없는 이름(`tongueOut`)은 0이다. 값은 0\~1로 자른다.
 - `HeadRotation`: 얼굴 변환 행렬의 회전(Y, Z 열만 쓰고 크기와 이동은 버린다)을 위 축 가정으로 바꾼 정규화 세계 회전이다. 행렬이 나쁘면 지킨 `Head`의 세계 회전이다.
 - `Gaze`(머리 공간 단위 벡터): 두 눈의 `eyeLookIn/Out/Up/Down` 블렌드셰이프를 평균해, 1일 때 옆으로 30°, 위아래로 20°인 방향이다.

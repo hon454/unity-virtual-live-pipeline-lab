@@ -99,12 +99,37 @@ namespace VirtualLive.Input
 
     /// <summary>
     /// Face part of the standard frame. <see cref="BlendShapes"/> holds 52 values in [0, 1] for the
-    /// ARKit blend shape names in ordinal order: 0 browDownLeft, 1 browDownRight, … 50 noseSneerRight,
-    /// 51 tongueOut (the full list is WebcamFrameConverter.ArkitBlendShapeNames, set by the webcam adapter).
+    /// ARKit blend shape names in ordinal order (<see cref="BlendShapeNames"/>): 0 browDownLeft,
+    /// 1 browDownRight, … 50 noseSneerRight, 51 tongueOut. Adapters and the stage find slots here.
     /// </summary>
     public sealed class FaceFrame
     {
         public const int BlendShapeCount = 52;
+
+        /// <summary>
+        /// The standard blend shape order: the 52 ARKit names, ordinal (case-sensitive alphabetical).
+        /// <see cref="BlendShapes"/>[i] is the value of <c>BlendShapeNames[i]</c>.
+        /// </summary>
+        public static readonly string[] BlendShapeNames =
+        {
+            "browDownLeft", "browDownRight", "browInnerUp", "browOuterUpLeft", "browOuterUpRight",
+            "cheekPuff", "cheekSquintLeft", "cheekSquintRight",
+            "eyeBlinkLeft", "eyeBlinkRight",
+            "eyeLookDownLeft", "eyeLookDownRight", "eyeLookInLeft", "eyeLookInRight",
+            "eyeLookOutLeft", "eyeLookOutRight", "eyeLookUpLeft", "eyeLookUpRight",
+            "eyeSquintLeft", "eyeSquintRight", "eyeWideLeft", "eyeWideRight",
+            "jawForward", "jawLeft", "jawOpen", "jawRight",
+            "mouthClose", "mouthDimpleLeft", "mouthDimpleRight", "mouthFrownLeft", "mouthFrownRight",
+            "mouthFunnel", "mouthLeft", "mouthLowerDownLeft", "mouthLowerDownRight",
+            "mouthPressLeft", "mouthPressRight", "mouthPucker", "mouthRight",
+            "mouthRollLower", "mouthRollUpper", "mouthShrugLower", "mouthShrugUpper",
+            "mouthSmileLeft", "mouthSmileRight", "mouthStretchLeft", "mouthStretchRight",
+            "mouthUpperUpLeft", "mouthUpperUpRight", "noseSneerLeft", "noseSneerRight",
+            "tongueOut",
+        };
+
+        /// <summary>The standard slot of an ARKit name, or -1. Allocates nothing; meant for setup, not per frame.</summary>
+        public static int Slot(string name) => Array.IndexOf(BlendShapeNames, name);
 
         /// <summary>False until a source provides face data in this frame.</summary>
         public bool HasData;

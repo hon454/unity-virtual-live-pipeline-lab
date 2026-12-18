@@ -72,7 +72,7 @@ namespace VirtualLive.Tests
         static float AngleFromIdentity(MotionFrame frame, HumanBodyBones bone) =>
             Quaternion.Angle(frame.GetRotation(bone), Quaternion.identity);
 
-        static float Blend(MotionFrame frame, string name) => frame.Face.BlendShapes[WebcamFrameConverter.Slot(name)];
+        static float Blend(MotionFrame frame, string name) => frame.Face.BlendShapes[FaceFrame.Slot(name)];
 
         // ---- packet ----
 
@@ -330,17 +330,17 @@ namespace VirtualLive.Tests
         [Test]
         public void ArkitOrder_IsOrdinalAndCoversThePacketNames()
         {
-            var names = WebcamFrameConverter.ArkitBlendShapeNames;
+            var names = FaceFrame.BlendShapeNames;
             Assert.That(names.Length, Is.EqualTo(FaceFrame.BlendShapeCount));
             for (var i = 1; i < names.Length; i++)
                 Assert.That(string.CompareOrdinal(names[i - 1], names[i]), Is.LessThan(0), names[i]);
-            Assert.That(WebcamFrameConverter.Slot("browDownLeft"), Is.EqualTo(0));
-            Assert.That(WebcamFrameConverter.Slot("tongueOut"), Is.EqualTo(51));
-            Assert.That(WebcamFrameConverter.Slot("_neutral"), Is.EqualTo(-1));
+            Assert.That(FaceFrame.Slot("browDownLeft"), Is.EqualTo(0));
+            Assert.That(FaceFrame.Slot("tongueOut"), Is.EqualTo(51));
+            Assert.That(FaceFrame.Slot("_neutral"), Is.EqualTo(-1));
             foreach (var name in WebcamPacket.BlendShapeNames)
             {
                 if (name == "_neutral") continue;
-                Assert.That(WebcamFrameConverter.Slot(name), Is.GreaterThanOrEqualTo(0), name);
+                Assert.That(FaceFrame.Slot(name), Is.GreaterThanOrEqualTo(0), name);
             }
         }
 
@@ -383,8 +383,8 @@ namespace VirtualLive.Tests
             Assert.That(result.Face.Gaze.magnitude, Is.EqualTo(1f).Within(1e-5f));
 
             var looking = new float[FaceFrame.BlendShapeCount];
-            looking[WebcamFrameConverter.Slot("eyeLookUpLeft")] = 1f;
-            looking[WebcamFrameConverter.Slot("eyeLookUpRight")] = 1f;
+            looking[FaceFrame.Slot("eyeLookUpLeft")] = 1f;
+            looking[FaceFrame.Slot("eyeLookUpRight")] = 1f;
             var up = WebcamFrameConverter.GazeFrom(looking);
             Assert.That(Vector3.Angle(up, Vector3.forward), Is.EqualTo(WebcamFrameConverter.GazePitchRangeDegrees).Within(0.01f));
             Assert.That(up.y, Is.GreaterThan(0f));

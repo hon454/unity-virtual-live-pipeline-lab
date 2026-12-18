@@ -2,7 +2,6 @@ using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools.Constraints;
 using VirtualLive.Input;
-using VirtualLive.Input.Webcam;
 using VirtualLive.Stage;
 using AllocIs = UnityEngine.TestTools.Constraints.Is;
 using Is = NUnit.Framework.Is;
@@ -24,7 +23,7 @@ namespace VirtualLive.Tests
         public void Slots_MatchTheStandardFrameOrder()
         {
             void Check(int slot, string name) =>
-                Assert.That(WebcamFrameConverter.ArkitBlendShapeNames[slot], Is.EqualTo(name), name);
+                Assert.That(FaceFrame.BlendShapeNames[slot], Is.EqualTo(name), name);
             Check(FaceExpressionMap.BrowDownLeft, "browDownLeft");
             Check(FaceExpressionMap.BrowDownRight, "browDownRight");
             Check(FaceExpressionMap.BrowInnerUp, "browInnerUp");
@@ -42,6 +41,21 @@ namespace VirtualLive.Tests
             Check(FaceExpressionMap.MouthStretchLeft, "mouthStretchLeft");
             Check(FaceExpressionMap.MouthStretchRight, "mouthStretchRight");
             Assert.That(System.Enum.GetValues(typeof(FaceExpression)).Length, Is.EqualTo(FaceExpressionMap.Count));
+        }
+
+        // 표준 프레임 쪽으로 옮기기 전(#240)의 고정 번호와 같다: 자리가 바뀌지 않았다.
+        [Test]
+        public void Slots_KeepTheirNumbers()
+        {
+            Assert.That(FaceExpressionMap.BrowDownLeft, Is.EqualTo(0));
+            Assert.That(FaceExpressionMap.BrowInnerUp, Is.EqualTo(2));
+            Assert.That(FaceExpressionMap.EyeBlinkLeft, Is.EqualTo(8));
+            Assert.That(FaceExpressionMap.JawOpen, Is.EqualTo(24));
+            Assert.That(FaceExpressionMap.MouthFrownLeft, Is.EqualTo(29));
+            Assert.That(FaceExpressionMap.MouthLowerDownLeft, Is.EqualTo(33));
+            Assert.That(FaceExpressionMap.MouthPucker, Is.EqualTo(37));
+            Assert.That(FaceExpressionMap.MouthSmileLeft, Is.EqualTo(43));
+            Assert.That(FaceExpressionMap.MouthStretchRight, Is.EqualTo(46));
         }
 
         [Test]

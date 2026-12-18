@@ -45,16 +45,17 @@ namespace VirtualLive.Stage
         /// </summary>
         public const bool SwapSides = false;
 
-        // ARKit 이름 서수 순(FaceFrame.BlendShapes 자리, ARCHITECTURE.md "표준 모션 프레임"). 테스트가
-        // 웹캠 어댑터의 이름 목록과 맞는지 본다.
-        public const int BrowDownLeft = 0, BrowDownRight = 1, BrowInnerUp = 2;
-        public const int EyeBlinkLeft = 8, EyeBlinkRight = 9;
-        public const int JawOpen = 24;
-        public const int MouthFrownLeft = 29, MouthFrownRight = 30, MouthFunnel = 31;
-        public const int MouthLowerDownLeft = 33, MouthLowerDownRight = 34;
-        public const int MouthPucker = 37;
-        public const int MouthSmileLeft = 43, MouthSmileRight = 44;
-        public const int MouthStretchLeft = 45, MouthStretchRight = 46;
+        // FaceFrame.BlendShapes 자리. 이름으로 FaceFrame.BlendShapeNames에서 한 번 찾는다(표준 프레임 쪽 목록).
+        public static readonly int BrowDownLeft = FaceFrame.Slot("browDownLeft"), BrowDownRight = FaceFrame.Slot("browDownRight");
+        public static readonly int BrowInnerUp = FaceFrame.Slot("browInnerUp");
+        public static readonly int EyeBlinkLeft = FaceFrame.Slot("eyeBlinkLeft"), EyeBlinkRight = FaceFrame.Slot("eyeBlinkRight");
+        public static readonly int JawOpen = FaceFrame.Slot("jawOpen");
+        public static readonly int MouthFrownLeft = FaceFrame.Slot("mouthFrownLeft"), MouthFrownRight = FaceFrame.Slot("mouthFrownRight");
+        public static readonly int MouthFunnel = FaceFrame.Slot("mouthFunnel");
+        public static readonly int MouthLowerDownLeft = FaceFrame.Slot("mouthLowerDownLeft"), MouthLowerDownRight = FaceFrame.Slot("mouthLowerDownRight");
+        public static readonly int MouthPucker = FaceFrame.Slot("mouthPucker");
+        public static readonly int MouthSmileLeft = FaceFrame.Slot("mouthSmileLeft"), MouthSmileRight = FaceFrame.Slot("mouthSmileRight");
+        public static readonly int MouthStretchLeft = FaceFrame.Slot("mouthStretchLeft"), MouthStretchRight = FaceFrame.Slot("mouthStretchRight");
 
         /// <summary>The VRM 1.0 preset of each <see cref="FaceExpression"/>, in enum order.</summary>
         public static readonly ExpressionPreset[] Presets =
