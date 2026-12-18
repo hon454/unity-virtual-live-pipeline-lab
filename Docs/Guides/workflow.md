@@ -7,7 +7,7 @@
 - 이슈 하나는 결과물 하나다. 반나절에서 하루 안에 끝나는 크기로 자른다. 본문은 [이슈 틀](../../.github/ISSUE_TEMPLATE/task.md)을 따른다: 목표, 완료 기준, 확인 방법, 관련 문서.
 - 제목은 Conventional Commits 형식이다: `feat(input): add bvh udp sender`. 그 이슈를 닫는 PR의 제목이 된다. scope는 [writing.md](writing.md) "scope"의 목록에서 고른다.
 - 라벨은 두 개뿐이다. `needs-human`은 사람만 할 수 있는 일, `decision`은 사람의 결정이나 ADR 승인을 기다리는 일이다.
-- 마일스톤은 M1, M2, M3, M4다. 진행 중인 마일스톤만 세세한 이슈로 나누고, 다음 마일스톤은 [ROADMAP.md](../ROADMAP.md)의 항목마다 거친 이슈 하나씩만 둔다.
+- 마일스톤은 M1, M2, M3, M4, M5다. 진행 중인 마일스톤만 세세한 이슈로 나누고, 다음 마일스톤은 [ROADMAP.md](../ROADMAP.md)의 항목마다 거친 이슈 하나씩만 둔다.
 - 이슈 본문만 읽고 구현할 수 있어야 한다. 구현 세션이 맥락을 물어야 한다면 이슈가 덜 쓰인 것이다.
 
 ## 브랜치, 커밋, PR
