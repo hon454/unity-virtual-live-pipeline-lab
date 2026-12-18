@@ -15,6 +15,19 @@ import net_impair
 import run_demo
 from tests.test_run_demo import FakeCli, FakeClock, FakeProcess
 
+# main()까지 가는 테스트가 실제 결함 제어 포트(39601~)에 bind해 보지 않게 한다. 데모가 떠 있어도 깨지지 않는다
+# (이슈 #253). 포트 확인 자체는 test_run_demo_ports가 임의의 빈 포트로 본다.
+_PORT_CHECK = mock.patch.object(run_demo, "wait_ports_free", lambda ports, **kwargs: [])
+
+
+def setUpModule():
+    _PORT_CHECK.start()
+
+
+def tearDownModule():
+    _PORT_CHECK.stop()
+
+
 ROOT = Path(run_demo.__file__).resolve().parent.parent
 
 
