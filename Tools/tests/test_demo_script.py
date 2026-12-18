@@ -745,5 +745,114 @@ class DemoRunGuideTests(unittest.TestCase):
         demo.cleanup()
 
 
+class TerminalGuideTests(unittest.TestCase):
+    """--guide의 터미널 단계 안내와 타이머(이슈 #222)."""
+
+    WALL = 1_800_000_000.0
+
+    def run_guide(self, tty, lead=10, threaded=False):
+        clock = FakeClock()
+        lines = []
+        logs = Path(tempfile.mkdtemp()) / "Logs"
+        demo = run_demo.Demo(GuideCli(play_mode="playing"), "/work/project", ROOT / "x.bvh", 39700, False,
+                             out=lines.append, clock=clock, sleep=clock.sleep,
+                             request_path=logs / "demo-input.json", input_kind=run_demo.INPUTS["webcam"])
+        terminal = io.StringIO()
+        terminal.isatty = lambda: tty
+        guide = demo_script.load_guide(WEBCAM_GUIDE)
+        shown = demo.run_guide(guide, lead=lead, tail=1, log_path=logs / "demo-guide.log",
+                               wall=lambda: self.WALL + clock.now, terminal=terminal, threaded=threaded)
+        self.assertTrue(shown)
+        return terminal.getvalue(), (logs / "demo-guide.log").read_text(encoding="utf-8"), lines, guide
+
+    def test_plain_output_has_lines_without_control_characters(self):
+        text, log, lines, guide = self.run_guide(tty=False)
+        self.assertNotIn("\r", text)
+        self.assertNotIn("\x1b", text)
+        self.assertEqual(lines, [], "every terminal line goes through the timer")
+        rows = text.splitlines()
+        # 시작 전 카운트다운: 첫 초(10)는 "10초 뒤" 줄이 대신하고, 5의 배수와 마지막 3초
+        self.assertEqual([r for r in rows if r.startswith("  시작까지")],
+                         [f"  시작까지 {n}초 · 첫 단계: 팔 내리고 정면에 서기" for n in (5, 3, 2, 1)])
+        # 단계 1(0~15초): 15는 시작 줄이 대신, 10·5, 그리고 3·2·1
+        self.assertEqual([r for r in rows if r.startswith("  단계 1 ")],
+                         [f"  단계 1 · 남은 {n}초 · 다음: 두 팔 들기" for n in (10, 5, 3, 2, 1)])
+        # 마지막 단계(85~90초)는 다음이 끝이다
+        self.assertEqual([r for r in rows if r.startswith("  단계 7 ")],
+                         [f"  단계 7 · 남은 {n}초 · 다음: 끝" for n in (3, 2, 1)])
+        self.assertFalse(any("남은 0초" in r or "시작까지 0초" in r for r in rows))
+
+    def test_step_lines_match_the_log(self):
+        for tty in (False, True):
+            text, log, lines, guide = self.run_guide(tty=tty)
+            plain = re.sub(r"\r(\x1b\[33m)?[^\r\n]*?(\x1b\[0m)?\x1b\[K", "", text)  # 고쳐 쓴 줄을 지운다
+            steps = [r for r in plain.splitlines() if "] 단계 " in r]
+            self.assertEqual(steps, [r for r in log.splitlines() if "] 단계 " in r], tty)
+            self.assertEqual(len(steps), len(guide.scenes))
+            for scene, row in zip(guide.scenes, steps):
+                self.assertTrue(row.startswith(run_demo.clock_stamp(self.WALL + 10 + scene.at) + " ["), row)
+            self.assertIn("· 다음(15초): 두 팔 들기", steps[0])
+            self.assertTrue(steps[-1].endswith("· 다음: 끝(90초)"))
+
+    def test_log_keeps_the_countdown_and_no_timer(self):
+        text, log, lines, guide = self.run_guide(tty=False)
+        self.assertIn("  3…", log)
+        self.assertNotIn("남은", log)
+        self.assertNotIn("  3…", text)
+
+    def test_tty_rewrites_one_line_in_place(self):
+        text, log, lines, guide = self.run_guide(tty=True)
+        self.assertIn("\r  시작까지 7초 · 첫 단계: 팔 내리고 정면에 서기\x1b[K", text)
+        self.assertIn("\r  단계 2 · 남은 12초 · 다음: 한 팔 옆으로 화면 밖\x1b[K", text)
+        self.assertIn("\r\x1b[33m  단계 2 · 남은 3초 · 다음: 한 팔 옆으로 화면 밖\x1b[0m\x1b[K", text)
+        # 다른 줄은 고쳐 쓰던 줄을 지우고 시작하고, 끝에는 지운 채로 남긴다
+        self.assertIn("\r\x1b[K" + run_demo.clock_stamp(self.WALL + 25) + " [ 15.00초] 단계 2 ", text)
+        self.assertTrue(text.endswith("\n"))
+
+    def test_without_terminal_output_is_unchanged(self):
+        clock = FakeClock()
+        lines = []
+        logs = Path(tempfile.mkdtemp()) / "Logs"
+        demo = run_demo.Demo(GuideCli(play_mode="playing"), "/work/project", ROOT / "x.bvh", 39700, False,
+                             out=lines.append, clock=clock, sleep=clock.sleep,
+                             request_path=logs / "demo-input.json", input_kind=run_demo.INPUTS["webcam"])
+        demo.run_guide(demo_script.load_guide(WEBCAM_GUIDE), lead=3, tail=0, log_path=logs / "g.log",
+                       wall=lambda: self.WALL + clock.now)
+        self.assertIn("  3…", lines)
+        self.assertTrue(lines[0].startswith("안내 대본: "))
+        self.assertFalse(any("남은" in line for line in lines))
+
+    def test_runner_without_note_keeps_the_scene_line(self):
+        clock = FakeClock()
+        lines = []
+        guide = demo_script.load_guide(WEBCAM_GUIDE)
+        demo_script.Runner(demo_script.guide_steps(guide), None, lines.append, clock=clock, sleep=clock.sleep,
+                           label="단계").run()
+        self.assertTrue(lines[1].endswith("· 사람: 카메라 정면에 상체가 들어오게 서서 팔을 편하게 내린다"), lines[1])
+
+    def test_background_timer_flushes_each_line(self):
+        # 따로 도는 타이머가 시계만 보고 센다(20배 빠른 시계, 4초 대본). 줄마다 바로 flush한다.
+        script = demo_script.parse({"title": "t", "length": 4, "scenes": [
+            {"at": 0, "title": "a", "screen": "s", "human": "h", "actions": [{"at": 0, "input": "webcam"}]}]})
+        flushed = []
+
+        class Stream(io.StringIO):
+            def isatty(self):
+                return False
+
+            def flush(self):
+                flushed.append(self.getvalue())
+
+        t0 = time.monotonic()
+        stream = Stream()
+        timer = run_demo.GuideTimer(script, 0.0, stream, clock=lambda: (time.monotonic() - t0) * 20)
+        timer.run_in_background(interval=0.005)
+        time.sleep(0.4)
+        timer.close()
+        self.assertEqual(stream.getvalue().splitlines(), [f"  단계 1 · 남은 {n}초 · 다음: 끝" for n in (3, 2, 1)])
+        self.assertEqual(flushed, ["".join(f"  단계 1 · 남은 {n}초 · 다음: 끝\n" for n in (3, 2, 1)[:k])
+                                   for k in (1, 2, 3)])
+
+
 if __name__ == "__main__":
     unittest.main()

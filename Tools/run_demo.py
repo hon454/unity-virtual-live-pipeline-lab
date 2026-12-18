@@ -75,6 +75,9 @@
   UI)에만 있고 Syphon 화면에는 없다. --demo-lead초(기본 10) 뒤 첫 단계가 시작하고, 대본 길이가 지나면 --demo-tail초
   (기본 5) 뒤 데모를 끝낸다(실행 시간은 대본이 정한다). 단계마다 시작 시각을 Logs/demo-guide.log에 밀리초까지 남긴다
   (에디터 콘솔에도 "[Guide] step"). --skip-webcam이면 추적기를 띄우지 않는다(무대의 webcam 입력은 기다리는 중).
+  터미널에도 같은 안내를 찍는다(이슈 #222, GuideTimer): 단계 줄은 기록과 같은 줄(시각, 지금 동작, 다음 동작)이고
+  그 사이에 남은 초를 보인다. TTY면 한 줄을 \r로 고쳐 쓰고, 아니면(에이전트 앱의 `!`, 파이프) 5초마다와 다음 단계
+  3초 전부터 1초마다 한 줄씩 제어 문자 없이 찍고 바로 flush한다.
   --guide에는 --demo-script, --inputs, --duration을 주지 않는다.
 
 무대는 MotionSource가 비어 있으면 BVH 소스를 직접 연다(StageBootstrap). 다른 입력은 무대 밖의 입력 고르기가
@@ -83,12 +86,14 @@
 
 import argparse
 import json
+import math
 import os
 import random
 import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -497,6 +502,109 @@ def last_line(path):
     return None
 
 
+class GuideTimer:
+    """--guide 때 터미널에 지금 단계의 남은 초를 보여 준다(이슈 #222). 시각은 Runner와 같은 0초(start, clock 기준)다.
+
+    TTY면 한 줄을 \\r로 제자리에서 고쳐 쓴다(3초 안이면 노란색). TTY가 아니면(에이전트 앱의 `!`, 파이프) 제어 문자
+    없이 줄로 찍는다: 남은 초가 5의 배수일 때와 다음 단계 3초 전부터 1초마다. 단계에 들어선 첫 초는 찍지 않는다
+    (단계 시작 줄이 대신한다). 찍을 때마다 바로 flush한다. 다른 줄은 line()으로 찍어 타이머 줄과 섞이지 않게 한다.
+    """
+
+    SOON = 3  # 초. 이만큼 남으면 1초마다 찍고, TTY면 색을 바꾼다
+    EVERY = 5  # 초. 그 밖에는 남은 초가 이 배수일 때만 찍는다(TTY 아닐 때)
+    YELLOW, RESET, CLEAR = "\x1b[33m", "\x1b[0m", "\x1b[K"
+
+    def __init__(self, script, start, stream, clock=time.monotonic, tty=None):
+        self.script = script
+        self.start = start
+        self.stream = stream
+        self.clock = clock
+        if tty is None:
+            try:
+                tty = stream.isatty()
+            except (AttributeError, ValueError):
+                tty = False
+        self.tty = bool(tty)
+        self.lock = threading.Lock()
+        self.shown = None  # 마지막으로 보인 (단계, 남은 초)
+        self.drawn = False  # TTY에 고쳐 쓰는 줄이 떠 있다
+        self._stop = threading.Event()
+        self._thread = None
+
+    def phase(self, now):
+        """(단계 번호 또는 -1(시작 전), 남은 초(올림), 그 구간의 길이, 다음 동작). 대본이 끝났으면 None."""
+        t = now - self.start
+        scenes = self.script.scenes
+        if t < 0:
+            return -1, math.ceil(-t), None, scenes[0].title
+        for scene in scenes:
+            if scene.at <= t < scene.end:
+                following = scenes[scene.index + 1].title if scene.index + 1 < len(scenes) else None
+                return scene.index, math.ceil(scene.end - t), scene.end - scene.at, following
+        return None
+
+    @staticmethod
+    def text(index, left, following):
+        if index < 0:
+            return f"  시작까지 {left}초 · 첫 단계: {following}"
+        upcoming = f"다음: {following}" if following else "다음: 끝"
+        return f"  단계 {index + 1} · 남은 {left}초 · {upcoming}"
+
+    def _write(self, text):
+        try:
+            self.stream.write(text)
+            self.stream.flush()
+        except (OSError, ValueError):
+            pass
+
+    def tick(self):
+        with self.lock:
+            phase = self.phase(self.clock())
+            if phase is None:
+                self._erase()
+                return
+            index, left, length, following = phase
+            if (index, left) == self.shown:
+                return
+            first = self.shown is None or self.shown[0] != index
+            self.shown = (index, left)
+            text = self.text(index, left, following)
+            if self.tty:
+                color = left <= self.SOON
+                self._write("\r" + (self.YELLOW if color else "") + text + (self.RESET if color else "") + self.CLEAR)
+                self.drawn = True
+            elif not first and (left % self.EVERY == 0 or left <= self.SOON) and (
+                    length is None or left < length):
+                self._write(text + "\n")
+
+    def _erase(self):
+        if self.drawn:
+            self._write("\r" + self.CLEAR)
+            self.drawn = False
+
+    def line(self, text):
+        """다른 줄 하나. TTY면 고쳐 쓰던 줄을 지우고 찍은 뒤 다음 tick에 다시 그린다."""
+        with self.lock:
+            self._erase()
+            if self.tty:
+                self.shown = None if self.shown is None else (self.shown[0], None)
+            self._write(text + "\n")
+
+    def run_in_background(self, interval=0.05):
+        def loop():
+            while not self._stop.wait(interval):
+                self.tick()
+        self._thread = threading.Thread(target=loop, name="guide-timer", daemon=True)
+        self._thread.start()
+
+    def close(self):
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=1)
+        with self.lock:
+            self._erase()
+
+
 class Demo:
     def __init__(self, cli, root, clip, port, batchmode, out=say, clock=time.monotonic,
                  sleep=time.sleep, popen=subprocess.Popen, fault_args=(), control_port=0,
@@ -843,7 +951,7 @@ class Demo:
             out(f"기록: {log_path}")
             return failed
 
-    def _count_down(self, end, out, check=False):
+    def _count_down(self, end, out, check=False, sleep=None):
         """end(self.clock 기준)까지 5초 단위와 마지막 5초를 센다. check면 1초마다(끝 1초 안은 빼고) 끝날 이유를
         보고, 있으면 stop_reason을 채우고 False."""
         shown = None
@@ -864,7 +972,7 @@ class Demo:
                 if reason:
                     self.stop_reason = reason
                     return False
-            self.sleep(min(0.1, max(0.0, end - self.clock())))
+            (sleep or self.sleep)(min(0.1, max(0.0, end - self.clock())))
 
     def _hold(self, seconds):
         """seconds 동안 데모를 둔다. 끝날 이유가 생기면 stop_reason을 채우고 False."""
@@ -887,46 +995,85 @@ class Demo:
             return False, str(e)
         return answer == demo_script.GUIDE_STARTED, answer
 
-    def run_guide(self, script, lead=10.0, tail=5.0, log_path=DEMO_GUIDE_LOG, wall=time.time):
+    def run_guide(self, script, lead=10.0, tail=5.0, log_path=DEMO_GUIDE_LOG, wall=time.time, terminal=None,
+                  threaded=True):
         """안내 대본대로 콘솔에 단계를 띄우고 단계마다 시작 시각을 남긴다. 끝까지 가면 True, 콘솔에 안내를 켜지
-        못했으면 False(시각 기록은 그래도 끝까지 남긴다), 도중에 데모가 끝나면 None."""
+        못했으면 False(시각 기록은 그래도 끝까지 남긴다), 도중에 데모가 끝나면 None.
+
+        terminal(스트림)을 주면 그 터미널에 기록과 같은 줄(시각 포함)과 남은 초 타이머를 찍는다(GuideTimer). threaded면
+        타이머가 따로 돌고, 아니면 이 명령이 기다릴 때마다(self.sleep) 센다(테스트용)."""
         log_path = Path(log_path)
         log_path.parent.mkdir(parents=True, exist_ok=True)
+        timer = None
+        plain_out = self.out
         with open(log_path, "w", encoding="utf-8") as log:
-            def out(line):
-                self.out(line)
-                log.write(f"{clock_stamp(wall())} {line}\n")
+            def write(line, show=True):
+                stamped = f"{clock_stamp(wall())} {line}"
+                if not show:
+                    pass
+                elif timer is not None:
+                    timer.line(stamped)  # 터미널과 기록이 같은 시각을 보인다
+                else:
+                    plain_out(line)
+                log.write(stamped + "\n")
                 log.flush()
 
-            out(f"안내 대본: {script.title}, 입력 {self.input.name}, {script.length:g}초, 단계 {len(script.scenes)}개")
-            # 콘솔과 이 명령이 같은 순간을 시작으로 센다: 벽시계 시각은 콘솔에, 단조 시계 시각은 Runner에.
+            def out(line):
+                write(line)
+
+            def log_only(line):
+                write(line, show=False)
+
+            # 콘솔과 이 명령이 같은 순간을 시작으로 센다: 벽시계 시각은 콘솔에, 단조 시계 시각은 Runner와 타이머에.
             start_unix = wall() + lead
             start = self.clock() + lead
-            shown, answer = self.start_guide(script, start_unix)
-            if shown:
-                out(f"콘솔 안내를 켰다. 첫 단계 시작 {clock_stamp(start_unix)}")
-            else:
-                out(f"경고: 콘솔에 안내를 켜지 못했다({answer}). 단계 시각 기록은 그대로 남긴다.")
-            if lead > 0:
-                out(f"{lead:g}초 뒤 첫 단계가 시작한다.")
-                if not self._count_down(start, out, check=True):
-                    out(f"안내를 멈췄다: {self.stop_reason}")
-                    return None
-            runner = demo_script.Runner(demo_script.guide_steps(script), None, out, clock=self.clock,
-                                        sleep=self.sleep, check=self.running_reason, label="단계")
+            sleep = self.sleep
+            if terminal is not None:
+                timer = GuideTimer(script, start, terminal, clock=self.clock)
+                self.out = lambda *args, **kwargs: timer.line(" ".join(str(a) for a in args))  # 다른 알림도 줄을 지킨다
+                if threaded:
+                    timer.run_in_background()
+                else:
+                    def sleep(seconds):
+                        timer.tick()
+                        self.sleep(seconds)
+            out(f"안내 대본: {script.title}, 입력 {self.input.name}, {script.length:g}초, 단계 {len(script.scenes)}개")
             try:
-                runner.run(start=start)  # 콘솔과 같은 0초. 콘솔에 묻느라 늦었어도 단계 시각은 밀리지 않는다
-            except demo_script.Stopped as e:
-                self.stop_reason = str(e)
-                out(f"안내를 멈췄다: {e}")
+                return self._run_guide_steps(script, lead, tail, log_path, start, start_unix, out,
+                                             log_only if timer is not None else out, sleep)
+            finally:
+                if timer is not None:
+                    timer.close()
+                    self.out = plain_out
+
+    def _run_guide_steps(self, script, lead, tail, log_path, start, start_unix, out, count_out, sleep):
+        shown, answer = self.start_guide(script, start_unix)
+        if shown:
+            out(f"콘솔 안내를 켰다. 첫 단계 시작 {clock_stamp(start_unix)}")
+        else:
+            out(f"경고: 콘솔에 안내를 켜지 못했다({answer}). 단계 시각 기록은 그대로 남긴다.")
+        if lead > 0:
+            out(f"{lead:g}초 뒤 첫 단계가 시작한다.")
+            # 터미널 타이머가 있으면 카운트다운 줄은 기록에만 남긴다(터미널은 타이머가 센다).
+            if not self._count_down(start, count_out, check=True, sleep=sleep):
+                out(f"안내를 멈췄다: {self.stop_reason}")
                 return None
-            if tail > 0:
-                out(f"{tail:g}초 뒤 데모를 끝낸다.")
-                if not self._hold(tail):
-                    return None
-            self.stop_reason = "안내 대본이 끝났다"
-            out(f"기록: {log_path}")
-            return shown
+        runner = demo_script.Runner(demo_script.guide_steps(script), None, out, clock=self.clock,
+                                    sleep=sleep, check=self.running_reason, label="단계",
+                                    note=demo_script.next_step_note(script))
+        try:
+            runner.run(start=start)  # 콘솔과 같은 0초. 콘솔에 묻느라 늦었어도 단계 시각은 밀리지 않는다
+        except demo_script.Stopped as e:
+            self.stop_reason = str(e)
+            out(f"안내를 멈췄다: {e}")
+            return None
+        if tail > 0:
+            out(f"{tail:g}초 뒤 데모를 끝낸다.")
+            if not self._hold(tail):
+                return None
+        self.stop_reason = "안내 대본이 끝났다"
+        out(f"기록: {log_path}")
+        return shown
 
     # 끝
     def cleanup(self):
@@ -1086,6 +1233,10 @@ def main(argv=None):
             print(f"안내 대본은 {name} 입력용이다. --input {args.input}과 다르다.", file=sys.stderr)
             return 2
         args.input = name
+        try:
+            sys.stdout.reconfigure(line_buffering=True)  # 파이프나 `!`여도 준비 줄부터 바로 보이게(이슈 #222)
+        except (AttributeError, ValueError):
+            pass
         if args.skip_webcam:
             if not INPUTS[name].tracker:
                 print("--skip-webcam은 웹캠 입력에만 준다.", file=sys.stderr)
@@ -1202,7 +1353,7 @@ def main(argv=None):
             if failed is None or failed:
                 code = 1  # 대본을 끝까지 못 갔거나 동작이 실패했다. 기록은 Logs/demo-script.log
         elif guide is not None:
-            if not demo.run_guide(guide, lead=args.demo_lead, tail=args.demo_tail):
+            if not demo.run_guide(guide, lead=args.demo_lead, tail=args.demo_tail, terminal=sys.stdout):
                 code = 1  # 콘솔에 안내를 켜지 못했거나 끝까지 못 갔다. 기록은 Logs/demo-guide.log
         else:
             demo.watch(args.duration)
