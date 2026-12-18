@@ -13,7 +13,8 @@
     --vl-color-danger: rgb(255, 112, 112);
     --vl-color-control: rgba(120, 170, 255, 0.10);
     --vl-color-control-hover: rgba(120, 170, 255, 0.22);
-    --vl-color-control-live: rgba(128, 178, 255, 0.38);
+    /* 켜진 버튼(송출 중인 구도, 켠 스위치). 시연 영상 해상도에서도 꺼진 버튼과 갈리게 0.38 → 0.58(#254) */
+    --vl-color-control-live: rgba(128, 178, 255, 0.58);
 
     --vl-space-1: 4px;
     --vl-space-2: 8px;

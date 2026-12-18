@@ -94,9 +94,12 @@
     border-top-color: var(--vl-color-border);
 }
 
+/* 칸 제목: 강조색 굵은 글씨로 칸의 시작을 찾기 쉽게(#254) */
 .vl-section-title {
+    -unity-font-definition: initial;
+    -unity-font: url("Fonts/NotoSansKR-Bold.otf");
     font-size: var(--vl-font-size-caption);
-    color: var(--vl-color-text-muted);
+    color: var(--vl-color-accent);
     margin-bottom: var(--vl-space-2);
     padding: 0;
 }
