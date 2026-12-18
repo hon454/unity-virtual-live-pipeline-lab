@@ -14,7 +14,8 @@ using Is = NUnit.Framework.Is;
 namespace VirtualLive.Tests
 {
     /// <summary>
-    /// 이슈 #218: 화면 밖으로 나간 팔과 팔을 내린 대기 자세. 실제 웹캠 대신 사람의 동작을 흉내 낸 웹캠 패킷 열을
+    /// 이슈 #218: 화면 밖으로 나간 팔과 팔을 내린 대기 자세. ADR-0005부터 어댑터는 화면 밖 팔을 "추적하지 않음"으로
+    /// 표시만 하고, 쉬는 자세로 내리는 것은 클린업이 한다. 실제 웹캠 대신 사람의 동작을 흉내 낸 웹캠 패킷 열을
     /// 어댑터(<see cref="WebcamFrameConverter"/>) → 클린업(기본 설정) → 리타기터 규칙(신뢰도 0 이하면 이전 회전 유지)에
     /// 차례로 넣는다. 화면 밖 점의 값은 MediaPipe Pose Landmarker(full)로 잰 것을 흉내 낸다: 화면 밖으로 나간
     /// 손목·엉덩이는 presence가 0.05~0.36으로 떨어지고 visibility는 0.2~0.6이다. 화면 안의 점은 둘 다 0.9 안팎이다.
@@ -107,7 +108,7 @@ namespace VirtualLive.Tests
             for (; i < back + 15; i++) Step(i, Arm(Pose.Up, InFrame), Arm(Pose.Up, InFrame));
             // 쉬는 자세(T자세 75도 아래)에서 든 팔(90도 위)까지 165도를 0.3초 smoothstep으로 섞으면 가장 빠른
             // 프레임이 1.5 × 165 / 9 ≈ 27.5도다. 한 번에 건너뛰면(165도) 튐이다.
-            var blendPeak = 1.5f * (WebcamFrameConverter.ArmRestDownDegrees + 90f) / (float)(WebcamFrameConverter.ArmBackSeconds / Dt);
+            var blendPeak = 1.5f * (MotionCleanup.StandbyArmDownDegrees + 90f) / (float)(MotionCleanup.DefaultBlendSeconds / Dt);
             Assert.That(_avatar.MaxStep, Is.LessThan(blendPeak + 5f), "blends back without jumping");
             Assert.That(Vector3.Angle(Direction(HumanBodyBones.LeftUpperArm), Vector3.up), Is.LessThan(10f),
                 "follows the raised arm 0.5 s after it came back");
@@ -127,8 +128,35 @@ namespace VirtualLive.Tests
                     followedAt = i - back;
             }
             Assert.That(followedAt, Is.GreaterThanOrEqualTo(0), "follows the raised arm");
-            Assert.That(followedAt * Dt, Is.LessThanOrEqualTo(WebcamFrameConverter.ArmBackSeconds + 3 * Dt),
+            Assert.That(followedAt * Dt, Is.LessThanOrEqualTo(MotionCleanup.DefaultBlendSeconds + 3 * Dt),
                 "within the blend, plus the filter's few frames");
+        }
+
+        /// <summary>
+        /// ADR-0005: 화면 밖 팔은 어댑터가 섞던 때와 같이 1초(<see cref="MotionCleanup.StandbyBlendSeconds"/>)에 걸쳐
+        /// 쉬는 자세(T자세 75° 아래)로 내려간다. 이제 그 섞기는 클린업이 한다.
+        /// </summary>
+        [Test]
+        public void ArmLeavingTheFrame_LowersToTheRestPoseOverOneSecond()
+        {
+            var i = 0;
+            for (; i < 30; i++) Step(i, Arm(Pose.Side, InFrame), Arm(Pose.Side, InFrame));
+            Assert.That(BelowTPose(HumanBodyBones.LeftUpperArm), Is.LessThan(1f), "T-pose before");
+            var left = i;
+            var restedAt = -1;
+            var halfway = float.NaN;
+            for (; i < left + 45; i++)
+            {
+                Step(i, Arm(Pose.Side, OutOfFrame), Arm(Pose.Side, InFrame));
+                if (i - left == 15) halfway = BelowTPose(HumanBodyBones.LeftUpperArm); // 0.5초 뒤의 프레임
+                if (restedAt < 0 && BelowTPose(HumanBodyBones.LeftUpperArm) > MotionCleanup.StandbyArmDownDegrees - 0.5f)
+                    restedAt = i - left;
+            }
+            Debug.Log($"[webcam-arms] halfway {halfway:0.0}°, at rest after {restedAt} frames");
+            Assert.That(halfway, Is.EqualTo(MotionCleanup.StandbyArmDownDegrees * 0.5f).Within(1f), "smoothstep's middle at 0.5 s");
+            Assert.That(restedAt * Dt, Is.EqualTo(MotionCleanup.StandbyBlendSeconds).Within(2 * Dt), "at rest after one second");
+            Assert.That(BelowTPose(HumanBodyBones.LeftUpperArm), Is.EqualTo(MotionCleanup.StandbyArmDownDegrees).Within(0.5f));
+            Assert.That(BelowTPose(HumanBodyBones.RightUpperArm), Is.LessThan(1f), "the other arm is untouched");
         }
 
         [Test]
@@ -144,19 +172,45 @@ namespace VirtualLive.Tests
 
         // ---- 어댑터만 ----
 
+        static readonly HumanBodyBones[] LeftArm =
+            { HumanBodyBones.LeftUpperArm, HumanBodyBones.LeftLowerArm, HumanBodyBones.LeftHand };
+
         [Test]
-        public void ConverterAlone_OutOfFrameArm_HasRestPoseAtFullConfidence_InFrameArmIsUnchanged()
+        public void ConverterAlone_OutOfFrameArm_IsMarkedUntracked_InFrameArmIsUnchanged()
         {
             var result = new MotionFrame();
             _converter.Convert(Read(Packet(0, Arm(Pose.Side, OutOfFrame), Arm(Pose.Side, InFrame))), result);
-            Assert.That(result.GetConfidence(HumanBodyBones.LeftUpperArm), Is.EqualTo(1f));
-            Assert.That(result.GetConfidence(HumanBodyBones.LeftLowerArm), Is.EqualTo(1f));
-            Assert.That(result.GetConfidence(HumanBodyBones.LeftHand), Is.EqualTo(1f));
-            Assert.That(Vector3.Angle(result.GetRotation(HumanBodyBones.LeftUpperArm) * Vector3.left, Vector3.left),
-                Is.EqualTo(WebcamFrameConverter.ArmRestDownDegrees).Within(0.5f));
-            Assert.That(Quaternion.Angle(result.GetRotation(HumanBodyBones.LeftLowerArm), Quaternion.identity), Is.LessThan(0.5f));
+            foreach (var bone in LeftArm)
+            {
+                Assert.That(result.IsTracked(bone), Is.False, $"{bone}");
+                Assert.That(result.GetConfidence(bone), Is.EqualTo(0f), $"{bone}: no value of its own");
+                Assert.That(result.GetRotation(bone), Is.EqualTo(Quaternion.identity), $"{bone}");
+            }
+            Assert.That(result.IsTracked(HumanBodyBones.RightUpperArm), Is.True);
             Assert.That(Quaternion.Angle(result.GetRotation(HumanBodyBones.RightUpperArm), Quaternion.identity), Is.LessThan(0.5f));
             Assert.That(result.GetConfidence(HumanBodyBones.RightUpperArm), Is.EqualTo(0.875f));
+        }
+
+        [Test]
+        public void ConverterAlone_MarksWhatTheWebcamNeverMeasures_AndGivesNoHipsPosition()
+        {
+            var result = new MotionFrame();
+            _converter.Convert(Read(Packet(0, Arm(Pose.Side, InFrame), Arm(Pose.Side, InFrame))), result);
+            Assert.That(result.UntrackedBones, Is.EqualTo(WebcamFrameConverter.AlwaysUntracked));
+            foreach (var bone in new[]
+                     {
+                         HumanBodyBones.Hips, HumanBodyBones.UpperChest, HumanBodyBones.LeftShoulder,
+                         HumanBodyBones.RightShoulder, HumanBodyBones.LeftUpperLeg, HumanBodyBones.RightLowerLeg,
+                         HumanBodyBones.LeftFoot, HumanBodyBones.RightToes,
+                     })
+            {
+                Assert.That(result.IsTracked(bone), Is.False, $"{bone}");
+                Assert.That(result.GetConfidence(bone), Is.EqualTo(0f), $"{bone}");
+            }
+            Assert.That(result.IsTracked(HumanBodyBones.Spine), Is.True);
+            Assert.That(result.IsTracked(HumanBodyBones.LeftIndexProximal), Is.True, "fingers are only without a value");
+            Assert.That(result.HipsPositionUntracked, Is.True);
+            Assert.That(float.IsNaN(result.HipsPosition.y), Is.True, "no position of its own: later stages keep theirs");
         }
 
         [Test]
@@ -165,24 +219,27 @@ namespace VirtualLive.Tests
             var result = new MotionFrame();
             var t = 0;
             _converter.Convert(Read(Packet(t++, Arm(Pose.Side, OutOfFrame), Arm(Pose.Side, InFrame))), result);
-            Assert.That(result.GetConfidence(HumanBodyBones.LeftLowerArm), Is.EqualTo(1f), "out");
-            // 0.55: 나갈 때의 문턱(0.5) 위지만 돌아올 때의 문턱(0.6) 아래다. 여전히 쉬는 자세다.
+            Assert.That(result.IsTracked(HumanBodyBones.LeftLowerArm), Is.False, "out");
+            // 0.55: 나갈 때의 문턱(0.5) 위지만 돌아올 때의 문턱(0.6) 아래다. 여전히 화면 밖이다.
             _converter.Convert(Read(Packet(t++, Arm(Pose.Side, 0.55f), Arm(Pose.Side, InFrame))), result);
-            Assert.That(BelowTPose(result, HumanBodyBones.LeftUpperArm), Is.EqualTo(WebcamFrameConverter.ArmRestDownDegrees).Within(0.5f));
+            Assert.That(result.IsTracked(HumanBodyBones.LeftUpperArm), Is.False, "0.55 keeps an arm out");
             _converter.Convert(Read(Packet(t++, Arm(Pose.Side, 0.625f), Arm(Pose.Side, InFrame))), result);
+            Assert.That(result.IsTracked(HumanBodyBones.LeftLowerArm), Is.True, "back");
             Assert.That(result.GetConfidence(HumanBodyBones.LeftLowerArm), Is.EqualTo(0.625f), "back: its own confidence");
             for (; t < 20; t++) _converter.Convert(Read(Packet(t, Arm(Pose.Side, 0.55f), Arm(Pose.Side, InFrame))), result);
-            Assert.That(BelowTPose(result, HumanBodyBones.LeftUpperArm), Is.LessThan(0.5f), "0.55 keeps a returned arm in");
+            Assert.That(result.IsTracked(HumanBodyBones.LeftUpperArm), Is.True, "0.55 keeps a returned arm in");
+            Assert.That(BelowTPose(result, HumanBodyBones.LeftUpperArm), Is.LessThan(0.5f));
         }
 
         [Test]
-        public void ConverterAlone_NoPersonWhileAnArmIsOut_KeepsTheRestPose()
+        public void ConverterAlone_NoPersonWhileAnArmIsOut_KeepsItUntracked()
         {
             var result = new MotionFrame();
             _converter.Convert(Read(Packet(0, Arm(Pose.Down, OutOfFrame), Arm(Pose.Up, InFrame))), result);
             var noPerson = File.ReadAllBytes(Path.Combine(FixtureDir, "webcam_no_person.bytes"));
             _converter.Convert(Read(noPerson), result);
-            Assert.That(result.GetConfidence(HumanBodyBones.LeftUpperArm), Is.EqualTo(1f), "out of the frame: rest");
+            Assert.That(result.IsTracked(HumanBodyBones.LeftUpperArm), Is.False, "out of the frame: still untracked");
+            Assert.That(result.IsTracked(HumanBodyBones.RightUpperArm), Is.True, "in the frame: tracked");
             Assert.That(result.GetConfidence(HumanBodyBones.RightUpperArm), Is.EqualTo(0f), "in the frame: kept, no confidence");
         }
 

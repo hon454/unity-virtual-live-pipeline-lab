@@ -330,13 +330,52 @@ namespace VirtualLive.Input.Vmc
     /// <c>root rotation × Hips rotation</c> and its position <c>root position + root rotation × Hips
     /// position</c> (MR scale and offset are not used).
     /// </para>
+    /// <para>
+    /// Legs not tracked (#238, ADR-0005): a sender that does not track the legs sends their rotations as
+    /// exactly identity, and its Hips position then is not a standing performer's hips (one such tool sent
+    /// (0.011, 0.508, 2.1) m). A measured leg never comes as exactly identity in float. So in a frame
+    /// where all four of <see cref="JudgedLegBones"/> are fresh and exactly identity, every leg bone
+    /// (<see cref="LegBones"/>) and the hips position are marked untracked, and the cleanup stands the
+    /// avatars at the origin. The first frame with a leg that is not identity is tracked again.
+    /// </para>
     /// </summary>
     public static class VmcFrameConverter
     {
+        /// <summary>The bones whose exact identity tells legs the sender does not track: thighs and shins.</summary>
+        public static readonly HumanBodyBones[] JudgedLegBones =
+        {
+            HumanBodyBones.LeftUpperLeg, HumanBodyBones.RightUpperLeg,
+            HumanBodyBones.LeftLowerLeg, HumanBodyBones.RightLowerLeg,
+        };
+
+        /// <summary>The bones marked untracked with legs the sender does not track.</summary>
+        public static readonly HumanBodyBones[] LegBones =
+        {
+            HumanBodyBones.LeftUpperLeg, HumanBodyBones.RightUpperLeg,
+            HumanBodyBones.LeftLowerLeg, HumanBodyBones.RightLowerLeg,
+            HumanBodyBones.LeftFoot, HumanBodyBones.RightFoot,
+            HumanBodyBones.LeftToes, HumanBodyBones.RightToes,
+        };
+
+        /// <summary>True when every one of <see cref="JudgedLegBones"/> is fresh and exactly identity.</summary>
+        public static bool LegsUntracked(VmcFrame frame)
+        {
+            for (var i = 0; i < JudgedLegBones.Length; i++)
+            {
+                var b = (int)JudgedLegBones[i];
+                var q = frame.LocalRotations[b];
+                // 부호만 다른 identity(w = -1)도 같은 회전이다.
+                if (!frame.Fresh[b] || q.x != 0f || q.y != 0f || q.z != 0f) return false;
+            }
+            return true;
+        }
+
         /// <summary>
         /// Fills <paramref name="destination"/>. Does not allocate. Every humanoid bone is written:
         /// fresh bones get confidence 1, others their last good rotation (identity before any) and
-        /// confidence 0. Sequence is the adapter's number; the caller sets the times and source ID.
+        /// confidence 0. Untracked legs (<see cref="LegsUntracked"/>) are marked, identity with
+        /// confidence 0, and so is the hips position, which keeps the sender's value. Sequence is the
+        /// adapter's number; the caller sets the times and source ID.
         /// </summary>
         public static void Convert(VmcFrame frame, MotionFrame destination)
         {
@@ -353,6 +392,11 @@ namespace VirtualLive.Input.Vmc
             var hips = (int)HumanBodyBones.Hips;
             destination.BoneRotations[hips] = MotionMath.Normalize(frame.RootRotation * frame.LocalRotations[hips]);
             destination.HipsPosition = frame.RootPosition + frame.RootRotation * frame.HipsLocalPosition;
+            destination.UntrackedBones = 0;
+            destination.HipsPositionUntracked = false;
+            if (!LegsUntracked(frame)) return;
+            for (var i = 0; i < LegBones.Length; i++) destination.SetUntracked(LegBones[i]);
+            destination.HipsPositionUntracked = true;
         }
     }
 }

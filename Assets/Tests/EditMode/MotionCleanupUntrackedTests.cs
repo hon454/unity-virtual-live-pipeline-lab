@@ -1,0 +1,271 @@
+using NUnit.Framework;
+using UnityEngine;
+using VirtualLive.Cleanup;
+using VirtualLive.Input;
+using UnityEngine.TestTools.Constraints;
+using AllocIs = UnityEngine.TestTools.Constraints.Is;
+using Is = NUnit.Framework.Is;
+
+namespace VirtualLive.Tests
+{
+    // 추적하지 않는 뼈(ADR-0005, 이슈 #238): 입력이 "이 뼈는 재지 않는다"고 표시한 뼈와 엉덩이 위치는 가린 뼈처럼 붙잡지
+    // 않고, 클린업이 대기 자세의 값을 신뢰도 1로 낸다. 들어갈 때 1초(StandbyBlendSeconds), 돌아올 때 0.3초(BlendSeconds)
+    // 섞는다. 필터는 끄고(Smoothing = false) 섞기의 시간만 잰다.
+    public class MotionCleanupUntrackedTests
+    {
+        const double Dt = 1.0 / 30.0;
+        const float StepLimit = 20f; // 30 fps 한 프레임에 허용하는 회전 변화(도)
+
+        static readonly Quaternion Live = Quaternion.Euler(30f, 0f, 0f);
+        static readonly Vector3 LiveHips = new Vector3(0.4f, 0.6f, 1.5f);
+        static readonly Vector3 RestHips = new Vector3(0f, MotionCleanup.StandbyHipsHeight, 0f);
+
+        static readonly HumanBodyBones[] Marked =
+        {
+            HumanBodyBones.LeftUpperLeg, HumanBodyBones.RightLowerLeg, HumanBodyBones.LeftUpperArm,
+        };
+
+        // 모든 뼈를 Live 회전, 신뢰도 Confidence로 낸다. Untrack이면 Marked 뼈와 엉덩이 위치를 추적하지 않음으로 표시한다
+        // (어댑터 규약대로 identity, 신뢰도 0, 엉덩이는 입력이 보낸 엉뚱한 값).
+        sealed class Source : IMotionSource
+        {
+            uint _sequence;
+            public bool Untrack;
+            public float Confidence = 1f;
+            public bool Present = true;
+            public string Id = "marked";
+
+            public string SourceId => Id;
+            public MotionSourceStatus Status => MotionSourceStatus.Receiving;
+
+            public bool TryReadLatest(MotionFrame destination)
+            {
+                if (!Present) return false;
+                destination.Clear();
+                destination.SourceId = Id;
+                destination.Sequence = ++_sequence;
+                destination.SourceTime = _sequence * Dt;
+                for (var b = 0; b < MotionFrame.BoneCount; b++) destination.SetBone((HumanBodyBones)b, Live, Confidence);
+                destination.HipsPosition = LiveHips;
+                if (!Untrack) return true;
+                foreach (var bone in Marked) destination.SetUntracked(bone);
+                destination.HipsPosition = new Vector3(0.011f, 0.508f, 2.1f);
+                destination.HipsPositionUntracked = true;
+                return true;
+            }
+
+            public void Dispose() { }
+        }
+
+        // 녹화 어댑터처럼 뼈와 엉덩이만 덮어쓰고 표시는 건드리지 않는 소스(BVH·MVN 어댑터는 바뀌지 않는다).
+        sealed class UnmarkedSource : IMotionSource
+        {
+            uint _sequence;
+            public string SourceId => "recorded";
+            public MotionSourceStatus Status => MotionSourceStatus.Receiving;
+
+            public bool TryReadLatest(MotionFrame destination)
+            {
+                destination.SourceId = SourceId;
+                destination.Sequence = ++_sequence;
+                destination.SourceTime = 100.0 + _sequence * Dt;
+                destination.IsFilled = false;
+                for (var b = 0; b < MotionFrame.BoneCount; b++) destination.SetBone((HumanBodyBones)b, Live, 1f);
+                destination.HipsPosition = LiveHips;
+                return true;
+            }
+
+            public void Dispose() { }
+        }
+
+        MotionCleanup _cleanup;
+        Source _source;
+        MotionFrame _output;
+        int _frame;
+        float _maxStep;
+        readonly Quaternion[] _shown = new Quaternion[MotionFrame.BoneCount];
+
+        [SetUp]
+        public void SetUp()
+        {
+            _cleanup = new MotionCleanup { Smoothing = false };
+            _source = new Source();
+            _output = new MotionFrame();
+            _frame = 0;
+            _maxStep = 0f;
+            for (var b = 0; b < _shown.Length; b++) _shown[b] = Quaternion.identity;
+        }
+
+        void Step(IMotionSource source = null)
+        {
+            Assert.That(_cleanup.TryRead(source ?? _source, _frame * Dt, _output), Is.True, $"frame {_frame}");
+            for (var b = 0; b < MotionFrame.BoneCount; b++)
+            {
+                if (!(_output.BoneConfidence[b] > 0f)) continue;
+                if (_frame > 0) _maxStep = Mathf.Max(_maxStep, Quaternion.Angle(_shown[b], _output.BoneRotations[b]));
+                _shown[b] = _output.BoneRotations[b];
+            }
+            _frame++;
+        }
+
+        static float ToRest(MotionFrame f, HumanBodyBones bone) =>
+            Quaternion.Angle(f.GetRotation(bone), MotionCleanup.StandbyRotationOf(bone));
+
+        static float Smoothstep(float x) => x * x * (3f - 2f * x);
+
+        [Test]
+        public void BoneThatStopsBeingMeasured_BlendsIntoTheStandbyPoseOverOneSecond()
+        {
+            for (var i = 0; i < 30; i++) Step();
+            _maxStep = 0f;
+            _source.Untrack = true;
+            var start = Quaternion.Angle(Live, MotionCleanup.StandbyRotationOf(HumanBodyBones.LeftUpperArm));
+            var frames = Mathf.RoundToInt(MotionCleanup.StandbyBlendSeconds * 30f);
+            for (var k = 0; k <= frames; k++)
+            {
+                Step();
+                foreach (var bone in Marked)
+                {
+                    Assert.That(_output.GetConfidence(bone), Is.EqualTo(1f), $"{bone} at {k}");
+                    Assert.That(_output.IsTracked(bone), Is.False, $"{bone} at {k}: the mark stays in the output");
+                }
+                var expected = (1f - Smoothstep(k / (float)frames)) * start;
+                Assert.That(ToRest(_output, HumanBodyBones.LeftUpperArm), Is.EqualTo(expected).Within(0.5f), $"arm at {k}");
+            }
+            foreach (var bone in Marked) Assert.That(ToRest(_output, bone), Is.LessThan(0.01f), $"{bone} at rest after one second");
+            Assert.That(Quaternion.Angle(_output.GetRotation(HumanBodyBones.Spine), Live), Is.LessThan(0.01f), "measured bones are untouched");
+            Assert.That(_maxStep, Is.LessThanOrEqualTo(StepLimit));
+        }
+
+        [Test]
+        public void BoneMeasuredAgain_BlendsBackOverBlendSeconds()
+        {
+            _source.Untrack = true;
+            for (var i = 0; i < 60; i++) Step();
+            Assert.That(ToRest(_output, HumanBodyBones.LeftUpperArm), Is.LessThan(0.01f));
+            _maxStep = 0f;
+            _source.Untrack = false;
+            var frames = Mathf.RoundToInt(MotionCleanup.DefaultBlendSeconds * 30f);
+            var start = Quaternion.Angle(Live, MotionCleanup.StandbyRotationOf(HumanBodyBones.LeftUpperArm));
+            for (var k = 0; k <= frames; k++)
+            {
+                Step();
+                var expected = (1f - Smoothstep(k / (float)frames)) * start;
+                Assert.That(Quaternion.Angle(_output.GetRotation(HumanBodyBones.LeftUpperArm), Live),
+                    Is.EqualTo(expected).Within(0.5f), $"arm at {k}");
+                Assert.That(_output.IsTracked(HumanBodyBones.LeftUpperArm), Is.True);
+            }
+            Assert.That(Quaternion.Angle(_output.GetRotation(HumanBodyBones.LeftUpperLeg), Live), Is.LessThan(0.01f));
+            Assert.That(_maxStep, Is.LessThanOrEqualTo(StepLimit));
+        }
+
+        [Test]
+        public void BoneMeasuredAgain_NeedsTheThresholdPlusTheHysteresis()
+        {
+            _source.Untrack = true;
+            for (var i = 0; i < 40; i++) Step();
+            _source.Untrack = false;
+            _source.Confidence = 0.55f; // 문턱(0.5) 위, 문턱 + 히스테리시스(0.6) 아래
+            for (var i = 0; i < 20; i++) Step();
+            Assert.That(ToRest(_output, HumanBodyBones.LeftUpperArm), Is.LessThan(0.01f), "held at the rest pose shown");
+            Assert.That(_output.GetConfidence(HumanBodyBones.LeftUpperArm), Is.EqualTo(1f));
+            _source.Confidence = 0.65f;
+            for (var i = 0; i < 15; i++) Step();
+            Assert.That(Quaternion.Angle(_output.GetRotation(HumanBodyBones.LeftUpperArm), Live), Is.LessThan(0.01f), "trusted again");
+        }
+
+        [Test]
+        public void UntrackedHipsPosition_GoesToTheOriginAtStandingHeight_WithoutAJump()
+        {
+            for (var i = 0; i < 30; i++) Step();
+            Assert.That(_output.HipsPosition, Is.EqualTo(LiveHips));
+            _source.Untrack = true;
+            var frames = Mathf.RoundToInt(MotionCleanup.StandbyBlendSeconds * 30f);
+            for (var k = 0; k <= frames; k++)
+            {
+                Step();
+                var expected = Vector3.Lerp(LiveHips, RestHips, Smoothstep(k / (float)frames));
+                Assert.That(Vector3.Distance(_output.HipsPosition, expected), Is.LessThan(1e-4f), $"hips at {k}");
+                Assert.That(_output.HipsPositionUntracked, Is.True);
+            }
+            Assert.That(_output.HipsPosition, Is.EqualTo(RestHips), "the sender's 0.508 m and 2.1 m are not used");
+
+            _source.Untrack = false;
+            var back = Mathf.RoundToInt(MotionCleanup.DefaultBlendSeconds * 30f);
+            for (var k = 0; k <= back; k++)
+            {
+                Step();
+                var expected = Vector3.Lerp(RestHips, LiveHips, Smoothstep(k / (float)back));
+                Assert.That(Vector3.Distance(_output.HipsPosition, expected), Is.LessThan(1e-4f), $"back at {k}");
+            }
+            Assert.That(_cleanup.HipsJumpCount, Is.Zero, "neither way is a clip boundary");
+        }
+
+        [Test]
+        public void UntrackedFromTheFirstFrame_IsAtRestAtOnce()
+        {
+            _source.Untrack = true;
+            Step();
+            foreach (var bone in Marked)
+            {
+                Assert.That(ToRest(_output, bone), Is.LessThan(0.01f), $"{bone}");
+                Assert.That(_output.GetConfidence(bone), Is.EqualTo(1f));
+            }
+            Assert.That(_output.HipsPosition, Is.EqualTo(RestHips));
+        }
+
+        [Test]
+        public void DropoutWhileBlendingToRest_ReturnsWithoutAJump()
+        {
+            for (var i = 0; i < 30; i++) Step();
+            _source.Untrack = true;
+            for (var i = 0; i < 10; i++) Step();
+            _maxStep = 0f;
+            _source.Present = false;
+            for (var i = 0; i < 20; i++) _cleanup.TryRead(_source, _frame++ * Dt, _output); // 끊김: 메운 프레임
+            _source.Present = true;
+            for (var i = 0; i < 45; i++) Step();
+            Assert.That(_maxStep, Is.LessThanOrEqualTo(StepLimit));
+            Assert.That(ToRest(_output, HumanBodyBones.LeftUpperArm), Is.LessThan(0.01f));
+        }
+
+        [Test]
+        public void Disabled_UntrackedBonesPassThroughAsTheInputGivesThem()
+        {
+            _cleanup.Enabled = false;
+            _source.Untrack = true;
+            Step();
+            Assert.That(_output.GetConfidence(HumanBodyBones.LeftUpperLeg), Is.EqualTo(0f), "the retargeter keeps its previous rotation");
+            Assert.That(_output.GetRotation(HumanBodyBones.LeftUpperLeg), Is.EqualTo(Quaternion.identity));
+            Assert.That(_output.IsTracked(HumanBodyBones.LeftUpperLeg), Is.False);
+            Assert.That(_output.HipsPosition, Is.EqualTo(new Vector3(0.011f, 0.508f, 2.1f)));
+        }
+
+        [Test]
+        public void MarksOfThePreviousSource_DoNotStickToOneThatNeverWritesThem()
+        {
+            _source.Untrack = true;
+            for (var i = 0; i < 30; i++) Step();
+            var recorded = new UnmarkedSource();
+            for (var i = 0; i < 40; i++) Step(recorded);
+            Assert.That(_output.UntrackedBones, Is.Zero);
+            Assert.That(_output.HipsPositionUntracked, Is.False);
+            foreach (var bone in Marked)
+                Assert.That(Quaternion.Angle(_output.GetRotation(bone), Live), Is.LessThan(0.01f), $"{bone} follows the new source");
+            Assert.That(Vector3.Distance(_output.HipsPosition, LiveHips), Is.LessThan(1e-4f));
+        }
+
+        [Test]
+        public void SwitchingTrackedAndUntracked_DoesNotAllocate()
+        {
+            for (var i = 0; i < 5; i++) Step();
+            for (var i = 0; i < 90; i++)
+            {
+                _source.Untrack = i / 20 % 2 == 0;
+                _source.Present = i % 37 < 30;
+                var now = _frame++ * Dt;
+                Assert.That(() => { _cleanup.TryRead(_source, now, _output); }, AllocIs.Not.AllocatingGCMemory(), $"frame {i}");
+            }
+        }
+    }
+}

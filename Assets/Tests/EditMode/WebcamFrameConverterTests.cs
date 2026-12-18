@@ -6,7 +6,6 @@ using NUnit.Framework;
 using UnityEngine;
 using VirtualLive.Input;
 using VirtualLive.Input.Webcam;
-using VirtualLive.Retarget;
 using UnityEngine.TestTools.Constraints;
 using AllocIs = UnityEngine.TestTools.Constraints.Is;
 using Is = NUnit.Framework.Is;
@@ -190,21 +189,23 @@ namespace VirtualLive.Tests
         }
 
         [Test]
-        public void UntrackedBones_AreIdentity_LegsStandAtFullConfidence_FingersHaveNoConfidence()
+        public void UnmappedBones_AreIdentityWithoutConfidence_RestAndLegsAreMarkedUntracked()
         {
             var result = Convert(_leftArmUp);
-            Assert.That(result.HipsPosition, Is.EqualTo(new Vector3(0f, NormalizedHumanoidRig.HipsHeight, 0f)));
+            Assert.That(result.HipsPositionUntracked, Is.True, "the cleanup stands the hips (ADR-0005)");
+            Assert.That(float.IsNaN(result.HipsPosition.x), Is.True);
             for (var b = 0; b < MotionFrame.BoneCount; b++)
             {
                 var bone = (HumanBodyBones)b;
                 if (Array.IndexOf(UpperBody, bone) >= 0) continue;
                 Assert.That(result.GetRotation(bone), Is.EqualTo(Quaternion.identity), bone.ToString());
-                var heldAtRest = bone == HumanBodyBones.Hips || bone == HumanBodyBones.UpperChest ||
-                                 bone == HumanBodyBones.LeftShoulder || bone == HumanBodyBones.RightShoulder ||
-                                 Array.IndexOf(Legs, bone) >= 0;
-                Assert.That(result.GetConfidence(bone), Is.EqualTo(heldAtRest ? 1f : 0f), bone.ToString());
+                var atRest = bone == HumanBodyBones.Hips || bone == HumanBodyBones.UpperChest ||
+                             bone == HumanBodyBones.LeftShoulder || bone == HumanBodyBones.RightShoulder ||
+                             Array.IndexOf(Legs, bone) >= 0;
+                Assert.That(result.GetConfidence(bone), Is.EqualTo(0f), bone.ToString());
+                Assert.That(result.IsTracked(bone), Is.EqualTo(!atRest), bone.ToString());
             }
-            Assert.That(result.GetConfidence(HumanBodyBones.LeftUpperLeg), Is.EqualTo(1f), "legs stand (#224)");
+            Assert.That(result.IsTracked(HumanBodyBones.LeftUpperLeg), Is.False, "legs: the cleanup stands them (#224, ADR-0005)");
             Assert.That(result.GetConfidence(HumanBodyBones.LeftIndexProximal), Is.EqualTo(0f));
         }
 

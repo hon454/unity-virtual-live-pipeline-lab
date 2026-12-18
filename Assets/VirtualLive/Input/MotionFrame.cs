@@ -28,8 +28,28 @@ namespace VirtualLive.Input
         /// <summary>t1: seconds on the stage machine's clock when the frame was received.</summary>
         public double ReceiveTime;
 
-        /// <summary>Hips position in meters, relative to the stage origin of the performer.</summary>
+        /// <summary>
+        /// Hips position in meters, relative to the stage origin of the performer. Meaningless while
+        /// <see cref="HipsPositionUntracked"/> is set: an adapter with no position at all leaves it
+        /// non-finite, which every later stage treats as "keep the previous hips".
+        /// </summary>
         public Vector3 HipsPosition;
+
+        /// <summary>
+        /// One bit per bone (<c>1UL &lt;&lt; (int)bone</c>): set when this input does not measure the
+        /// bone right now (ADR-0005), for example a webcam's legs. The bone's rotation and confidence
+        /// carry nothing then (adapters write identity and 0). This is not occlusion: confidence 0 on a
+        /// bone without the bit means "measured, but no value in this frame". Cleanup gives an untracked
+        /// bone the standby pose with confidence 1 and keeps the bit in its output. 0 (every bone
+        /// tracked) is the default, so inputs that measure everything never touch it.
+        /// </summary>
+        public ulong UntrackedBones;
+
+        /// <summary>
+        /// Set when this input does not measure the hips position right now (ADR-0005). Cleanup places
+        /// the hips at the origin at <see cref="StandingHipsHeight"/> then and keeps the flag.
+        /// </summary>
+        public bool HipsPositionUntracked;
 
         /// <summary>
         /// Hips height (m) of a performer standing straight in the standard frame: the normalized rig
@@ -42,8 +62,9 @@ namespace VirtualLive.Input
         public readonly Quaternion[] BoneRotations = new Quaternion[BoneCount];
 
         /// <summary>
-        /// Confidence per bone in [0, 1]. Zero means the bone has no data in this frame
-        /// (not tracked by the source, or occluded) and its rotation must be ignored.
+        /// Confidence per bone in [0, 1]. Zero means the bone has no data in this frame and its rotation
+        /// must be ignored: occluded, or not measured by this input at all (then
+        /// <see cref="UntrackedBones"/> says so).
         /// </summary>
         public readonly float[] BoneConfidence = new float[BoneCount];
 
@@ -70,6 +91,8 @@ namespace VirtualLive.Input
             SourceTime = 0;
             ReceiveTime = 0;
             HipsPosition = Vector3.zero;
+            UntrackedBones = 0;
+            HipsPositionUntracked = false;
             IsFilled = false;
             for (var i = 0; i < BoneCount; i++)
             {
@@ -87,6 +110,8 @@ namespace VirtualLive.Input
             SourceTime = other.SourceTime;
             ReceiveTime = other.ReceiveTime;
             HipsPosition = other.HipsPosition;
+            UntrackedBones = other.UntrackedBones;
+            HipsPositionUntracked = other.HipsPositionUntracked;
             IsFilled = other.IsFilled;
             Array.Copy(other.BoneRotations, BoneRotations, BoneCount);
             Array.Copy(other.BoneConfidence, BoneConfidence, BoneCount);
@@ -96,6 +121,24 @@ namespace VirtualLive.Input
         public Quaternion GetRotation(HumanBodyBones bone) => BoneRotations[(int)bone];
 
         public float GetConfidence(HumanBodyBones bone) => BoneConfidence[(int)bone];
+
+        /// <summary>True unless <paramref name="bone"/>'s bit in <see cref="UntrackedBones"/> is set.</summary>
+        public bool IsTracked(HumanBodyBones bone) => (UntrackedBones & BoneBit(bone)) == 0;
+
+        /// <summary>
+        /// Marks <paramref name="bone"/> as not measured by this input (ADR-0005): sets its bit and writes
+        /// identity with confidence 0.
+        /// </summary>
+        public void SetUntracked(HumanBodyBones bone)
+        {
+            UntrackedBones |= BoneBit(bone);
+            BoneRotations[(int)bone] = Quaternion.identity;
+            BoneConfidence[(int)bone] = 0f;
+        }
+
+        /// <summary>The bit of <paramref name="bone"/> in <see cref="UntrackedBones"/>; 0 for bones outside the frame.</summary>
+        public static ulong BoneBit(HumanBodyBones bone) =>
+            bone >= 0 && (int)bone < BoneCount ? 1UL << (int)bone : 0UL;
 
         public void SetBone(HumanBodyBones bone, Quaternion rotation, float confidence)
         {

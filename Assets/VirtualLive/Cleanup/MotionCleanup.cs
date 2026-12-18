@@ -62,6 +62,19 @@ namespace VirtualLive.Cleanup
     /// Nothing here allocates per frame or throws on bad input (invariant 5).
     /// </para>
     /// <para>
+    /// Untracked bones (ADR-0005): a bone the input marks as not measured
+    /// (<see cref="MotionFrame.UntrackedBones"/>) is not held like an occluded one. Its output is the
+    /// standby pose's rotation (<see cref="StandbyRotationOf"/>) with confidence 1, and the mark stays in
+    /// the output. A bone that stops being measured blends from what was shown into that rotation over
+    /// <see cref="StandbyBlendSeconds"/>; one measured again needs the threshold plus the hysteresis like
+    /// any held bone, then blends back over <see cref="BlendSeconds"/>. The first frame of a new source
+    /// blends over <see cref="SourceSwitchBlendSeconds"/> as above. An untracked hips position
+    /// (<see cref="MotionFrame.HipsPositionUntracked"/>) goes to the origin at
+    /// <see cref="StandbyHipsHeight"/> with the same timings, and is never a jump. The confidence
+    /// threshold, the hold and the filter apply only to measured bones. Disabled, untracked bones pass
+    /// through as the input gives them (identity, confidence 0), so the retargeter keeps what it showed.
+    /// </para>
+    /// <para>
     /// Standby (#183, issue #19 decision 6): <see cref="Standby"/> is the operator's request to show
     /// <see cref="StandbyRotationOf"/> instead of the input. It is a layer over everything above, which
     /// keeps running underneath: switched on, the stage blends from what it shows now into the standby
@@ -191,11 +204,17 @@ namespace VirtualLive.Cleanup
         readonly bool[] _trusted = new bool[BoneCount];
         readonly Quaternion[] _blendFrom = new Quaternion[BoneCount];
         readonly double[] _blendStart = new double[BoneCount];
-        // Whether the bone's running blend started on a source switch: it lasts SourceSwitchBlendSeconds.
-        readonly bool[] _switchBlend = new bool[BoneCount];
+        // How long the bone's running blend lasts: a source switch's, a move into the rest pose of an
+        // untracked bone, or the return blend.
+        enum BlendKind : byte { Return, Switch, ToRest }
+
+        readonly BlendKind[] _blendKind = new BlendKind[BoneCount];
         Vector3 _hipsBlendFrom;
         double _hipsBlendStart = double.NaN;
-        bool _hipsSwitchBlend;
+        BlendKind _hipsBlendKind;
+        // Which bones, and whether the hips position, the last real frame marked as untracked (ADR-0005).
+        ulong _untracked;
+        bool _hipsUntracked;
         // The last real frame's finite hips position and its read time, to tell a jump (#205).
         Vector3 _inputHips;
         double _inputHipsTime;
@@ -423,6 +442,8 @@ namespace VirtualLive.Cleanup
             _source = null;
             _hipsBlendStart = double.NaN;
             _hasInputHips = false;
+            _untracked = 0;
+            _hipsUntracked = false;
             _cleanFading = false;
             _cleanStart = double.NaN;
             _cleanMix = _enabled ? 1f : 0f;
@@ -527,6 +548,11 @@ namespace VirtualLive.Cleanup
             }
             if (IsFinite(shown.HipsPosition)) _output.HipsPosition = shown.HipsPosition;
             else if (!_hasOutput) _output.HipsPosition = Vector3.zero;
+            _output.UntrackedBones = shown.UntrackedBones;
+            _output.HipsPositionUntracked = shown.HipsPositionUntracked;
+            // 끈 동안 보인 것은 쉬는 자세가 아니다: 켜면 추적하지 않는 뼈는 거기서 쉬는 자세로 섞어 간다.
+            _untracked = 0;
+            _hipsUntracked = false;
             _output.SourceId = shown.SourceId;
             _output.Sequence = shown.Sequence;
             _output.SourceTime = shown.SourceTime;
@@ -581,6 +607,8 @@ namespace VirtualLive.Cleanup
                 _stage.BoneConfidence[i] = Mathf.Min(confidence, 1f);
             }
             if (IsFinite(shown.HipsPosition)) _stage.HipsPosition = shown.HipsPosition;
+            _stage.UntrackedBones = shown.UntrackedBones;
+            _stage.HipsPositionUntracked = shown.HipsPositionUntracked;
             _stage.SourceId = shown.SourceId;
             _stage.Sequence = shown.Sequence;
             _stage.SourceTime = shown.SourceTime;
@@ -624,7 +652,8 @@ namespace VirtualLive.Cleanup
             if (!_enabled && !_cleanFading)
             {
                 _source = source; // 다시 켤 때 같은 소스면 끈 동안 보인 자세에서 이어 간다
-                if (!source.TryReadLatest(destination)) return false;
+                if (!ReadSource(source)) return false;
+                destination.CopyFrom(_input);
                 destination.IsFilled = false;
                 TrackShown(destination, now);
                 return true;
@@ -649,7 +678,7 @@ namespace VirtualLive.Cleanup
             }
             if (!IsFinite(now)) now = _lastRealTime;
 
-            if (source.TryReadLatest(_input))
+            if (ReadSource(source))
             {
                 Clean(now);
                 var mix = StepCleanMix(now);
@@ -675,6 +704,29 @@ namespace VirtualLive.Cleanup
             return true;
         }
 
+        // Reads the source into _input. The marks of ADR-0005 are cleared first: an adapter that measures
+        // every bone never writes them, and the buffer may hold the previous source's.
+        bool ReadSource(IMotionSource source)
+        {
+            _input.UntrackedBones = 0;
+            _input.HipsPositionUntracked = false;
+            return source.TryReadLatest(_input);
+        }
+
+        static BlendKind ReturnKind(bool switched, BlendKind running, double start) =>
+            switched || (running == BlendKind.Switch && !double.IsNaN(start)) ? BlendKind.Switch : BlendKind.Return;
+
+        // The blend an untracked bone or hips position starts on this real frame, or false for none:
+        // into the rest pose when it was tracked, a source switch's, or a dropout's return that restarts
+        // one still running with the same length.
+        static bool UntrackedBlend(bool wasUntracked, bool switched, bool recovering, ref BlendKind kind, double start)
+        {
+            if (switched) kind = BlendKind.Switch;
+            else if (!wasUntracked) kind = BlendKind.ToRest;
+            else if (!recovering || double.IsNaN(start)) return false;
+            return true;
+        }
+
         void Clean(double now)
         {
             var switched = _switched && _hasOutput;
@@ -694,8 +746,33 @@ namespace VirtualLive.Cleanup
             _lastRealTime = now;
             _lastSourceTime = _input.SourceTime;
 
+            var untrackedNow = _input.UntrackedBones;
             for (var i = 0; i < BoneCount; i++)
             {
+                var bit = 1UL << i;
+                var wasUntracked = (_untracked & bit) != 0;
+                if ((untrackedNow & bit) != 0)
+                {
+                    // 이 입력이 재지 않는 뼈(ADR-0005): 대기 자세의 회전을 신뢰도 1로 낸다. 가림처럼 붙잡지 않는다.
+                    _trusted[i] = false; // 다시 잴 때는 붙잡힌 뼈처럼 문턱 + 히스테리시스가 필요하다
+                    _filterReady[i] = false;
+                    if (UntrackedBlend(wasUntracked, switched, recovering, ref _blendKind[i], _blendStart[i]))
+                    {
+                        if (_hasOutput && _output.BoneConfidence[i] > 0f)
+                        {
+                            _blendFrom[i] = _output.BoneRotations[i];
+                            _blendStart[i] = now;
+                        }
+                        else _blendStart[i] = double.NaN; // 보인 것이 없다: 바로 쉬는 자세다
+                    }
+                    var restWeight = BlendWeight(_blendStart[i], now, _blendKind[i]);
+                    if (restWeight >= 1f) _blendStart[i] = double.NaN;
+                    _output.BoneRotations[i] = restWeight >= 1f ? s_standby[i] : Quaternion.Slerp(_blendFrom[i], s_standby[i], restWeight);
+                    _output.BoneConfidence[i] = 1f;
+                    _held[i] = true; // 다시 재면 보인 쉬는 자세에서 섞어 돌아온다
+                    continue;
+                }
+
                 var rotation = _input.BoneRotations[i];
                 var confidence = _input.BoneConfidence[i];
                 var trusted = Trust(i, confidence);
@@ -720,7 +797,7 @@ namespace VirtualLive.Cleanup
                     // 아직 끝나지 않은 소스 전환 섞기를 끊김 복귀가 다시 시작하면 1초를 이어 쓴다: 남은 차이를 0.3초에
                     // 몰면 바꾼 직후 끊긴 웹캠에서 다리가 한 프레임에 25°까지 꺾인다(#226). 가렸던 뼈는 붙잡힐 때
                     // 섞기가 지워져 0.3초다.
-                    _switchBlend[i] = switched || (_switchBlend[i] && !double.IsNaN(_blendStart[i]));
+                    _blendKind[i] = ReturnKind(switched, _blendKind[i], _blendStart[i]);
                     _blendFrom[i] = _output.BoneRotations[i];
                     _blendStart[i] = now;
                 }
@@ -731,12 +808,13 @@ namespace VirtualLive.Cleanup
                     rotation = mix <= 0f ? filtered : Quaternion.Slerp(filtered, rotation, mix);
                 }
 
-                var weight = BlendWeight(_blendStart[i], now, _switchBlend[i]);
+                var weight = BlendWeight(_blendStart[i], now, _blendKind[i]);
                 if (weight >= 1f) _blendStart[i] = double.NaN;
                 _output.BoneRotations[i] = weight >= 1f ? rotation : Quaternion.Slerp(_blendFrom[i], rotation, weight);
                 _output.BoneConfidence[i] = Mathf.Min(confidence, 1f);
             }
 
+            _untracked = untrackedNow;
             _mix = mix;
             if (_fading && fade >= 1f)
             {
@@ -746,7 +824,21 @@ namespace VirtualLive.Cleanup
             }
 
             var hips = _input.HipsPosition;
-            if (IsFinite(hips))
+            if (_input.HipsPositionUntracked)
+            {
+                // 재지 않는 엉덩이 위치(ADR-0005): 원점, 선 높이. 점프가 아니고, 다시 잴 때도 점프로 보지 않는다.
+                _hasInputHips = false;
+                if (UntrackedBlend(_hipsUntracked, switched, recovering, ref _hipsBlendKind, _hipsBlendStart))
+                {
+                    _hipsBlendFrom = _output.HipsPosition;
+                    _hipsBlendStart = _hasOutput ? now : double.NaN;
+                }
+                var rest = new Vector3(0f, StandbyHipsHeight, 0f);
+                var weight = BlendWeight(_hipsBlendStart, now, _hipsBlendKind);
+                if (weight >= 1f) _hipsBlendStart = double.NaN;
+                _output.HipsPosition = weight >= 1f ? rest : Vector3.LerpUnclamped(_hipsBlendFrom, rest, weight);
+            }
+            else if (IsFinite(hips))
             {
                 // 엉덩이가 같은 소스의 지난 실제 프레임에서 허용보다 멀리 뛰었으면(송신기의 클립 경계, #205) 섞지 않고
                 // 그 자리로 보낸다. 섞으면 0.3초 동안 무대를 가로질러 미끄러진다. 무대가 같은 규칙으로 이 점프에서 컷한다.
@@ -760,13 +852,13 @@ namespace VirtualLive.Cleanup
                     _hipsBlendStart = double.NaN;
                     HipsJumpCount++;
                 }
-                else if (_hasOutput && recovering)
+                else if (_hasOutput && (recovering || _hipsUntracked))
                 {
-                    _hipsSwitchBlend = switched || (_hipsSwitchBlend && !double.IsNaN(_hipsBlendStart));
+                    _hipsBlendKind = ReturnKind(switched, _hipsBlendKind, _hipsBlendStart);
                     _hipsBlendFrom = _output.HipsPosition;
                     _hipsBlendStart = now;
                 }
-                var weight = BlendWeight(_hipsBlendStart, now, _hipsSwitchBlend);
+                var weight = BlendWeight(_hipsBlendStart, now, _hipsBlendKind);
                 if (weight >= 1f) _hipsBlendStart = double.NaN;
                 _output.HipsPosition = weight >= 1f ? hips : Vector3.LerpUnclamped(_hipsBlendFrom, hips, weight);
             }
@@ -775,6 +867,9 @@ namespace VirtualLive.Cleanup
                 _output.HipsPosition = Vector3.zero;
             }
 
+            _hipsUntracked = _input.HipsPositionUntracked;
+            _output.UntrackedBones = _input.UntrackedBones;
+            _output.HipsPositionUntracked = _input.HipsPositionUntracked;
             _output.SourceId = _input.SourceId;
             _output.Sequence = _input.Sequence;
             _output.SourceTime = _input.SourceTime;
@@ -831,9 +926,10 @@ namespace VirtualLive.Cleanup
         float BlendWeight(double start, double now) => Smoothstep(start, now, _blendSeconds);
 
         // The same for a held bone or the hips: a blend started on a source switch takes
-        // SourceSwitchBlendSeconds (#226).
-        float BlendWeight(double start, double now, bool switched) =>
-            Smoothstep(start, now, switched ? SourceSwitchBlendSeconds : _blendSeconds);
+        // SourceSwitchBlendSeconds (#226), one into the rest pose of an untracked bone StandbyBlendSeconds.
+        float BlendWeight(double start, double now, BlendKind kind) =>
+            Smoothstep(start, now, kind == BlendKind.Switch ? SourceSwitchBlendSeconds
+                : kind == BlendKind.ToRest ? StandbyBlendSeconds : _blendSeconds);
 
         static float Smoothstep(double start, double now, float seconds)
         {

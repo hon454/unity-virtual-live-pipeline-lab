@@ -238,6 +238,11 @@ namespace VirtualLive.Input.Webcam
     /// index and pinky points) is tracked; it carries the forearm's twist. Lower body and fingers are
     /// not tracked.
     /// </para>
+    /// <para>
+    /// What the webcam does not measure is only marked (ADR-0005, <see cref="MotionFrame.UntrackedBones"/>):
+    /// the cleanup decides how it looks. Which bones those are, and when an arm is out of the frame, is
+    /// knowledge of this tracker and stays here.
+    /// </para>
     /// </summary>
     public sealed class WebcamFrameConverter
     {
@@ -296,8 +301,9 @@ namespace VirtualLive.Input.Webcam
 
         /// <summary>
         /// MediaPipe points → humanoid bones, parents first (landmarks on the performer's own side).
-        /// Every other bone is identity: Hips, UpperChest, the shoulders and the legs (upper and lower legs,
-        /// feet, toes) with confidence 1 (a person standing still), fingers, eyes and jaw with confidence 0.
+        /// Every other bone is identity with confidence 0: Hips, UpperChest, the shoulders and the legs
+        /// (upper and lower legs, feet, toes) are also marked untracked (<see cref="AlwaysUntracked"/>);
+        /// fingers, eyes and jaw are not.
         /// </summary>
         public static readonly BoneEntry[] BoneMap =
         {
@@ -314,19 +320,36 @@ namespace VirtualLive.Input.Webcam
         };
 
         /// <summary>
-        /// Hips position: standing height of the normalized rig (<see cref="MotionFrame.StandingHipsHeight"/>),
-        /// at the stage origin. The webcam does not give a usable hips position.
+        /// Bones the webcam never measures but a person standing still needs at their rest pose (ADR-0005):
+        /// the hips, UpperChest, the shoulders and the legs. Marked untracked in every frame, so the cleanup
+        /// shows them at the standby pose. The legs are here because a bone sent with confidence 0 would
+        /// be held at the previous input's pose (a crouch or a wide stance) for as long as the webcam runs
+        /// (#224); untracked, they stand, eased in by the cleanup's source-switch blend.
         /// </summary>
-        public static readonly Vector3 FixedHipsPosition = new Vector3(0f, MotionFrame.StandingHipsHeight, 0f);
+        public static readonly ulong AlwaysUntracked = BuildAlwaysUntracked();
+
+        static ulong BuildAlwaysUntracked()
+        {
+            var mask = 0UL;
+            foreach (var bone in new[]
+                     {
+                         HumanBodyBones.Hips, HumanBodyBones.UpperChest, HumanBodyBones.LeftShoulder,
+                         HumanBodyBones.RightShoulder, HumanBodyBones.LeftUpperLeg, HumanBodyBones.RightUpperLeg,
+                         HumanBodyBones.LeftLowerLeg, HumanBodyBones.RightLowerLeg, HumanBodyBones.LeftFoot,
+                         HumanBodyBones.RightFoot, HumanBodyBones.LeftToes, HumanBodyBones.RightToes,
+                     })
+                mask |= MotionFrame.BoneBit(bone);
+            return mask;
+        }
 
         /// <summary>Hips points take part in the torso only when both reach this visibility and presence.</summary>
         public const float HipVisibleThreshold = 0.5f;
 
         /// <summary>
         /// An arm is out of the frame when the smaller presence of its elbow and wrist falls below this,
-        /// and back in when it reaches <see cref="ArmInFramePresence"/>. Same numbers as the cleanup's
-        /// default confidence threshold and hysteresis (0.5, +0.1), so "back in the frame" and "trusted
-        /// again" agree.
+        /// and back in when it reaches <see cref="ArmInFramePresence"/>. While out, its three bones are
+        /// marked untracked. MediaPipe's presence is this tracker's own scale; the numbers happen to match
+        /// the cleanup's default confidence threshold and hysteresis (0.5, +0.1).
         /// </summary>
         public const float ArmOutOfFramePresence = 0.5f, ArmInFramePresence = 0.6f;
 
@@ -340,15 +363,6 @@ namespace VirtualLive.Input.Webcam
         /// An arm straight toward the camera or in the image plane keeps its direction.
         /// </summary>
         public const float ArmDepthScale = 0.5f;
-
-        /// <summary>Rest pose of an arm out of the frame: the upper arm this far below the T-pose, the rest straight.</summary>
-        public const float ArmRestDownDegrees = 75f;
-
-        /// <summary>Time to ease an arm that left the frame into the rest pose (same as the cleanup's standby blend).</summary>
-        public const float ArmToRestSeconds = 1f;
-
-        /// <summary>Time to ease an arm back into the tracked pose (same as the cleanup's blend).</summary>
-        public const float ArmBackSeconds = 0.3f;
 
         /// <summary>Gaze angle when the eye look blend shapes are at 1.</summary>
         public const float GazeYawRangeDegrees = 30f, GazePitchRangeDegrees = 20f;
@@ -408,24 +422,14 @@ namespace VirtualLive.Input.Webcam
 
         enum ArmState : byte { Unknown, InFrame, OutOfFrame }
 
-        // Per arm (0 avatar left, 1 avatar right): in or out of the frame, and when the last change began
-        // (NaN: no ease running). Per bone: the rotation shown last and the one the ease starts from.
+        // Per arm (0 avatar left, 1 avatar right): in or out of the frame.
         readonly ArmState[] _armState = new ArmState[2];
-        readonly double[] _armSince = { double.NaN, double.NaN };
-        readonly Quaternion[] _armShown = new Quaternion[MotionFrame.BoneCount];
-        readonly Quaternion[] _armFrom = new Quaternion[MotionFrame.BoneCount];
 
         /// <summary>Arm bones per arm, upper arm first; the avatar's left arm, then its right.</summary>
         static readonly HumanBodyBones[] ArmBones =
         {
             HumanBodyBones.LeftUpperArm, HumanBodyBones.LeftLowerArm, HumanBodyBones.LeftHand,
             HumanBodyBones.RightUpperArm, HumanBodyBones.RightLowerArm, HumanBodyBones.RightHand,
-        };
-
-        /// <summary>Upper arm local rotation of the rest pose: <see cref="ArmRestDownDegrees"/> below the T-pose, in the body's plane.</summary>
-        static readonly Quaternion[] UpperArmRest =
-        {
-            RestBelowTPose(Vector3.left), RestBelowTPose(Vector3.right),
         };
 
         static readonly Quaternion TorsoRestInverse = Quaternion.Inverse(Basis(Vector3.right, Vector3.up));
@@ -438,8 +442,6 @@ namespace VirtualLive.Input.Webcam
             {
                 _lastLocal[b] = Quaternion.identity;
                 _world[b] = Quaternion.identity;
-                _armShown[b] = Quaternion.identity;
-                _armFrom[b] = Quaternion.identity;
             }
         }
 
@@ -452,16 +454,13 @@ namespace VirtualLive.Input.Webcam
         /// <item>A mapped bone whose points are missing (no body or no face in the packet), not
         /// finite, or too close to give a direction keeps its last good local rotation with
         /// confidence 0. Its children are computed against that kept rotation.</item>
-        /// <item>Other bones are identity; Hips, shoulders, UpperChest and the legs (upper and lower
-        /// legs, feet, toes) have confidence 1 (they stand at the T-pose), fingers, eyes and jaw 0.</item>
+        /// <item>Other bones are identity with confidence 0. Hips, shoulders, UpperChest and the legs
+        /// (<see cref="AlwaysUntracked"/>) are marked untracked; fingers, eyes and jaw are not.</item>
         /// <item>An arm whose elbow or wrist MediaPipe places outside the image (presence below
-        /// <see cref="ArmOutOfFramePresence"/>, back at <see cref="ArmInFramePresence"/>) eases into a
-        /// rest pose, hanging <see cref="ArmRestDownDegrees"/> below the T-pose, over
-        /// <see cref="ArmToRestSeconds"/>, with confidence 1 like the shoulders. Back in the frame it eases
-        /// into the tracked pose over <see cref="ArmBackSeconds"/> with its own confidence. Time is the
-        /// packet's t0. A packet without a body changes neither state. An arm in the frame and not easing
-        /// is written exactly as the rules above give it.</item>
-        /// <item>The Hips position is <see cref="FixedHipsPosition"/>.</item>
+        /// <see cref="ArmOutOfFramePresence"/>, back at <see cref="ArmInFramePresence"/>) is marked
+        /// untracked: its three bones are identity with confidence 0. A packet without a body changes
+        /// neither arm's state. An arm in the frame is written exactly as the rules above give it.</item>
+        /// <item>The Hips position is marked untracked and is NaN: the webcam gives none.</item>
         /// <item>The face is filled only when the packet has one; non-finite blend shapes keep their
         /// last good value.</item>
         /// <item>Sequence is the packet's, SourceTime (t0) the tracker's wall clock in seconds.</item>
@@ -474,11 +473,13 @@ namespace VirtualLive.Input.Webcam
 
             destination.Sequence = frame.Sequence;
             destination.SourceTime = frame.T0Micros * 1e-6;
-            destination.HipsPosition = FixedHipsPosition;
+            destination.HipsPosition = new Vector3(float.NaN, float.NaN, float.NaN);
+            destination.HipsPositionUntracked = true;
+            destination.UntrackedBones = AlwaysUntracked;
             for (var b = 0; b < MotionFrame.BoneCount; b++)
             {
                 destination.BoneRotations[b] = Quaternion.identity;
-                destination.BoneConfidence[b] = IsHeldAtRest((HumanBodyBones)b) ? 1f : 0f;
+                destination.BoneConfidence[b] = 0f;
                 _world[b] = Quaternion.identity;
             }
 
@@ -552,100 +553,27 @@ namespace VirtualLive.Input.Webcam
         // ---- arms out of the frame ----
 
         // An arm out of the frame is most often hanging below a webcam's view, and MediaPipe gives its
-        // points a low presence there. Left to the cleanup's confidence rule, it would be held where it
-        // was last trusted (often sideways, where it crossed the frame edge) or, never trusted since the
-        // start, left at the T-pose. Here it relaxes into a rest pose instead (#218). Occlusion inside
-        // the frame (presence high, visibility low) is not touched: the cleanup still holds it.
+        // points a low presence there. Left as occluded, the cleanup would hold it where it was last
+        // trusted (often sideways, where it crossed the frame edge) or, never trusted since the start,
+        // leave it at the T-pose. Marked untracked, the cleanup relaxes it into the standby pose instead
+        // (#218, ADR-0005). Occlusion inside the frame (presence high, visibility low) is not touched: the
+        // cleanup still holds it.
         void UpdateArms(WebcamFrame frame, MotionFrame destination)
         {
-            var now = destination.SourceTime;
             for (var side = 0; side < 2; side++)
             {
-                var state = _armState[side];
-                var next = state;
                 if (frame.HasBody)
                 {
                     var presence = Math.Min(frame.Presence[Point(side == 0 ? LeftElbow : RightElbow)],
                         frame.Presence[Point(side == 0 ? LeftWrist : RightWrist)]);
                     if (IsFinite(presence))
                     {
-                        var needed = state == ArmState.OutOfFrame ? ArmInFramePresence : ArmOutOfFramePresence;
-                        next = presence >= needed ? ArmState.InFrame : ArmState.OutOfFrame;
+                        var needed = _armState[side] == ArmState.OutOfFrame ? ArmInFramePresence : ArmOutOfFramePresence;
+                        _armState[side] = presence >= needed ? ArmState.InFrame : ArmState.OutOfFrame;
                     }
                 }
-
-                if (next != state)
-                {
-                    // The first decision is not eased: there is nothing shown yet to ease from.
-                    _armSince[side] = state == ArmState.Unknown ? double.NaN : now;
-                    for (var k = 0; k < 3; k++)
-                    {
-                        var b = (int)ArmBones[side * 3 + k];
-                        _armFrom[b] = _armShown[b];
-                    }
-                    _armState[side] = next;
-                }
-
-                var outOfFrame = next == ArmState.OutOfFrame;
-                var weight = EaseWeight(_armSince[side], now, outOfFrame ? ArmToRestSeconds : ArmBackSeconds);
-                if (weight >= 1f) _armSince[side] = double.NaN;
-                for (var k = 0; k < 3; k++)
-                {
-                    var b = (int)ArmBones[side * 3 + k];
-                    var target = destination.BoneRotations[b];
-                    if (outOfFrame)
-                    {
-                        target = k == 0 ? UpperArmRest[side] : Quaternion.identity;
-                        destination.BoneConfidence[b] = 1f;
-                    }
-                    var shown = weight >= 1f ? target : Normalize(Quaternion.SlerpUnclamped(_armFrom[b], target, weight));
-                    destination.BoneRotations[b] = shown;
-                    _armShown[b] = shown;
-                }
-            }
-        }
-
-        /// <summary>Smoothstep from 0 at <paramref name="start"/> to 1 after <paramref name="seconds"/>; 1 for no ease or a clock that went back.</summary>
-        static float EaseWeight(double start, double now, float seconds)
-        {
-            if (double.IsNaN(start) || !(seconds > 0f)) return 1f;
-            var t = (now - start) / seconds;
-            if (!(t >= 0.0) || t >= 1.0) return 1f;
-            var x = (float)t;
-            return x * x * (3f - 2f * x);
-        }
-
-        static Quaternion RestBelowTPose(Vector3 rest)
-        {
-            var a = ArmRestDownDegrees * Mathf.Deg2Rad;
-            return TrySwing(rest, new Vector3(rest.x * Mathf.Cos(a), -Mathf.Sin(a), 0f), out var r) ? r : Quaternion.identity;
-        }
-
-        /// <summary>
-        /// Bones the webcam does not move but whose T-pose is right for a person standing still. The legs are
-        /// here too (#224): sent with confidence 0 they would be held by the cleanup and the retargeter at the
-        /// previous input's pose (a crouch or a wide stance) for as long as the webcam runs. At full confidence
-        /// they stand, and the cleanup's source-switch blend eases them in from what the stage showed.
-        /// </summary>
-        static bool IsHeldAtRest(HumanBodyBones bone)
-        {
-            switch (bone)
-            {
-                case HumanBodyBones.Hips:
-                case HumanBodyBones.UpperChest:
-                case HumanBodyBones.LeftShoulder:
-                case HumanBodyBones.RightShoulder:
-                case HumanBodyBones.LeftUpperLeg:
-                case HumanBodyBones.RightUpperLeg:
-                case HumanBodyBones.LeftLowerLeg:
-                case HumanBodyBones.RightLowerLeg:
-                case HumanBodyBones.LeftFoot:
-                case HumanBodyBones.RightFoot:
-                case HumanBodyBones.LeftToes:
-                case HumanBodyBones.RightToes:
-                    return true;
-                default:
-                    return false;
+                if (_armState[side] != ArmState.OutOfFrame) continue;
+                for (var k = 0; k < 3; k++) destination.SetUntracked(ArmBones[side * 3 + k]);
             }
         }
 
