@@ -433,6 +433,30 @@ namespace VirtualLive.Tests
             Assert.That(cleanup.StandbyWeight, Is.GreaterThan(0f), "measured while blending back");
         }
 
+        // 불변식 5: 대기 자세 층(StandbyLayer, #246)으로 넘어가는 읽기와, 끊긴 입력 위에서 대기 자세를 다시 내는
+        // 읽기도 할당하지 않는다(GC.Alloc 기록으로 잰다, 이슈 #267).
+        [Test]
+        public void SwitchingOnAndHolding_DoesNotAllocatePerRead()
+        {
+            var cleanup = new MotionCleanup();
+            var source = new DanceSource();
+            var output = new MotionFrame();
+            var frame = 0;
+            for (; frame < 30; frame++) cleanup.TryRead(source, frame * Dt, output);
+            cleanup.Standby = true;
+            cleanup.TryRead(source, frame++ * Dt, output);
+            TestDelegate read = () => cleanup.TryRead(source, frame++ * Dt, output);
+            read(); // 첫 호출의 준비를 재지 않는다
+            Assert.That(read, Is.Not.AllocatingGCMemory(), "blending in");
+            Assert.That(cleanup.StandbyWeight, Is.GreaterThan(0f).And.LessThan(1f), "measured while blending in");
+
+            source.Present = false; // 끊긴 동안에도 섞기가 끝날 때까지 읽을 때마다 프레임을 낸다
+            for (var i = 0; i < 40; i++) read();
+            Assert.That(cleanup.StandbyWeight, Is.EqualTo(1f));
+            source.Present = true;
+            Assert.That(read, Is.Not.AllocatingGCMemory(), "holding the standby pose");
+        }
+
         // 엉덩이를 고정한 낮은 자리에 두고 뼈는 T 자세로 내는 소스(높이만 본다).
         sealed class CrouchSource : IMotionSource
         {
