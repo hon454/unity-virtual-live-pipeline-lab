@@ -7,10 +7,10 @@ namespace VirtualLive.Retarget
     /// (ARCHITECTURE.md "리타기팅" 손 위치, #231).
     /// <para>
     /// Retargeting moves bone directions, so a wrist lands where the source arm's directions take it
-    /// from the target's shoulder. The stage avatars have heads as wide as their shoulders or wider
-    /// (±0.10 m against shoulder joints at ±0.08 and ±0.13 m) and their chins only 7~8 cm above the
-    /// shoulder joints, where a person's head is half as wide as the shoulders and the chin about
-    /// 11 cm above them. Hands a person holds beside the face, wrists outside the shoulders, then come
+    /// from the target's shoulder. The stage avatars have big heads for their shoulders (half width
+    /// 0.10 m against shoulder joints at ±0.08 and ±0.13 m) and their chins only 6.3 and 7.2 cm above
+    /// the shoulder joints, where the source rig's head is about half as wide as its shoulders and its
+    /// chin 11 cm above them. Hands a person holds beside the face, wrists outside the shoulders, then come
     /// to the avatar's chin with the fingers over it.
     /// </para>
     /// <para>

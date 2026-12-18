@@ -110,7 +110,7 @@ namespace VirtualLive.Tests
         }
 
         // 이슈 #231: 손을 어깨 너비로 벌려 얼굴 옆에 든 자세에서, 두 아바타의 손(손목에서 가운뎃손가락 끝까지)이 제 얼굴
-        // 가장자리 밖에 있는지. 아바타 머리는 어깨만큼 넓거나 더 넓어서, 방향만 옮기면 손끝이 턱과 뺨 앞에 왔다. 같은 무대에서
+        // 가장자리 밖에 있는지. 아바타 머리는 어깨에 비해 커서(SampleA는 어깨보다 넓다), 방향만 옮기면 손끝이 턱과 뺨 앞에 왔다. 같은 무대에서
         // 손 위치를 끄고 다시 재서, 손 위치가 손을 밖으로 옮겼는지도 확인한다.
         [UnityTest]
         public IEnumerator StageAvatarHands_StayBesideTheirOwnFaces()
@@ -146,9 +146,43 @@ namespace VirtualLive.Tests
                 Assert.That(placed[kv.Key] - kv.Value, Is.GreaterThan(0.02f), $"{kv.Key}: hand placement did not move the hand out");
         }
 
-        // 아바타마다 두 손의 얼굴 간격(미터): 손목, 가운데, 손가락 끝 중 머리 높이(턱~정수리)에 든 점이 제 쪽 얼굴 가장자리
+        // #227의 원래 테이크 자세(손을 얼굴 높이로 듦)를 무대 기본값(손 위치 켬)으로 본다. 손 위치가 아래팔 방향을 바꾸므로
+        // (SampleA 16°) 방향 대신 결과를 본다: 손이 제 얼굴을 가리지 않고, 얼굴 옆 MaxGap 근처에 머문다.
+        [UnityTest]
+        public IEnumerator StageAvatarHands_AtFaceHeight_StayBesideTheirOwnFaces()
+        {
+            var host = new GameObject("WebcamHandsAtFaceStageTest");
+            _objects.Add(host);
+            var bootstrap = host.AddComponent<StageBootstrap>();
+            bootstrap.BuildOnStart = false;
+            PlayModeTestSupport.IgnoreIfStageAvatarsMissing(bootstrap);
+            bootstrap.MotionSource = new PoseSource(WebcamArmPoses.Packet(WebcamArmPoses.Pose.HandsAtFace, WebcamArmPoses.DepthRatioHigh));
+            yield return bootstrap.Build();
+            Assert.That(bootstrap.Status, Is.EqualTo(StageStatus.Ready));
+            Assert.That(bootstrap.Retargeter.PlaceHands, Is.True, "on by default");
+
+            var until = Time.realtimeSinceStartup + 1.5f;
+            while (Time.realtimeSinceStartup < until) yield return null;
+
+            // SampleA의 손은 이 자세에서 턱 바로 아래(손 위 끝이 턱보다 1.7 cm 아래)에 온다. 손 위치가 부분으로 세는 턱 아래
+            // HeightMargin까지 넣어 잰다.
+            foreach (var kv in HandGaps(bootstrap, "hands at face, on", HandPlacement.HeightMargin))
+            {
+                Assert.That(float.IsPositiveInfinity(kv.Value), Is.False, $"{kv.Key}: the hand is away from the face's height");
+                Assert.That(kv.Value, Is.GreaterThan(0.03f), $"{kv.Key}: the hand covers the face");
+                Assert.That(kv.Value, Is.LessThan(HandPlacement.MaxGap + 0.03f), $"{kv.Key}: the hand is thrown far out");
+            }
+
+            // 견줄 값으로 끈 상태를 기록만 한다(방향 검사는 StageAvatarArms_FollowThePerson).
+            bootstrap.Retargeter.PlaceHands = false;
+            until = Time.realtimeSinceStartup + 0.3f;
+            while (Time.realtimeSinceStartup < until) yield return null;
+            HandGaps(bootstrap, "hands at face, off", HandPlacement.HeightMargin);
+        }
+
+        // 아바타마다 두 손의 얼굴 간격(미터): 손목, 가운데, 손가락 끝 중 머리 높이(턱~정수리, margin만큼 넓혀)에 든 점이 제 쪽 얼굴 가장자리
         // 밖으로 떨어진 거리의 가장 작은 값. 틀은 HandPlacement와 같다(어깨선과 엉덩이 → 목).
-        static Dictionary<string, float> HandGaps(StageBootstrap bootstrap, string label)
+        static Dictionary<string, float> HandGaps(StageBootstrap bootstrap, string label, float margin = 0f)
         {
             var gaps = new Dictionary<string, float>();
             var log = new StringBuilder($"[webcam-hands] {label}:");
@@ -172,16 +206,19 @@ namespace VirtualLive.Tests
                     var wrist = P(hand);
                     var tip = P(distal) + (P(distal) - P(middle));
                     var gap = float.PositiveInfinity;
+                    float low = float.PositiveInfinity, high = float.NegativeInfinity;
                     foreach (var p in new[] { wrist, 0.5f * (wrist + tip), tip })
                     {
                         var d = p - center;
                         var y = Vector3.Dot(d, up);
-                        if (y < -head.Below * scale || y > head.Above * scale) continue;
+                        low = Mathf.Min(low, y);
+                        high = Mathf.Max(high, y);
+                        if (y < -(head.Below + margin) * scale || y > (head.Above + margin) * scale) continue;
                         gap = Mathf.Min(gap, side * Vector3.Dot(d, x) - head.HalfWidth * scale);
                     }
                     var key = $"{avatar.Spec.Name} {hand}";
                     gaps[key] = gap;
-                    log.Append($"\n  {key}: {gap * 100f:0.0} cm (head {head})");
+                    log.Append($"\n  {key}: {gap * 100f:0.0} cm, hand {low * 100f:0.0}~{high * 100f:0.0} cm from the head bone (head {head})");
                 }
             }
             Debug.Log(log.ToString());
