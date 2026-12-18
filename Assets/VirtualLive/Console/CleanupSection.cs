@@ -102,7 +102,7 @@ namespace VirtualLive.Console
             var standby = AddButtonRow(body);
             _standby = AddButton(standby, "대기 자세", () => Toggle(Switch.Standby));
             _standby.name = "standby-pose";
-            var standbyCaption = AddCaption(body, "입력이 멈추거나 닫히면 경고색으로 권한다 · 1초에 넘어가고 0.3초에 돌아온다");
+            var standbyCaption = AddCaption(body, "입력이 멈추거나 닫히면 경고색으로 권한다 · 1초에 넘어가고, 넘어간 만큼 최대 1초에 걸쳐 돌아온다");
             standbyCaption.style.whiteSpace = WhiteSpace.Normal;
 
             _average = AddRow(body, "지연 평균", NoValue);
