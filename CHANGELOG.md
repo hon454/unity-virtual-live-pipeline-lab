@@ -2,7 +2,7 @@
 
 마일스톤마다 그 사이의 커밋을 type별로 모은다. 커밋 제목은 [Conventional Commits](https://www.conventionalcommits.org/) 형식 그대로 옮긴다.
 
-## M4: 역할 세션과 장비 어댑터 (2026-12-18)
+## M4: 역할 세션과 장비 어댑터 (2026-12-19)
 
 ### 기능
 
@@ -44,6 +44,8 @@
 - fix(input): make webcam arms match the person's arm direction (#228)
 - fix(input): keep webcam forearms upright when the hands are held at face height (#230)
 - fix(cleanup): blend a source switch over 1 s so deep knee bends stay under 20° a frame (#235)
+- fix(demo): open the director window at 1280x720 (#251)
+- fix(demo): give the director window pixels so it opens 1280x720 on retina (#252)
 
 ### 리팩터
 
