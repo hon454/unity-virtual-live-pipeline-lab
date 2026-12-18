@@ -153,6 +153,80 @@ namespace VirtualLive.Tests
             return copy;
         }
 
+        /// <summary>몸 점 뒤에 이미지 좌표 블록을 넣은 복사본(#233).</summary>
+        /// <remarks>
+        /// 이미지 좌표는 세계 점을 정사영한 것이다: x = 0.5 + 0.5·x세계/가로세로비, y = 0.5 + 0.5·y세계(높이 단위). 그래서
+        /// 화면 안 방향이 세계 점과 같다. <paramref name="move"/>가 있으면 점마다 (점 번호, 이미지 좌표)를 받아 바꾼 좌표를 쓴다.
+        /// </remarks>
+        public static byte[] WithImage(byte[] packet, float aspect, Func<int, Vector2, Vector2> move = null)
+        {
+            const int count = WebcamPacket.BodyLandmarkCount;
+            var bodyEnd = LandmarkOffset + count * WebcamPacket.LandmarkSize;
+            var result = new byte[packet.Length + WebcamPacket.ImageBlockSize];
+            Buffer.BlockCopy(packet, 0, result, 0, bodyEnd);
+            Buffer.BlockCopy(packet, bodyEnd, result, bodyEnd + WebcamPacket.ImageBlockSize, packet.Length - bodyEnd);
+            result[5] |= WebcamPacket.FlagImage;
+            WriteFloat(result, bodyEnd, aspect);
+            for (var i = 0; i < count; i++)
+            {
+                var o = LandmarkOffset + i * WebcamPacket.LandmarkSize;
+                var x = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(packet.AsSpan(o, 4)));
+                var y = BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(packet.AsSpan(o + 4, 4)));
+                var image = new Vector2(0.5f + 0.5f * x / aspect, 0.5f + 0.5f * y);
+                if (move != null) image = move(i, image);
+                WriteFloat(result, bodyEnd + 4 + i * 8, image.x);
+                WriteFloat(result, bodyEnd + 8 + i * 8, image.y);
+            }
+            return result;
+        }
+
+        /// <summary>
+        /// 세계 점 하나를 바꾼 복사본(이미지 블록이 있어도 몸 점은 같은 자리다). 세계 좌표가 화면 안에서 팔을 틀어 놓는 모양을
+        /// 만들 때 쓴다(#233).
+        /// </summary>
+        public static byte[] WithWorldPoint(byte[] packet, int landmark, Vector3 p)
+        {
+            var copy = (byte[])packet.Clone();
+            WritePoint(copy, landmark, p);
+            return copy;
+        }
+
+        /// <summary>
+        /// 세계 점이 화면 안에서 팔을 틀어 놓은 모양(#233의 실제 테이크): 오른 아래팔을 21도, 왼 위팔을 -9도 화면 평면(z축
+        /// 둘레)에서 돌린 복사본. 왼 위팔을 돌린 만큼 손목도 옮겨 왼 아래팔의 방향은 그대로다. 화면 안 길이와 깊이는 바뀌지 않는다.
+        /// </summary>
+        public static byte[] WorldTurnedInPlane(byte[] truth)
+        {
+            var turned = TurnInPlane(truth, WebcamFrameConverter.RightWrist, WebcamFrameConverter.RightElbow, 21f);
+            var elbow = WorldPoint(turned, WebcamFrameConverter.LeftElbow);
+            turned = TurnInPlane(turned, WebcamFrameConverter.LeftElbow, WebcamFrameConverter.LeftShoulder, -9f);
+            var moved = WorldPoint(turned, WebcamFrameConverter.LeftElbow) - elbow;
+            return WithWorldPoint(turned, WebcamFrameConverter.LeftWrist, WorldPoint(turned, WebcamFrameConverter.LeftWrist) + moved);
+        }
+
+        /// <summary><paramref name="world"/>의 세계 점과 <paramref name="truth"/>의 이미지 좌표(<see cref="WithImage"/>)를 실은 패킷.</summary>
+        public static byte[] WithImageOf(byte[] world, byte[] truth, float aspect)
+        {
+            var result = WithImage(truth, aspect);
+            Buffer.BlockCopy(world, LandmarkOffset, result, LandmarkOffset, WebcamPacket.BodyLandmarkCount * WebcamPacket.LandmarkSize);
+            return result;
+        }
+
+        static byte[] TurnInPlane(byte[] packet, int landmark, int pivot, float degrees)
+        {
+            var p = WorldPoint(packet, landmark);
+            var c = WorldPoint(packet, pivot);
+            return WithWorldPoint(packet, landmark, c + Quaternion.AngleAxis(degrees, Vector3.forward) * (p - c));
+        }
+
+        /// <summary>패킷의 세계 점 하나.</summary>
+        public static Vector3 WorldPoint(byte[] packet, int landmark)
+        {
+            var o = LandmarkOffset + landmark * WebcamPacket.LandmarkSize;
+            float F(int at) => BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(packet.AsSpan(at, 4)));
+            return new Vector3(F(o), F(o + 4), F(o + 8));
+        }
+
         static void WriteArm(byte[] packet, Pose pose, float s, float depthRatio, int shoulderPoint, int elbowPoint,
             int wristPoint, int indexPoint, int pinkyPoint)
         {

@@ -54,6 +54,18 @@ def body_from_result(pose_result):
     ]
 
 
+def image_from_result(pose_result, width, height):
+    """같은 사람의 이미지 좌표 33개((x, y), 0~1)와 가로세로비. 사람이 없거나 크기를 모르면 ([], 0.0).
+
+    어댑터가 팔의 화면 안 방향을 여기서 받는다(#233): 세계 좌표는 이미지보다 팔을 화면 안에서 틀어 놓는다.
+    """
+    people = getattr(pose_result, "pose_landmarks", None) or []
+    if not people or len(people[0]) != ws.BODY_LANDMARKS or not width or not height:
+        return [], 0.0
+    points = [(ws.number(p.x, float("nan")), ws.number(p.y, float("nan"))) for p in people[0]]
+    return points, width / height
+
+
 # 팔이 화면 안이라고 볼 presence(팔꿈치·손목 중 작은 값). 어댑터의 WebcamFrameConverter.ArmOutOfFramePresence와 같다
 ARM_IN_FRAME_PRESENCE = 0.5
 _ARM_POINTS = {
@@ -92,15 +104,20 @@ def face_from_result(face_result):
     return values, matrix
 
 
-def build_frame(source_id, sequence, t0_micros, pose_result, face_result):
+def build_frame(source_id, sequence, t0_micros, pose_result, face_result, width=0, height=0):
+    """한 프레임의 패킷 내용. width·height(픽셀)를 주면 몸 점의 이미지 좌표도 싣는다."""
     blendshapes, matrix = face_from_result(face_result)
+    landmarks = body_from_result(pose_result)
+    image, aspect = image_from_result(pose_result, width, height) if landmarks else ([], 0.0)
     return ws.Frame(
         source_id=source_id,
         sequence=sequence,
         t0_micros=t0_micros,
-        landmarks=body_from_result(pose_result),
+        landmarks=landmarks,
         blendshapes=blendshapes,
         face_matrix=matrix,
+        image=image,
+        image_aspect=aspect,
     )
 
 
@@ -248,7 +265,7 @@ def run(args):
             image = Image(ImageFormat.SRGB, cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
             frame = build_frame(args.source_id, sequence, t0,
                                 pose.detect_for_video(image, stamp),
-                                face.detect_for_video(image, stamp))
+                                face.detect_for_video(image, stamp), bgr.shape[1], bgr.shape[0])
             sock.sendto(ws.encode(frame), address)
             sent = time.perf_counter()
             stats.add(frame.has_face, frame.has_body, sent - captured, arms_in_frame(frame.landmarks))

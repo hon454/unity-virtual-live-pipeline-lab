@@ -110,7 +110,7 @@ namespace VirtualLive.Tests
         public void MaxPacketSize_MatchesThePythonCodec()
         {
             // webcam_stream.max_packet_size() with a 64-byte source ID.
-            Assert.That(WebcamPacket.MaxPacketSize, Is.EqualTo(1017));
+            Assert.That(WebcamPacket.MaxPacketSize, Is.EqualTo(1285));
             Assert.That(WebcamPacket.ReceiveBufferSize, Is.GreaterThan(WebcamPacket.MaxPacketSize));
         }
 
@@ -119,9 +119,14 @@ namespace VirtualLive.Tests
             new object[] { "empty", (Func<byte[], byte[]>)(p => new byte[0]) },
             new object[] { "head only", (Func<byte[], byte[]>)(p => p.AsSpan(0, 6).ToArray()) },
             new object[] { "bad magic", (Func<byte[], byte[]>)(p => Patch(p, 0, (byte)'X')) },
-            new object[] { "version 2", (Func<byte[], byte[]>)(p => Patch(p, 4, 2)) },
+            new object[] { "version 1", (Func<byte[], byte[]>)(p => Patch(p, 4, 1)) },
+            new object[] { "version 3", (Func<byte[], byte[]>)(p => Patch(p, 4, 3)) },
             new object[] { "version 0", (Func<byte[], byte[]>)(p => Patch(p, 4, 0)) },
-            new object[] { "unknown flag", (Func<byte[], byte[]>)(p => Patch(p, 5, 0x07)) },
+            new object[] { "unknown flag", (Func<byte[], byte[]>)(p => Patch(p, 5, 0x0b)) },
+            new object[] { "image flag on, no image block", (Func<byte[], byte[]>)(p => Patch(p, 5, 0x07)) },
+            new object[] { "image block, image flag off", (Func<byte[], byte[]>)(p => Patch(WebcamArmPoses.WithImage(p, 1f), 5, 0x03)) },
+            new object[] { "image block without body", (Func<byte[], byte[]>)(p => Patch(WebcamArmPoses.WithImage(p, 1f), 5, 0x06)) },
+            new object[] { "cut inside the image block", (Func<byte[], byte[]>)(p => WebcamArmPoses.WithImage(p, 1f).AsSpan(0, BlendShapeOffset + 100).ToArray()) },
             new object[] { "face flag off, face present", (Func<byte[], byte[]>)(p => Patch(p, 5, 0x01)) },
             new object[] { "body flag off, body present", (Func<byte[], byte[]>)(p => Patch(p, 5, 0x02)) },
             new object[] { "source ID length 0", (Func<byte[], byte[]>)(p => Patch(p, 6, 0)) },
@@ -520,7 +525,9 @@ namespace VirtualLive.Tests
             // Warm up once (static tables), then measure.
             WebcamPacket.TryRead(_tpose, SourceId, frame);
             _converter.Convert(frame, destination);
-            foreach (var packet in new[] { _tpose, _leftArmUp, _noFace, _noPerson, bad })
+            var image = WebcamArmPoses.WithImage(_leftArmUp, 16f / 9f);
+            var badImage = WebcamArmPoses.WithImage(_tpose, float.NaN, (i, q) => new Vector2(float.NaN, q.y));
+            foreach (var packet in new[] { _tpose, _leftArmUp, _noFace, _noPerson, bad, image, badImage })
             {
                 Assert.That(() => { WebcamPacket.TryRead(packet, SourceId, frame); }, AllocIs.Not.AllocatingGCMemory());
                 Assert.That(() => _converter.Convert(frame, destination), AllocIs.Not.AllocatingGCMemory());

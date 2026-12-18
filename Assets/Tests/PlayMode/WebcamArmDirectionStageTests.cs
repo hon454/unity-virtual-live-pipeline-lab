@@ -83,6 +83,39 @@ namespace VirtualLive.Tests
                 Assert.That(placed, Is.LessThan(WebcamArmPoses.ToleranceDegrees), $"{pose} hands placed: worst {placedAt}");
         }
 
+        // 이슈 #233: 세계 점이 화면 안에서 팔을 틀어 놓아도(실제 테이크의 오른 아래팔 21도, 왼 위팔 9도) 패킷의 이미지 좌표가
+        // 참 자세면 두 아바타의 팔이 사람을 따른다. 손 위치는 끄고 방향만의 리타기팅으로 본다. 이미지가 없는 같은 세계 점은
+        // 그만큼 틀어진 것을 함께 확인한다.
+        [UnityTest]
+        public IEnumerator StageAvatarArms_FollowTheImage_WhenWorldPointsTurnTheArms(
+            [Values(WebcamArmPoses.Pose.HandsAtFace, WebcamArmPoses.Pose.HandsBesideFace)] WebcamArmPoses.Pose pose)
+        {
+            var truth = WebcamArmPoses.Packet(pose, WebcamArmPoses.DepthRatioHigh);
+            var turned = WebcamArmPoses.WorldTurnedInPlane(truth);
+            var worst = new float[2];
+            var labels = new[] { "world only", "with image" };
+            var packets = new[] { turned, WebcamArmPoses.WithImageOf(turned, truth, 16f / 9f) };
+            for (var k = 0; k < 2; k++)
+            {
+                var host = new GameObject("WebcamImageDirectionStageTest");
+                _objects.Add(host);
+                var bootstrap = host.AddComponent<StageBootstrap>();
+                bootstrap.BuildOnStart = false;
+                PlayModeTestSupport.IgnoreIfStageAvatarsMissing(bootstrap);
+                bootstrap.MotionSource = new PoseSource(packets[k]);
+                yield return bootstrap.Build();
+                Assert.That(bootstrap.Status, Is.EqualTo(StageStatus.Ready));
+                bootstrap.Retargeter.PlaceHands = false;
+                var until = Time.realtimeSinceStartup + 1.5f;
+                while (Time.realtimeSinceStartup < until) yield return null;
+                worst[k] = Worst(bootstrap, pose, labels[k], out var at);
+                if (k == 1) Assert.That(worst[k], Is.LessThan(WebcamArmPoses.ToleranceDegrees), $"{pose} with image: worst {at}");
+                Object.Destroy(host);
+                yield return null;
+            }
+            Assert.That(worst[0], Is.GreaterThan(worst[1] + 5f), "the world points alone should turn the arms");
+        }
+
         static float Worst(StageBootstrap bootstrap, WebcamArmPoses.Pose pose, string label, out string worstAt)
         {
             var log = new StringBuilder($"[webcam-arms] {pose} x{WebcamArmPoses.DepthRatioHigh} {label}:");
