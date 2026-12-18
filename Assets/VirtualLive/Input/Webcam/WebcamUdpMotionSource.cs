@@ -353,47 +353,25 @@ namespace VirtualLive.Input.Webcam
         public const float GazeYawRangeDegrees = 30f, GazePitchRangeDegrees = 20f;
 
         /// <summary>
-        /// The standard frame's blend shape order (<see cref="FaceFrame.BlendShapes"/>): the 52 ARKit
-        /// names in ordinal order. MediaPipe gives the first 51; <c>tongueOut</c> stays 0.
+        /// Standard slot (<see cref="FaceFrame.BlendShapeNames"/>) → packet index, found by name; -1 when the
+        /// packet has no such name. MediaPipe gives the first 51; <c>tongueOut</c> stays 0.
         /// </summary>
-        public static readonly string[] ArkitBlendShapeNames =
-        {
-            "browDownLeft", "browDownRight", "browInnerUp", "browOuterUpLeft", "browOuterUpRight",
-            "cheekPuff", "cheekSquintLeft", "cheekSquintRight",
-            "eyeBlinkLeft", "eyeBlinkRight",
-            "eyeLookDownLeft", "eyeLookDownRight", "eyeLookInLeft", "eyeLookInRight",
-            "eyeLookOutLeft", "eyeLookOutRight", "eyeLookUpLeft", "eyeLookUpRight",
-            "eyeSquintLeft", "eyeSquintRight", "eyeWideLeft", "eyeWideRight",
-            "jawForward", "jawLeft", "jawOpen", "jawRight",
-            "mouthClose", "mouthDimpleLeft", "mouthDimpleRight", "mouthFrownLeft", "mouthFrownRight",
-            "mouthFunnel", "mouthLeft", "mouthLowerDownLeft", "mouthLowerDownRight",
-            "mouthPressLeft", "mouthPressRight", "mouthPucker", "mouthRight",
-            "mouthRollLower", "mouthRollUpper", "mouthShrugLower", "mouthShrugUpper",
-            "mouthSmileLeft", "mouthSmileRight", "mouthStretchLeft", "mouthStretchRight",
-            "mouthUpperUpLeft", "mouthUpperUpRight", "noseSneerLeft", "noseSneerRight",
-            "tongueOut",
-        };
-
-        /// <summary>Standard slot → packet index, found by name; -1 when the packet has no such name.</summary>
         static readonly int[] SlotSameSide = BuildSlots(false);
 
         /// <summary>Same with Left and Right swapped in the name (mirror image).</summary>
         static readonly int[] SlotSwapped = BuildSlots(true);
 
-        static readonly int EyeLookInLeft = Slot("eyeLookInLeft"), EyeLookInRight = Slot("eyeLookInRight");
-        static readonly int EyeLookOutLeft = Slot("eyeLookOutLeft"), EyeLookOutRight = Slot("eyeLookOutRight");
-        static readonly int EyeLookUpLeft = Slot("eyeLookUpLeft"), EyeLookUpRight = Slot("eyeLookUpRight");
-        static readonly int EyeLookDownLeft = Slot("eyeLookDownLeft"), EyeLookDownRight = Slot("eyeLookDownRight");
-
-        /// <summary>The standard slot of an ARKit name, or -1.</summary>
-        public static int Slot(string name) => Array.IndexOf(ArkitBlendShapeNames, name);
+        static readonly int EyeLookInLeft = FaceFrame.Slot("eyeLookInLeft"), EyeLookInRight = FaceFrame.Slot("eyeLookInRight");
+        static readonly int EyeLookOutLeft = FaceFrame.Slot("eyeLookOutLeft"), EyeLookOutRight = FaceFrame.Slot("eyeLookOutRight");
+        static readonly int EyeLookUpLeft = FaceFrame.Slot("eyeLookUpLeft"), EyeLookUpRight = FaceFrame.Slot("eyeLookUpRight");
+        static readonly int EyeLookDownLeft = FaceFrame.Slot("eyeLookDownLeft"), EyeLookDownRight = FaceFrame.Slot("eyeLookDownRight");
 
         static int[] BuildSlots(bool swap)
         {
-            var result = new int[ArkitBlendShapeNames.Length];
+            var result = new int[FaceFrame.BlendShapeNames.Length];
             for (var s = 0; s < result.Length; s++)
             {
-                var name = ArkitBlendShapeNames[s];
+                var name = FaceFrame.BlendShapeNames[s];
                 if (swap) name = SwapSide(name);
                 result[s] = Array.IndexOf(WebcamPacket.BlendShapeNames, name);
             }
