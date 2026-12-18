@@ -82,6 +82,18 @@
 
 무대는 MotionSource가 비어 있으면 BVH 소스를 직접 연다(StageBootstrap). 다른 입력은 무대 밖의 입력 고르기가
 넣는다. 그래서 이 명령은 무대 코드를 바꾸지 않고 송신기, 요청 파일, 에디터만 다룬다.
+
+- --external은 송신기를 띄우지 않는다(이슈 #161). 무대는 --input의 포트(vmc면 UDP 39539, --port로 바꾼다)에서
+  외부 도구가 보내는 것을 받는다. 받는 주소는 어댑터의 기본인 루프백(127.0.0.1)이라 같은 맥의 도구는 127.0.0.1로
+  보내면 된다(맥의 네트워크 주소로 보내면 받지 못한다). 송신기가 없으므로 결함 옵션, --control-port, --inputs,
+  --demo-script와 함께 주지 않고, 요청 파일에 controlPort 0을 쓴다(콘솔의 결함 칸은 결함 제어가 없다고 보인다).
+  BVH 클립도 보지 않는다. 웹캠은 원래 송신기가 아니라 받지 않는다.
+- --vmc-out [HOST:]PORT는 무대가 준비된 뒤 `unity command script eval`로 무대 GameObject에 VmcMotionOutput을
+  붙이고 켠다(이슈 #161). 장면 파일과 무대·입력 코드는 바꾸지 않는다(Play 중에만 붙고 Play를 끄면 사라진다).
+  값 없이 주면 127.0.0.1:39540이다. 무대가 VMC를 받는 39539와 겹치지 않게 한 칸 옆이다. 받는 도구가 39539만
+  받으면 --vmc-out 39539로 주고 무대 입력은 vmc가 아닌 것(bvh, webcam)으로 띄운다. 무대가 VMC로 받는 포트와 같은
+  이 기기 주소로 보내게 하면 자기 출력을 다시 받으므로 시작 전에 거절한다. 켠 뒤 2초 지나 보낸 프레임 수와 보내기
+  오류 수를 한 줄로 찍는다.
 """
 
 import argparse
@@ -216,17 +228,20 @@ class DemoError(Exception):
 WEBCAM_MODELS = ("face_landmarker.task", "pose_landmarker_full.task")  # fetch_webcam_models의 FACE, POSE
 
 
-def missing_prerequisites(root, clip, input_kind=None, with_tracker=True):
+def missing_prerequisites(root, clip, input_kind=None, with_tracker=True, with_sender=True):
     """없는 준비물과 그것을 준비하는 명령을 (무엇, 명령) 목록으로 돌려준다.
 
     추적기 입력은 BVH 클립 대신 추적기 가상 환경의 python과 모델을 본다(root 기준). with_tracker가 False면
-    (--skip-webcam, 추적기를 띄우지 않음) 추적기 입력에는 아바타만 본다.
+    (--skip-webcam, 추적기를 띄우지 않음) 추적기 입력에는 아바타만 본다. with_sender가 False면(--external,
+    송신기를 띄우지 않음) 아바타만 본다.
     """
     root = Path(root)
     missing = []
     avatars = [name for name in AVATAR_FILES if not (root / AVATAR_DIR / name).is_file()]
     if avatars:
         missing.append((f"아바타 파일 ({', '.join(avatars)})", FETCH_AVATARS))
+    if not with_sender:
+        return missing
     if input_kind is not None and input_kind.tracker and not with_tracker:
         return missing
     if input_kind is not None and input_kind.tracker:
@@ -609,7 +624,8 @@ class Demo:
     def __init__(self, cli, root, clip, port, batchmode, out=say, clock=time.monotonic,
                  sleep=time.sleep, popen=subprocess.Popen, fault_args=(), control_port=0,
                  input_kind=None, request_path=INPUT_REQUEST, camera=0, extra_inputs=(),
-                 role_session=None, role_request_path=ROLE_REQUEST, impairment=None, skip_tracker=False):
+                 role_session=None, role_request_path=ROLE_REQUEST, impairment=None, skip_tracker=False,
+                 external=False, vmc_out=None):
         self.cli = cli
         self.input = input_kind or INPUTS[DEFAULT_INPUT]
         self.request_path = Path(request_path)
@@ -629,6 +645,8 @@ class Demo:
         self.role_request_path = Path(role_request_path)
         self.impairment = impairment  # 디렉터가 받은 포즈에 거는 받는 쪽 흉내 프리셋. None이면 없음
         self.skip_tracker = skip_tracker  # True면 첫 입력이 추적기여도 띄우지 않는다(--guide --skip-webcam)
+        self.external = external  # True면 송신기를 띄우지 않고 외부 도구가 보내는 것을 받는다(--external)
+        self.vmc_out = vmc_out  # (주소, 포트). 무대가 준비되면 VMC 출력을 붙여 켠다(--vmc-out). None이면 없음
         self.director = None  # 디렉터 앱 프로세스
         self.sender = None
         self.sender_log = None
@@ -654,7 +672,10 @@ class Demo:
 
     def start_sender(self, log_path):
         log_path = Path(log_path)
-        if self.skip_tracker and self.input.tracker:
+        if self.external:
+            self.out(f"송신기를 띄우지 않는다(--external). 무대의 {self.input.name} 입력은 127.0.0.1:{self.port}에서 "
+                     "외부 도구를 기다린다.")
+        elif self.skip_tracker and self.input.tracker:
             self.out(f"{self.input.label}를 띄우지 않는다({self.input.name}, --skip-webcam). "
                      f"무대의 {self.input.name} 입력은 UDP {self.port}에서 기다리는 중으로 남는다.")
         else:
@@ -696,7 +717,7 @@ class Demo:
         """무대의 입력 고르기가 Play 때 읽을 요청 파일을 쓴다. cleanup이 지운다."""
         self.request_path.parent.mkdir(parents=True, exist_ok=True)
         request = {"input": self.input.name, "port": self.port}
-        if not self.input.fault_control:
+        if not self.input.fault_control or self.external:
             request["controlPort"] = 0  # 이 입력에는 결함 제어가 없다. 콘솔의 결함 칸이 그렇다고 보인다
         elif self.control_port:
             request["controlPort"] = self.control_port  # 콘솔의 결함 칸이 이 포트에 묻는다
@@ -715,6 +736,24 @@ class Demo:
         self.out(f"무대 입력: {self.input.name}, UDP {self.port} ({self.request_path})")
         for feed in self.extra:
             self.out(f"콘솔에서 바꿀 수 있는 입력: {feed.kind.name}, UDP {feed.port}")
+
+    def start_vmc_output(self, settle=2.0):
+        """무대 GameObject에 VMC 출력을 붙여 켠다(--vmc-out). 무대가 준비된 뒤 부른다. 못 켜면 DemoError."""
+        host, port = self.vmc_out
+        answer = demo_script.eval_text(self.cli.command("script", "eval", "--code", vmc_output_code(host, port),
+                                                        timeout=30))
+        if answer != VMC_OUTPUT_STARTED:
+            raise DemoError(f"VMC 출력을 켜지 못했다({answer or '답 없음'}).")
+        self.out(f"VMC 출력: 무대가 입힌 자세를 {host}:{port}로 보낸다(VmcMotionOutput, Play를 끄면 사라진다).")
+        if settle > 0:
+            self.sleep(settle)
+        try:
+            status = demo_script.eval_text(self.cli.command("script", "eval", "--code", VMC_OUTPUT_STATUS_CODE,
+                                                            timeout=30))
+        except DemoError as e:
+            status = str(e)
+        self.out(f"VMC 출력 상태: {status}")
+        return status
 
     def remove_input_request(self):
         try:
@@ -1126,6 +1165,63 @@ def clock_stamp(unix):
     return time.strftime("%H:%M:%S", time.localtime(ms // 1000)) + f".{ms % 1000:03d}"
 
 
+VMC_OUTPUT_STARTED = "sending"
+DEFAULT_VMC_OUT = ("127.0.0.1", 39540)  # 무대가 VMC를 받는 39539(VmcUdpMotionSource.DefaultPort)의 한 칸 옆
+_VMC_OUTPUT_FIND = (
+    "var stage = UnityEngine.Object.FindFirstObjectByType<VirtualLive.Stage.StageBootstrap>();\n"
+    "if (stage == null) return \"no-stage\";\n"
+)
+
+
+def vmc_output_code(host, port):
+    """무대 GameObject에 VmcMotionOutput을 붙이고(있으면 그것을) 주소와 포트를 정해 켜는 C#. 답은 'sending'이나 이유."""
+    return (
+        _VMC_OUTPUT_FIND
+        + "var output = stage.GetComponent<VirtualLive.Output.VmcMotionOutput>();\n"
+        "if (output == null) output = stage.gameObject.AddComponent<VirtualLive.Output.VmcMotionOutput>();\n"
+        "output.Retargeter = stage.Retargeter;\n"
+        f"output.Host = {demo_script.csharp_string(host)};\n"
+        f"output.Port = {int(port)};\n"
+        "output.Sending = true;\n"
+        "return \"" + VMC_OUTPUT_STARTED + "\";\n"
+    )
+
+
+VMC_OUTPUT_STATUS_CODE = (
+    _VMC_OUTPUT_FIND
+    + "var output = stage.GetComponent<VirtualLive.Output.VmcMotionOutput>();\n"
+    "if (output == null) return \"no-output\";\n"
+    "return \"open \" + output.IsOpen + \", frames \" + output.FramesSent + \", datagrams \" + output.DatagramsSent"
+    " + \", largest \" + output.LargestDatagram + \" bytes, send errors \" + output.SendErrorCount"
+    " + \", self loop \" + output.IsSelfLoop;\n"
+)
+
+# 이 기기로 보는 주소(VmcMotionOutput.IsLocalAddress의 루프백과 0.0.0.0. 네트워크 인터페이스 주소는 그 컴포넌트가
+# 경고하고 보내지 않는다). 무대가 받는 포트로 보내면 자기 출력을 다시 받는다.
+_LOCAL_PREFIXES = ("127.",)
+_LOCAL_HOSTS = ("0.0.0.0",)
+
+
+def parse_vmc_out(text):
+    """--vmc-out의 'HOST:PORT' 또는 'PORT'를 (주소, 포트)로. IPv4 주소와 1~65535 포트만. 틀리면 DemoError."""
+    host, port = DEFAULT_VMC_OUT[0], text.strip()
+    if ":" in port:
+        host, port = port.rsplit(":", 1)
+    parts = host.split(".")
+    if len(parts) != 4 or not all(p.isdigit() and 0 <= int(p) <= 255 for p in parts):
+        raise DemoError(f"--vmc-out의 주소가 IPv4 주소가 아니다: {host!r}. 예: --vmc-out 127.0.0.1:39540")
+    if not port.isdigit() or not 1 <= int(port) <= 65535:
+        raise DemoError(f"--vmc-out의 포트가 틀렸다: {port!r}. 1~65535로 준다")
+    return host, int(port)
+
+
+def vmc_out_loops_back(vmc_out, kinds, ports):
+    """VMC 출력이 무대가 VMC로 받는 포트(이 기기)로 가면 True. 무대가 자기 출력을 다시 받게 된다."""
+    host, port = vmc_out
+    local = host.startswith(_LOCAL_PREFIXES) or host in _LOCAL_HOSTS
+    return local and any(kind.name == "vmc" and p == port for kind, p in zip(kinds, ports))
+
+
 def fault_args(args):
     """run_demo의 결함 옵션을 송신기 인자로 바꾼다. 결함이 없으면 빈 목록이다(시드만으로는 넘기지 않는다)."""
     out = []
@@ -1208,7 +1304,30 @@ def main(argv=None):
     parser.add_argument("--skip-webcam", action="store_true",
                         help="--demo-script: 웹캠 추적기를 띄우지 않고 웹캠 장면의 입력 전환을 건너뛴다(리허설). "
                              "--guide: 추적기를 띄우지 않는다(무대의 webcam 입력은 기다리는 중)")
+    parser.add_argument("--external", action="store_true",
+                        help="송신기를 띄우지 않고 무대가 --input의 포트(127.0.0.1)에서 외부 도구가 보내는 것을 받는다 "
+                             "(예: --input vmc --external, 이슈 #161)")
+    parser.add_argument("--vmc-out", nargs="?", const=f"{DEFAULT_VMC_OUT[0]}:{DEFAULT_VMC_OUT[1]}",
+                        metavar="[HOST:]PORT",
+                        help="무대가 준비되면 VMC 출력(VmcMotionOutput)을 붙여 이 주소로 보낸다 "
+                             f"(값 없이 주면 {DEFAULT_VMC_OUT[0]}:{DEFAULT_VMC_OUT[1]}, 이슈 #161)")
     args = parser.parse_args(argv)
+
+    vmc_out = None
+    if args.vmc_out is not None:
+        try:
+            vmc_out = parse_vmc_out(args.vmc_out)
+        except DemoError as e:
+            print(e, file=sys.stderr)
+            return 2
+    if args.external:
+        if args.inputs or args.demo_script is not None:
+            print("--external은 --input 하나와 함께 준다(--inputs, --demo-script와 함께 주지 않는다).", file=sys.stderr)
+            return 2
+        if fault_args(args) or args.seed is not None or args.control_port:
+            print("--external은 송신기를 띄우지 않으므로 결함 옵션(--seed, --fault-*)과 --control-port가 없다. "
+                  "빼고 다시 실행한다.", file=sys.stderr)
+            return 2
 
     script = None
     guide = None
@@ -1298,6 +1417,9 @@ def main(argv=None):
         print("--port는 입력이 하나일 때만 준다. --inputs의 입력은 저마다 기본 포트를 쓴다.", file=sys.stderr)
         return 2
     kind = kinds[0]
+    if args.external and kind.tracker:
+        print("--external은 송신기 입력(bvh, mvn, vmc)에만 준다. 웹캠은 추적기가 보낸다.", file=sys.stderr)
+        return 2
     faults = fault_args(args)
     if all(k.tracker for k in kinds) and (faults or args.seed is not None or args.control_port):
         print("웹캠 추적기는 실제 입력이라 결함 옵션(--seed, --fault-*)과 --control-port가 없다. "
@@ -1306,13 +1428,21 @@ def main(argv=None):
     base_control = DEFAULT_CONTROL_PORT if args.control_port is None else args.control_port
     ports = [args.port or kind.port] + [k.port for k in kinds[1:]]
     control_ports = assign_control_ports(kinds, base_control)
-    control_port = control_ports[0]
+    control_port = 0 if args.external else control_ports[0]
     extra = [Feed(k, p, c) for k, p, c in zip(kinds[1:], ports[1:], control_ports[1:])]
+    if vmc_out is not None and vmc_out_loops_back(vmc_out, kinds, ports):
+        print(f"--vmc-out {vmc_out[0]}:{vmc_out[1]}은 무대가 VMC를 받는 포트와 같아 무대가 자기 출력을 다시 받는다. "
+              f"다른 포트(기본 {DEFAULT_VMC_OUT[1]})를 주거나 무대 입력을 vmc가 아닌 것으로 띄운다.", file=sys.stderr)
+        return 2
 
     missing = []
     for k in kinds:
-        found = (missing_prerequisites(ROOT, args.clip, k, with_tracker=False) if k.name in skip
-                 else missing_prerequisites(ROOT, args.clip, k))
+        if args.external:
+            found = missing_prerequisites(ROOT, args.clip, k, with_sender=False)  # 송신기가 없으니 아바타만 본다
+        elif k.name in skip:
+            found = missing_prerequisites(ROOT, args.clip, k, with_tracker=False)
+        else:
+            found = missing_prerequisites(ROOT, args.clip, k)
         for item in found:
             if item not in missing:
                 missing.append(item)
@@ -1333,7 +1463,7 @@ def main(argv=None):
     demo = Demo(UnityCli(exe, ROOT), ROOT, args.clip, ports[0], args.batchmode,
                 fault_args=faults, control_port=control_port, input_kind=kind, camera=args.camera,
                 extra_inputs=extra, role_session=session, impairment=args.receive_impairment,
-                skip_tracker=guide is not None and kind.name in skip)
+                skip_tracker=guide is not None and kind.name in skip, external=args.external, vmc_out=vmc_out)
     install_stop_signals()
     code = 0
     try:
@@ -1343,6 +1473,8 @@ def main(argv=None):
         demo.write_role_request()
         cursor, console_session = demo.enter_play()
         demo.wait_stage_ready(cursor, console_session)
+        if demo.vmc_out is not None:
+            demo.start_vmc_output()
         if demo.role_session:
             demo.start_director()
         if args.capture:
