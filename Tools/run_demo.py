@@ -21,6 +21,8 @@
 - 송신기는 결함 제어 포트(--control-port, 기본 39601)를 열고 띄운다. 운영자 콘솔의 "결함" 칸이 이 포트로
   끊김·가림·떨림을 Play 중에 켜고 끈다(Tools/sender_control.py). 명령줄에서 주지 않은 결함은 꺼진 채
   시작하고, 켜고 끈 기록도 Logs/demo-faults.jsonl에 남는다. 0을 주면 제어 포트를 열지 않는다.
+  띄우기 전에 쓸 결함 제어 포트가 비었는지 본다. 앞 데모의 송신기가 아직 쥐고 있으면 5초까지 기다리고,
+  그래도 차 있으면 어느 포트를 어느 프로세스가 쥐었는지 찍고 아무것도 띄우지 않은 채 멈춘다(종료 코드 2, 이슈 #253).
 - 아바타 파일이나 BVH 클립이 없으면 준비 명령을 알려 주고 아무것도 띄우지 않는다.
   Photon SDK는 데모에 필요 없다(Fusion 테스트만 SDK가 있을 때 컴파일된다).
 
@@ -103,6 +105,7 @@ import os
 import random
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -203,6 +206,7 @@ DIRECTOR_TIMEOUT = 120.0  # 초. 디렉터 앱이 Photon 세션에 붙어 컷을
 
 READY_TIMEOUT = 180.0  # 초. 첫 Play는 아바타 두 명을 불러오느라 수십 초 걸릴 수 있다
 POLL_INTERVAL = 1.0
+PORT_WAIT = 5.0  # 초. 앞 데모의 송신기가 결함 제어 포트를 놓기까지 기다린다(이슈 #253)
 
 
 def say(*args, **kwargs):
@@ -455,6 +459,63 @@ def assign_control_ports(kinds, base):
         used.add(next_port)
         next_port += 1
     return ports
+
+
+def port_free(port, host="127.0.0.1"):
+    """송신기의 결함 제어 서버(sender_control.ControlServer)처럼 UDP host:port에 bind해 본다. 되면 True."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.bind((host, port))
+    except OSError:
+        return False
+    finally:
+        sock.close()
+    return True
+
+
+def wait_ports_free(ports, timeout=PORT_WAIT, interval=0.25, free=port_free, clock=time.monotonic,
+                    sleep=time.sleep, waiting=None):
+    """ports가 모두 빌 때까지 timeout초 기다린다. 그래도 찬 포트의 목록을 돌려준다(모두 비면 빈 목록).
+
+    앞 데모를 Ctrl+C로 멈춘 직후에는 그 송신기가 아직 포트를 쥐고 있을 수 있다(이슈 #253)."""
+    deadline = clock() + timeout
+    told = False
+    while True:
+        busy = [port for port in ports if not free(port)]
+        if not busy or clock() >= deadline:
+            return busy
+        if waiting is not None and not told:
+            waiting(busy)  # 처음 찼을 때 한 번 알린다
+            told = True
+        sleep(interval)
+
+
+def port_holder(port, run=subprocess.run):
+    """UDP port를 쥔 프로세스를 lsof로 찾아 "이름(pid N)"으로 돌려준다. 모르면 None."""
+    try:
+        result = run(["lsof", "-nP", f"-iUDP:{port}", "-Fpc"], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    holders = []
+    pid = None
+    for line in result.stdout.splitlines():
+        if line.startswith("p"):
+            pid = line[1:]
+        elif line.startswith("c") and pid is not None:
+            holders.append(f"{line[1:]}(pid {pid})")
+            pid = None
+    return ", ".join(holders) or None
+
+
+def busy_ports_message(busy, timeout=PORT_WAIT, holder=None):
+    holder = holder or port_holder
+    lines = [f"송신기의 결함 제어 포트가 {timeout:g}초를 기다려도 비지 않아 아무것도 띄우지 않고 멈춘다."]
+    for port in busy:
+        who = holder(port)
+        lines.append(f"  - UDP {port}: {who or '쥔 프로세스를 찾지 못했다'}")
+    lines.append("앞 데모의 송신기가 남았으면 그 프로세스를 끝내거나 잠시 뒤 다시 실행한다. "
+                 "다른 도구가 쓰는 포트면 --control-port로 다른 번호를 준다.")
+    return "\n".join(lines)
 
 
 def parse_inputs(text):
@@ -1458,6 +1519,16 @@ def main(argv=None):
         print("데모에 필요한 파일이 없다. 프로젝트 루트에서 아래 명령으로 준비한 뒤 다시 실행한다.", file=sys.stderr)
         for what, command in missing:
             print(f"  - {what}: {command}", file=sys.stderr)
+        return 2
+    # 송신기가 bind하는 결함 제어 포트가 비었는지 본다. 앞 데모의 송신기가 아직 쥐고 있으면 몇 초 기다리고,
+    # 그래도 차 있으면 에디터, 송신기, Play 어느 것도 띄우지 않고 멈춘다(이슈 #253).
+    bound = [] if args.external else [c for k, c in zip(kinds, control_ports)
+                                      if c and k.name not in skip]
+    busy = wait_ports_free(bound, timeout=PORT_WAIT, waiting=lambda ports: say(
+        f"결함 제어 포트(UDP {', '.join(map(str, ports))})가 아직 차 있다. 앞 데모의 송신기가 놓기를 "
+        f"{PORT_WAIT:g}초까지 기다린다…"))
+    if busy:
+        print(busy_ports_message(busy, timeout=PORT_WAIT), file=sys.stderr)
         return 2
     exe = find_unity_cli()
     if exe is None:
