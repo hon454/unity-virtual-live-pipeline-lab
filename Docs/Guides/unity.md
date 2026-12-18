@@ -29,7 +29,7 @@
 
 ## 테스트
 
-- EditMode 테스트는 `Assets/Tests/EditMode/`, PlayMode 테스트는 `Assets/Tests/PlayMode/`에 둔다. Photon Fusion을 참조하는 테스트만 `Assets/Tests/PlayMode.Fusion/`에 둔다. Fusion을 참조하는 런타임 코드는 `Assets/VirtualLive/Network.Fusion/`에만 둔다. 두 테스트 어셈블리가 함께 쓰는 자료(테스트가 아닌 코드)는 같은 파일을 두 벌 두지 않고 `Assets/Tests/Shared/`(`Tests.Shared`)에 둔다. 두 어셈블리는 SDK가 있을 때만 컴파일된다([Environment.md](../Environment.md) "패키지").
+- EditMode 테스트는 `Assets/Tests/EditMode/`, PlayMode 테스트는 `Assets/Tests/PlayMode/`에 둔다. Photon Fusion을 참조하는 테스트만 `Assets/Tests/PlayMode.Fusion/`에 둔다. Fusion을 참조하는 런타임 코드는 `Assets/VirtualLive/Network.Fusion/`에만 둔다. 두 어셈블리는 SDK가 있을 때만 컴파일된다([Environment.md](../Environment.md) "패키지"). EditMode와 PlayMode 테스트가 함께 쓰는 자료(테스트가 아닌 코드)는 같은 파일을 두 벌 두지 않고 `Assets/Tests/Shared/`(`Tests.Shared`)에 둔다.
 - 순수 로직(데이터 형식, 필터, 패킷 직렬화)은 EditMode로, Unity 런타임이 필요한 것(아바타, 렌더링, 네트워크 러너)은 PlayMode로 테스트한다.
 - 화면을 확인할 때는 고정 카메라를 RenderTexture로 렌더링해 PNG로 저장한다. 사용자의 화면을 녹화하지 않는다.
 - PlayMode 테스트의 PNG 저장과 연속 프레임 폴더(`FreshFrameDir`, `SaveFramePng`), 셰이더 컴파일 대기, 고정값 녹화 읽기와 보내기(`Recording`, `SendAndWaitApplied`, `RecordingSender`), 틱마다 넣는 재생(`LoadRecordingFrames`, `SteppedSource`), 받는 아바타 파일 확인, batch 모드의 UI 패널 그리기(`RenderOffscreenPanels`), 비어 있는 포트(`FreeUdpPort`, `PortBlocker`)와 콘솔 붙이기(`AddConsole`)는 `Assets/Tests/PlayMode/PlayModeTestSupport.cs`의 도우미를 쓴다. 새 테스트에 같은 코드를 다시 쓰지 않는다.
