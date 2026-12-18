@@ -955,3 +955,132 @@ def alive(pid):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ExternalToolTests(unittest.TestCase):
+    """--external과 --vmc-out: 송신기 없이 외부 VMC 도구와 주고받는다(이슈 #161)."""
+
+    def run_main(self, argv):
+        seen = {}
+
+        class StopDemo(run_demo.Demo):
+            def ensure_editor(self, open_timeout):
+                seen.update(input=self.input.name, port=self.port, control=self.control_port,
+                            external=self.external, vmc_out=self.vmc_out)
+                raise run_demo.DemoError("stop")
+
+        stderr = io.StringIO()
+        with mock.patch.object(run_demo, "Demo", StopDemo), \
+                mock.patch.object(run_demo, "missing_prerequisites", return_value=[]), \
+                mock.patch.object(run_demo, "find_unity_cli", return_value="unity"), \
+                mock.patch.object(run_demo.signal, "signal"), \
+                redirect_stdout(io.StringIO()), redirect_stderr(stderr):
+            code = run_demo.main(argv)
+        return code, seen, stderr.getvalue()
+
+    def test_external_launches_no_sender_and_asks_no_fault_control(self):
+        demo = make_demo(FakeCli(), input_kind=run_demo.INPUTS["vmc"], port=39539)
+        demo.external = True
+        popen = mock.Mock(return_value=FakeProcess())
+        demo.popen = popen
+        with tempfile.TemporaryDirectory() as tmp:
+            demo.start_sender(Path(tmp) / "sender.log")
+        popen.assert_not_called()
+        self.assertIsNone(demo.sender)
+        self.assertFalse(demo.check_running())  # 송신기가 없어도 끝내지 않는다
+        demo.write_input_request()
+        self.assertEqual(run_demo.json.loads(demo.request_path.read_text(encoding="utf-8")),
+                         {"input": "vmc", "port": 39539, "controlPort": 0})
+        demo.cleanup()
+        self.assertFalse(demo.request_path.exists())
+        self.assertTrue(any("--external" in line for line in demo.lines))
+
+    def test_main_external_uses_default_or_given_port_and_no_control_port(self):
+        code, seen, _ = self.run_main(["--input", "vmc", "--external"])
+        self.assertEqual(code, 1)
+        self.assertEqual(seen, {"input": "vmc", "port": 39539, "control": 0, "external": True, "vmc_out": None})
+        _, seen, _ = self.run_main(["--input", "vmc", "--external", "--port", "39541"])
+        self.assertEqual(seen["port"], 39541)
+
+    def test_main_rejects_external_with_senders_options(self):
+        for argv in (["--inputs", "bvh,vmc", "--external"], ["--input", "webcam", "--external"],
+                     ["--input", "vmc", "--external", "--fault-dropout", "0.1:1"],
+                     ["--input", "vmc", "--external", "--control-port", "39601"]):
+            code, seen, err = self.run_main(argv)
+            self.assertEqual(code, 2, argv)
+            self.assertEqual(seen, {}, argv)
+            self.assertIn("--external", err, argv)
+
+    def test_external_needs_avatars_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = run_demo.missing_prerequisites(tmp, Path(tmp) / "none.bvh", run_demo.INPUTS["vmc"],
+                                                     with_sender=False)
+        self.assertIn("아바타 파일", missing[0][0])
+        self.assertEqual(len(missing), 1)  # 클립은 보지 않는다
+
+    def test_parse_vmc_out(self):
+        self.assertEqual(run_demo.parse_vmc_out("127.0.0.1:39540"), ("127.0.0.1", 39540))
+        self.assertEqual(run_demo.parse_vmc_out("39539"), ("127.0.0.1", 39539))
+        self.assertEqual(run_demo.parse_vmc_out("192.168.0.20:39539"), ("192.168.0.20", 39539))
+        for bad in ("localhost:39540", "127.0.0.1:0", "127.0.0.1:70000", "1.2.3:4", "x"):
+            with self.assertRaises(run_demo.DemoError, msg=bad):
+                run_demo.parse_vmc_out(bad)
+
+    def test_main_vmc_out_default_does_not_collide_with_stage_vmc_input(self):
+        code, seen, _ = self.run_main(["--input", "vmc", "--external", "--vmc-out"])
+        self.assertEqual(code, 1)
+        self.assertEqual(seen["vmc_out"], ("127.0.0.1", 39540))
+        self.assertNotEqual(seen["vmc_out"][1], run_demo.INPUTS["vmc"].port)
+        _, seen, _ = self.run_main(["--input", "bvh", "--vmc-out", "39539"])
+        self.assertEqual(seen["vmc_out"], ("127.0.0.1", 39539))  # 무대가 VMC로 받지 않으면 39539도 된다
+
+    def test_main_rejects_vmc_out_into_the_stage_vmc_port(self):
+        for argv in (["--input", "vmc", "--vmc-out", "39539"], ["--inputs", "bvh,vmc", "--vmc-out", "0.0.0.0:39539"],
+                     ["--input", "vmc", "--port", "39541", "--external", "--vmc-out", "127.0.0.1:39541"],
+                     ["--vmc-out", "localhost"]):
+            code, seen, err = self.run_main(argv)
+            self.assertEqual(code, 2, argv)
+            self.assertEqual(seen, {}, argv)
+            self.assertIn("--vmc-out", err, argv)
+
+    def test_vmc_output_is_attached_by_script_eval_after_ready(self):
+        cli = FakeCli()
+        answers = ["sending", "open True, frames 60, datagrams 120, largest 1484 bytes, send errors 0, self loop False"]
+        original = cli.command
+
+        def command(*args, timeout=60):
+            original(*args, timeout=timeout)
+            return {"result": answers.pop(0)} if args[:2] == ("script", "eval") else None
+
+        cli.command = command
+        demo = make_demo(cli)
+        demo.vmc_out = ("127.0.0.1", 39540)
+        status = demo.start_vmc_output()
+        evals = [c for c in cli.calls if c[:2] == ("script", "eval")]
+        self.assertEqual(len(evals), 2)
+        code = evals[0][evals[0].index("--code") + 1]
+        self.assertIn("AddComponent<VirtualLive.Output.VmcMotionOutput>()", code)
+        self.assertIn('output.Host = "127.0.0.1";', code)
+        self.assertIn("output.Port = 39540;", code)
+        self.assertIn("output.Sending = true;", code)
+        self.assertIn("frames 60", status)
+        self.assertTrue(any("127.0.0.1:39540" in line for line in demo.lines))
+
+    def test_vmc_output_failure_is_an_error(self):
+        cli = FakeCli()
+        cli.command = lambda *args, timeout=60: {"result": "no-stage"}
+        demo = make_demo(cli)
+        demo.vmc_out = ("127.0.0.1", 39540)
+        with self.assertRaisesRegex(run_demo.DemoError, "no-stage"):
+            demo.start_vmc_output()
+
+    def test_vmc_output_code_names_real_members(self):
+        output = (ROOT / "Assets" / "VirtualLive" / "Output" / "VmcMotionOutput.cs").read_text(encoding="utf-8")
+        stage = (ROOT / "Assets" / "VirtualLive" / "Stage" / "StageBootstrap.cs").read_text(encoding="utf-8")
+        self.assertIn("namespace VirtualLive.Output", output)
+        self.assertIn("namespace VirtualLive.Stage", stage)
+        self.assertIn("public HumanoidRetargeter Retargeter", stage)
+        for member in ("Retargeter", "Host", "Port", "Sending", "IsOpen", "FramesSent", "DatagramsSent",
+                       "LargestDatagram", "SendErrorCount", "IsSelfLoop"):
+            self.assertRegex(output, rf"public \w+ {member}\b", member)
+        self.assertIn("public const int DefaultPort = VmcUdpMotionSource.DefaultPort;", output)
