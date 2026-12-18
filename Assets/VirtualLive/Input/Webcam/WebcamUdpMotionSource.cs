@@ -4,6 +4,7 @@ using System.Net;
 using System.Text;
 using UnityEngine;
 using VirtualLive.Input.Udp;
+using static VirtualLive.Input.MotionMath;
 
 namespace VirtualLive.Input.Webcam
 {
@@ -313,10 +314,10 @@ namespace VirtualLive.Input.Webcam
         };
 
         /// <summary>
-        /// Hips position: standing height of the normalized rig (<c>NormalizedHumanoidRig.HipsHeight</c>),
+        /// Hips position: standing height of the normalized rig (<see cref="MotionFrame.StandingHipsHeight"/>),
         /// at the stage origin. The webcam does not give a usable hips position.
         /// </summary>
-        public static readonly Vector3 FixedHipsPosition = new Vector3(0f, 0.92f, 0f);
+        public static readonly Vector3 FixedHipsPosition = new Vector3(0f, MotionFrame.StandingHipsHeight, 0f);
 
         /// <summary>Hips points take part in the torso only when both reach this visibility and presence.</summary>
         public const float HipVisibleThreshold = 0.5f;
@@ -866,21 +867,5 @@ namespace VirtualLive.Input.Webcam
             if (q.w < 0f) q = new Quaternion(-q.x, -q.y, -q.z, -q.w);
             return Normalize(new Quaternion(q.x, q.y, q.z, q.w + 1f));
         }
-
-        static Quaternion Normalize(Quaternion q)
-        {
-            var sq = (double)q.x * q.x + (double)q.y * q.y + (double)q.z * q.z + (double)q.w * q.w;
-            if (double.IsNaN(sq) || double.IsInfinity(sq) || sq < 1e-12) return Quaternion.identity;
-            var inv = (float)(1.0 / Math.Sqrt(sq));
-            return new Quaternion(q.x * inv, q.y * inv, q.z * inv, q.w * inv);
-        }
-
-        static Quaternion Conjugate(Quaternion q) => new Quaternion(-q.x, -q.y, -q.z, q.w);
-
-        static bool IsFinite(float v) => !float.IsNaN(v) && !float.IsInfinity(v);
-
-        static bool IsFinite(Vector3 v) => IsFinite(v.x) && IsFinite(v.y) && IsFinite(v.z);
-
-        static bool IsFinite(Quaternion q) => IsFinite(q.x) && IsFinite(q.y) && IsFinite(q.z) && IsFinite(q.w);
     }
 }

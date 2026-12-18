@@ -1,4 +1,5 @@
 using UnityEngine;
+using static VirtualLive.Input.MotionMath;
 
 namespace VirtualLive.Retarget
 {
@@ -40,7 +41,5 @@ namespace VirtualLive.Retarget
         public HeadShape Scaled(float k) => new HeadShape(HalfWidth * k, Below * k, Above * k);
 
         public override string ToString() => $"half width {HalfWidth:0.000}, below {Below:0.000}, above {Above:0.000}";
-
-        static bool IsFinite(float f) => !float.IsNaN(f) && !float.IsInfinity(f);
     }
 }

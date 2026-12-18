@@ -1,6 +1,7 @@
 using UniVRM10;
 using UnityEngine;
 using VirtualLive.Input;
+using static VirtualLive.Input.MotionMath;
 
 namespace VirtualLive.Stage
 {
@@ -135,7 +136,5 @@ namespace VirtualLive.Stage
         static float Mean(float[] shapes, int a, int b) => 0.5f * (Get(shapes, a) + Get(shapes, b));
 
         static float Remap(float v, float low, float high) => Mathf.Clamp01((v - low) / (high - low));
-
-        static bool IsFinite(float v) => !float.IsNaN(v) && !float.IsInfinity(v);
     }
 }

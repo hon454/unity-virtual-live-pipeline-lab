@@ -1,5 +1,6 @@
 using System;
 using UnityEngine;
+using static VirtualLive.Input.MotionMath;
 
 namespace VirtualLive.Cleanup
 {
@@ -49,7 +50,5 @@ namespace VirtualLive.Cleanup
         }
 
         static bool Positive(float f) => IsFinite(f) && f > 0f;
-
-        static bool IsFinite(float f) => !float.IsNaN(f) && !float.IsInfinity(f);
     }
 }

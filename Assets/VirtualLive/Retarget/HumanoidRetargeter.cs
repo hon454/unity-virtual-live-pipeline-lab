@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using VirtualLive.Cleanup;
 using VirtualLive.Input;
+using static VirtualLive.Input.MotionMath;
 
 namespace VirtualLive.Retarget
 {
@@ -255,7 +256,7 @@ namespace VirtualLive.Retarget
                 var bone = bones[i];
                 if (_frame.GetConfidence(bone) <= 0f) continue;
                 var q = _frame.GetRotation(bone);
-                if (!IsUsable(q)) continue;
+                if (!CanNormalize(q)) continue;
                 rig.SetLocalRotation(bone, q);
             }
             if (IsFinite(_frame.HipsPosition)) rig.SetHipsPosition(_frame.HipsPosition);
@@ -315,16 +316,6 @@ namespace VirtualLive.Retarget
             HandPlacement.Apply(_sourceArms, target.LeftArm, target.RightArm, target.Body, target.Head, _handStep,
                 ref target.MovedLeft, ref target.MovedRight);
         }
-
-        static bool IsUsable(Quaternion q)
-        {
-            var sq = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w;
-            return !float.IsNaN(sq) && !float.IsInfinity(sq) && sq > 1e-8f;
-        }
-
-        static bool IsFinite(Vector3 v) =>
-            !(float.IsNaN(v.x) || float.IsNaN(v.y) || float.IsNaN(v.z) ||
-              float.IsInfinity(v.x) || float.IsInfinity(v.y) || float.IsInfinity(v.z));
 
         void OnDestroy()
         {

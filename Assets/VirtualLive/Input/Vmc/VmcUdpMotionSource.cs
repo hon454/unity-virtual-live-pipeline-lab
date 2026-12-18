@@ -142,9 +142,9 @@ namespace VirtualLive.Input.Vmc
         /// <summary>Issue #37 decision 3: bones received within the last 0.1 s have confidence 1.</summary>
         public static readonly TimeSpan DefaultFreshWindow = TimeSpan.FromSeconds(0.1);
 
-        public static readonly byte[] RootAddress = Encoding.ASCII.GetBytes("/VMC/Ext/Root/Pos");
-        public static readonly byte[] BoneAddress = Encoding.ASCII.GetBytes("/VMC/Ext/Bone/Pos");
-        public static readonly byte[] TimeAddress = Encoding.ASCII.GetBytes("/VMC/Ext/T");
+        public static readonly byte[] RootAddress = Encoding.ASCII.GetBytes(VmcNames.RootAddress);
+        public static readonly byte[] BoneAddress = Encoding.ASCII.GetBytes(VmcNames.BoneAddress);
+        public static readonly byte[] TimeAddress = Encoding.ASCII.GetBytes(VmcNames.TimeAddress);
 
         /// <summary>
         /// #176: a datagram without a matching <c>/VMC/Ext/T</c> that arrives within this time of the
@@ -153,22 +153,12 @@ namespace VirtualLive.Input.Vmc
         /// </summary>
         public static readonly TimeSpan PoseWindow = TimeSpan.FromMilliseconds(2);
 
-        /// <summary>VMC bone names are the <see cref="HumanBodyBones"/> names; ASCII, by bone index.</summary>
-        static readonly byte[][] BoneNames = BuildBoneNames();
-
-        static byte[][] BuildBoneNames()
-        {
-            var names = new byte[MotionFrame.BoneCount][];
-            for (var b = 0; b < names.Length; b++) names[b] = Encoding.ASCII.GetBytes(((HumanBodyBones)b).ToString());
-            return names;
-        }
-
         /// <summary>The bone whose VMC name is <paramref name="name"/> (exact, case-sensitive).</summary>
         public static bool TryGetBone(ReadOnlySpan<byte> name, out HumanBodyBones bone)
         {
-            for (var b = 0; b < BoneNames.Length; b++)
+            for (var b = 0; b < VmcNames.BoneCount; b++)
             {
-                if (!name.SequenceEqual(BoneNames[b])) continue;
+                if (!name.SequenceEqual(VmcNames.BoneNameAscii(b))) continue;
                 bone = (HumanBodyBones)b;
                 return true;
             }
@@ -269,7 +259,7 @@ namespace VirtualLive.Input.Vmc
             if (!TryReadPose(in message, out var position, out var rotation)) return;
             _usable = true;
             var b = (int)bone;
-            if (VmcMath.TryNormalize(rotation, out var good))
+            if (MotionMath.TryNormalize(rotation, out var good))
             {
                 _rotations[b] = good;
                 _goodTicks[b] = _now;
@@ -279,7 +269,7 @@ namespace VirtualLive.Input.Vmc
                 // Bad value: keep the last good rotation, and the bone is not tracked from now on.
                 _goodTicks[b] = Never;
             }
-            if (bone == HumanBodyBones.Hips && VmcMath.IsFinite(position)) _hipsLocal = position;
+            if (bone == HumanBodyBones.Hips && MotionMath.IsFinite(position)) _hipsLocal = position;
         }
 
         void ReadRoot(in OscMessage message)
@@ -287,8 +277,8 @@ namespace VirtualLive.Input.Vmc
             if (!message.TryGetString(0, out _)) return;
             if (!TryReadPose(in message, out var position, out var rotation)) return;
             _usable = true;
-            if (VmcMath.IsFinite(position)) _rootPosition = position;
-            if (VmcMath.TryNormalize(rotation, out var good)) _rootRotation = good;
+            if (MotionMath.IsFinite(position)) _rootPosition = position;
+            if (MotionMath.TryNormalize(rotation, out var good)) _rootRotation = good;
         }
 
         /// <summary>Arguments 1..7 as position (x, y, z) and rotation (x, y, z, w).</summary>
@@ -361,27 +351,8 @@ namespace VirtualLive.Input.Vmc
                 destination.BoneConfidence[b] = frame.Fresh[b] ? 1f : 0f;
             }
             var hips = (int)HumanBodyBones.Hips;
-            destination.BoneRotations[hips] = VmcMath.Normalize(frame.RootRotation * frame.LocalRotations[hips]);
+            destination.BoneRotations[hips] = MotionMath.Normalize(frame.RootRotation * frame.LocalRotations[hips]);
             destination.HipsPosition = frame.RootPosition + frame.RootRotation * frame.HipsLocalPosition;
         }
-    }
-
-    static class VmcMath
-    {
-        public static bool TryNormalize(Quaternion q, out Quaternion result)
-        {
-            result = Quaternion.identity;
-            var sq = (double)q.x * q.x + (double)q.y * q.y + (double)q.z * q.z + (double)q.w * q.w;
-            if (double.IsNaN(sq) || double.IsInfinity(sq) || sq < 1e-8) return false;
-            var inv = (float)(1.0 / Math.Sqrt(sq));
-            result = new Quaternion(q.x * inv, q.y * inv, q.z * inv, q.w * inv);
-            return true;
-        }
-
-        public static Quaternion Normalize(Quaternion q) => TryNormalize(q, out var r) ? r : Quaternion.identity;
-
-        public static bool IsFinite(Vector3 v) =>
-            !(float.IsNaN(v.x) || float.IsNaN(v.y) || float.IsNaN(v.z) ||
-              float.IsInfinity(v.x) || float.IsInfinity(v.y) || float.IsInfinity(v.z));
     }
 }

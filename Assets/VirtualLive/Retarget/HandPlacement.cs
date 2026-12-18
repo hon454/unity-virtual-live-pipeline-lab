@@ -1,4 +1,5 @@
 using UnityEngine;
+using static VirtualLive.Input.MotionMath;
 
 namespace VirtualLive.Retarget
 {
@@ -358,9 +359,5 @@ namespace VirtualLive.Retarget
             c = arm.Hand.position;
             arm.Lower.rotation = Quaternion.FromToRotation(c - b, wrist - b) * arm.Lower.rotation;
         }
-
-        static bool IsFinite(float f) => !float.IsNaN(f) && !float.IsInfinity(f);
-
-        static bool IsFinite(Vector3 v) => IsFinite(v.x) && IsFinite(v.y) && IsFinite(v.z);
     }
 }

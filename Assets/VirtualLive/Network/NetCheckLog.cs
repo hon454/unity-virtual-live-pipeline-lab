@@ -3,6 +3,7 @@ using System.Globalization;
 using System.IO;
 using UnityEngine;
 using VirtualLive.Input;
+using static VirtualLive.Input.MotionMath;
 
 namespace VirtualLive.Network
 {
@@ -205,7 +206,5 @@ namespace VirtualLive.Network
                 return false;
             }
         }
-
-        static bool IsFinite(double v) => !double.IsNaN(v) && !double.IsInfinity(v);
     }
 }

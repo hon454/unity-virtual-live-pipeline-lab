@@ -3,6 +3,7 @@ using UnityEngine;
 using VirtualLive.Cleanup;
 using VirtualLive.Input;
 using VirtualLive.Retarget;
+using static VirtualLive.Input.MotionMath;
 
 namespace VirtualLive.Stage
 {
@@ -236,10 +237,6 @@ namespace VirtualLive.Stage
             _lastBoundaryCutTime = now;
             BoundaryCutCount++;
         }
-
-        static bool IsFinite(Vector3 v) =>
-            !(float.IsNaN(v.x) || float.IsNaN(v.y) || float.IsNaN(v.z) ||
-              float.IsInfinity(v.x) || float.IsInfinity(v.y) || float.IsInfinity(v.z));
 
         // 바뀔 때만 렌더러를 찾아 켜고 끈다(프레임마다 할당하지 않는다). forceRenderingOff라 그림자도 빠지고,
         // 아바타의 GameObject와 Animator, UniVRM 런타임은 그대로 돈다.

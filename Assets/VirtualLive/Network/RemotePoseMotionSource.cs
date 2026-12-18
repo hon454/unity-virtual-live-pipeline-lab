@@ -1,6 +1,7 @@
 using System;
 using UnityEngine;
 using VirtualLive.Input;
+using static VirtualLive.Input.MotionMath;
 
 namespace VirtualLive.Network
 {
@@ -550,7 +551,5 @@ namespace VirtualLive.Network
             if (a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w < 0f) b = new Quaternion(-b.x, -b.y, -b.z, -b.w);
             return Quaternion.SlerpUnclamped(a, b, w);
         }
-
-        static bool IsFinite(double v) => !double.IsNaN(v) && !double.IsInfinity(v);
     }
 }

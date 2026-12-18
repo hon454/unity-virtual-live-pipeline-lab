@@ -1,5 +1,6 @@
 using System;
 using UnityEngine;
+using static VirtualLive.Input.MotionMath;
 
 namespace VirtualLive.Retarget
 {
@@ -95,8 +96,6 @@ namespace VirtualLive.Retarget
         static float Or(float f, float fallback) => IsFinite(f) ? f : fallback;
 
         static bool Positive(float f) => IsFinite(f) && f > 0f;
-
-        static bool IsFinite(float f) => !float.IsNaN(f) && !float.IsInfinity(f);
     }
 
     /// <summary>
@@ -445,9 +444,5 @@ namespace VirtualLive.Retarget
             c = leg.Foot.position;
             leg.Lower.rotation = Quaternion.FromToRotation(c - b, ankle - b) * leg.Lower.rotation;
         }
-
-        static bool IsFinite(float f) => !float.IsNaN(f) && !float.IsInfinity(f);
-
-        static bool IsFinite(Vector3 v) => IsFinite(v.x) && IsFinite(v.y) && IsFinite(v.z);
     }
 }

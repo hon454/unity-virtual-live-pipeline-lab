@@ -31,6 +31,13 @@ namespace VirtualLive.Input
         /// <summary>Hips position in meters, relative to the stage origin of the performer.</summary>
         public Vector3 HipsPosition;
 
+        /// <summary>
+        /// Hips height (m) of a performer standing straight in the standard frame: the normalized rig
+        /// that retargeting scales from, the cleanup's standby pose and the webcam's fixed hips all use
+        /// this one value (#242).
+        /// </summary>
+        public const float StandingHipsHeight = 0.92f;
+
         /// <summary>Normalized local rotation per bone, indexed by <see cref="HumanBodyBones"/>.</summary>
         public readonly Quaternion[] BoneRotations = new Quaternion[BoneCount];
 

@@ -1,4 +1,5 @@
 using UnityEngine;
+using static VirtualLive.Input.MotionMath;
 
 namespace VirtualLive.Retarget
 {
@@ -71,7 +72,5 @@ namespace VirtualLive.Retarget
         }
 
         public override string ToString() => $"hips {HipsHeight:0.000}, ankle {AnkleHeight:0.000}, leg {LegLength:0.000}";
-
-        static bool IsFinite(float f) => !float.IsNaN(f) && !float.IsInfinity(f);
     }
 }
