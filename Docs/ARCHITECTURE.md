@@ -50,7 +50,7 @@ flowchart LR
 | `Assets/Avatars/` | 아바타. `Downloaded/`는 받는 샘플(커밋 안 함) | 있음 |
 | `Assets/Photon/` | Photon Fusion SDK(커밋 안 함, 설정 파일만 커밋) | 있음 |
 | `MotionData/` | 커밋하는 모캡 클립과 출처 | 있음 |
-| `Tools/` | Python 송신기와 추적기, 받는 스크립트, SDK 가져오기. 테스트는 `Tools/tests/` | BVH 송신기와 결함 단계(`sender_faults.py`), 같은 클립을 MVN 형식과 VMC 형식으로 보내는 송신기(`mvn_udp_sender.py`, `vmc_udp_sender.py`, T자세 표는 `humanoid_pose.py` 한곳), 결함 켜기·끄기 제어 입력(`sender_control.py`), 데모 실행기(`run_demo.py`), 시연 대본 진행(`demo_script.py`, 대본 `demo_scripts/`), 수신 확인 스크립트, 받는 스크립트, 테스트용 녹화 묶음 스크립트, 결함 비교 녹화와 비교 표 실행기(`make_fault_recordings.py`, `compare_cleanup.py`), 클린업 지연 측정기(`measure_cleanup_latency.py`), 웹캠 추적기(`webcam_tracker.py`, 코덱 `webcam_stream.py`, 모델 받기 `fetch_webcam_models.py`, 전용 가상 환경 `webcam/`) 있음 |
+| `Tools/` | Python 송신기와 추적기, 받는 스크립트, SDK 가져오기. 테스트는 `Tools/tests/` | BVH 송신기와 결함 단계(`sender_faults.py`), 같은 클립을 MVN 형식과 VMC 형식으로 보내는 송신기(`mvn_udp_sender.py`, `vmc_udp_sender.py`, T자세 표는 `humanoid_pose.py` 한곳), 결함 켜기·끄기 제어 입력(`sender_control.py`), 데모 실행기(`run_demo.py`), 시연 대본 진행(`demo_script.py`, 대본 `demo_scripts/`), 수신 확인 스크립트, 받는 스크립트, 외부 VMC 도구 기록기(`vmc_tool_log.py`), 테스트용 녹화 묶음 스크립트, 결함 비교 녹화와 비교 표 실행기(`make_fault_recordings.py`, `compare_cleanup.py`), 클린업 지연 측정기(`measure_cleanup_latency.py`), 웹캠 추적기(`webcam_tracker.py`, 코덱 `webcam_stream.py`, 모델 받기 `fetch_webcam_models.py`, 전용 가상 환경 `webcam/`) 있음 |
 | `Docs/` | 문서. 지도는 [AGENTS.md](../AGENTS.md) | 있음 |
 
 어셈블리는 `VirtualLive.<영역>`으로 이름 짓고 영역은 [writing.md](Guides/writing.md) "scope"를 따른다. 표준 데이터 형식을 담는 `VirtualLive.Input` 어셈블리는 다른 영역 어셈블리를 참조하지 않는다. `VirtualLive.Cleanup`은 `VirtualLive.Input`만 참조한다. `VirtualLive.Retarget`은 `VirtualLive.Input`과 `VirtualLive.Cleanup`만 참조하고 UniVRM을 모른다. `VirtualLive.Stage`가 셋을 참조해 무대에서 잇는다. `VirtualLive.Output`은 `Input`, `Retarget`, `Stage`와 KlakSyphon을 참조하고, 무대 코드는 송출을 모른다. `VirtualLive.Console`은 `Input`, `Stage`, `Output`과 Input System을 참조하고, 무대와 송출 코드는 콘솔을 모른다. `VirtualLive.Network`는 `VirtualLive.Input`만 참조하고 Fusion을 참조하지 않는다(`overrideReferences`로 미리 컴파일된 DLL도 받지 않는다). 그래서 SDK 없는 체크아웃에서도 컴파일된다. Fusion을 쓰는 런타임 코드는 `VirtualLive.Network.Fusion`(`Assets/VirtualLive/Network.Fusion/`) 하나에만 있고, 아래 "역할 세션"의 게이트로 SDK가 있을 때만 컴파일된다. 이 어셈블리가 `Network`, `Input`, `Retarget`, `Stage`, `Console`을 참조하고 반대 방향 참조는 없다.
@@ -160,7 +160,7 @@ flowchart LR
 
 ### VMC 출력
 
-`VmcMotionOutput`(`[DefaultExecutionOrder(12100)]`, `StageOutput` 다음)이 무대가 입힌 자세를 VMC(OSC 1.0 over UDP)로 보내, VMC를 받는 다른 도구가 이 파이프라인의 출력을 쓸 수 있게 한다(#159). `HumanoidRetargeter`와 같은 GameObject에 붙이거나 `Retargeter`로 정한다. 무대 코드와 입력 코드는 이 컴포넌트를 모른다. 장면에는 아직 붙어 있지 않다.
+`VmcMotionOutput`(`[DefaultExecutionOrder(12100)]`, `StageOutput` 다음)이 무대가 입힌 자세를 VMC(OSC 1.0 over UDP)로 보내, VMC를 받는 다른 도구가 이 파이프라인의 출력을 쓸 수 있게 한다(#159). `HumanoidRetargeter`와 같은 GameObject에 붙이거나 `Retargeter`로 정한다. 무대 코드와 입력 코드는 이 컴포넌트를 모른다. 장면에는 붙어 있지 않고, `run_demo.py --vmc-out [HOST:]PORT`가 무대가 준비된 뒤 `unity command script eval`로 무대 GameObject에 붙여 켠다(기본 `127.0.0.1:39540`, 무대가 VMC를 받는 39539의 한 칸 옆. Play를 끄면 사라진다, #161).
 
 - **켜기:** 기본은 꺼져 있다(`Sending`). 켜면 `Host`:`Port`(기본 `127.0.0.1`:39539, IPv4 주소만)로 보낸다. 주소나 포트를 바꾸면 다음 `LateUpdate`에서 소켓을 다시 연다. IPv4 주소가 아니거나 포트가 범위 밖이면 그 값마다 경고 한 번을 찍고 보내지 않는다.
 - **보내는 프레임(이슈 #37 결정 4 "가"):** `HumanoidRetargeter.LastFrame`, 곧 클린업을 지난 표준 프레임을 리타기터가 새 프레임을 입힌 Unity 프레임(`LastAppliedUnityFrame`)마다 한 번 보낸다. 메운 프레임(`IsFilled`)도 보내서, 받는 도구에서도 입력이 끊긴 동안 마지막 자세가 남는다. 아바타별 보정(발 고정)과 UniVRM 뒤의 실제 뼈가 아니라 그 앞의 표준 프레임이다.
@@ -352,7 +352,7 @@ UDP로 받는 어댑터는 `VirtualLive.Input.Udp`의 `UdpFrameReceiver<TFrame>`
 
 `VirtualLive.Input.Vmc`의 두 파일이 VMC 프로토콜(OSC 1.0 over UDP)의 자세 메시지를 표준 모션 프레임으로 바꾼다(#158). `Vmc/VmcOsc.cs`는 OSC 읽기·쓰기이고(이슈 #37 결정 1 "가", 라이브러리를 쓰지 않는다), `Vmc/VmcUdpMotionSource.cs`가 어댑터다. 공통 UDP 코드, 표준 프레임, BVH·MVN 어댑터, 클린업, 리타기팅, 무대는 고치지 않았다(불변식 1). VMC 주소와 뼈 이름에 관한 지식은 이 두 파일 밖으로 나가지 않는다(불변식 2).
 
-- `VmcUdpMotionSource`(`IMotionSource`): 공통 수신기를 하나 들고(기본 포트 39539, 소스 ID `vmc`, 끊김 0.25초) 데이터그램 처리기만 더한다. 받는 주소는 기본 루프백이고 생성자의 `address`로 바꾼다(다른 기기의 도구에서 받으려면 `IPAddress.Any`). 변환은 메인 스레드의 `TryReadLatest`에서 하고, t0은 `VmcPoseClock`이 정한다(아래 "자세 묶기와 t0").
+- `VmcUdpMotionSource`(`IMotionSource`): 공통 수신기를 하나 들고(기본 포트 39539, 소스 ID `vmc`, 끊김 0.25초) 데이터그램 처리기만 더한다. 받는 주소는 기본 루프백이고 생성자의 `address`로 바꾼다(다른 기기의 도구에서 받으려면 `IPAddress.Any`). 같은 맥의 외부 도구에서 받을 때는 `run_demo.py --input vmc --external`이 녹화 송신기 없이 무대를 띄운다(#161, 순서는 [vmc-tool-check.md](Guides/vmc-tool-check.md)). 변환은 메인 스레드의 `TryReadLatest`에서 하고, t0은 `VmcPoseClock`이 정한다(아래 "자세 묶기와 t0").
 - `VmcOsc`(수신 스레드): 메시지와 번들(중첩 포함, 깊이 8까지)을 할당 없이 푼다. 주소(`/`로 시작)와 형식 태그(`,`로 시작) 문자열의 NUL 끝과 4바이트 패딩, 알려진 형식 태그(`i f s S b h t d T F N I`), 인자 길이가 메시지 길이와 꼭 맞는지를 본다. 틀린 메시지는 그것만 버린다. 번들 원소 크기가 0 이하, 4의 배수가 아님, 번들 밖으로 나감이면 그 번들의 나머지를 버린다(앞 원소는 이미 쓴다). 깊이 8을 넘는 번들은 버린다. `OscWriter`는 고정 버퍼에 메시지와 번들을 쓴다(테스트, 위 "송출"의 "VMC 출력").
 - `VmcPoseState`(수신 스레드): 데이터그램 사이에 자세를 쌓아 두고, 쓸 수 있는 메시지가 하나라도 든 데이터그램이 끝날 때마다 그 상태를 프레임 버퍼(`VmcFrame`)에 복사해 `UsableFrame`으로 낸다. 쓸 수 있는 메시지가 없는 데이터그램(`/VMC/Ext/OK`, `/VMC/Ext/T`만 있거나 깨진 것)은 `Ignored`다. 데이터그램마다 자세 번호(`VmcFrame.Pose`)도 정한다(아래 "자세 묶기와 t0").
 - `VmcFrameConverter`(메인 스레드): 표준 프레임을 채운다. EditMode에서 따로 테스트한다.
