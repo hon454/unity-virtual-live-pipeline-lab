@@ -3,6 +3,7 @@ using System.Buffers.Binary;
 using System.Text;
 using UnityEngine;
 using VirtualLive.Input;
+using static VirtualLive.Input.MotionMath;
 
 namespace VirtualLive.Network
 {
@@ -376,7 +377,5 @@ namespace VirtualLive.Network
                 if (s[i] != bytes[i]) return false;
             return true;
         }
-
-        static bool IsFinite(float v) => !float.IsNaN(v) && !float.IsInfinity(v);
     }
 }

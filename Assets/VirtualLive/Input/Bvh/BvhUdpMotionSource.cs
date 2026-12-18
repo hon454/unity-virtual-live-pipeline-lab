@@ -6,6 +6,7 @@ using System.Threading;
 using UnityEngine;
 using VirtualLive.Input.Udp;
 using VirtualLive.Input.Wire;
+using static VirtualLive.Input.MotionMath;
 
 namespace VirtualLive.Input.Bvh
 {
@@ -391,25 +392,5 @@ namespace VirtualLive.Input.Bvh
             var parentPosition = HipsFromSkeletonRoot(root, p);
             return parentPosition + _world[p] * _restOffset[joint];
         }
-
-        // ---- quaternion helpers (pure math, no engine calls) ----
-
-        static bool TryNormalize(Quaternion q, out Quaternion result)
-        {
-            result = Quaternion.identity;
-            var sq = (double)q.x * q.x + (double)q.y * q.y + (double)q.z * q.z + (double)q.w * q.w;
-            if (double.IsNaN(sq) || double.IsInfinity(sq) || sq < 1e-8) return false;
-            var inv = (float)(1.0 / Math.Sqrt(sq));
-            result = new Quaternion(q.x * inv, q.y * inv, q.z * inv, q.w * inv);
-            return true;
-        }
-
-        static Quaternion Normalize(Quaternion q) => TryNormalize(q, out var r) ? r : Quaternion.identity;
-
-        static Quaternion Conjugate(Quaternion q) => new Quaternion(-q.x, -q.y, -q.z, q.w);
-
-        static bool IsFinite(Vector3 v) =>
-            !(float.IsNaN(v.x) || float.IsNaN(v.y) || float.IsNaN(v.z) ||
-              float.IsInfinity(v.x) || float.IsInfinity(v.y) || float.IsInfinity(v.z));
     }
 }

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using VirtualLive.Input;
 using Object = UnityEngine.Object;
 
 namespace VirtualLive.Retarget
@@ -20,7 +21,7 @@ namespace VirtualLive.Retarget
     /// </summary>
     public sealed class NormalizedHumanoidRig : IDisposable
     {
-        public const float HipsHeight = 0.92f;
+        public const float HipsHeight = MotionFrame.StandingHipsHeight;
 
         /// <summary>The ankles' height in the T-pose (m). <see cref="AvatarCalibration.Source"/> is this rig.</summary>
         public const float AnkleHeight = 0.08f;

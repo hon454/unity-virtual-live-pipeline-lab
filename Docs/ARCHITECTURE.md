@@ -42,6 +42,7 @@ flowchart LR
 | 위치 | 하는 일 | 상태 |
 | --- | --- | --- |
 | `Assets/VirtualLive/` | 이 프로젝트의 코드. 영역마다 어셈블리(asmdef) 하나 | `Input/`, `Cleanup/`, `Retarget/`, `Stage/`, `Output/`, `Console/`, `Network/`, `Network.Fusion/`(SDK가 있을 때만 컴파일), `Editor/` 있음 |
+| `Assets/VirtualLive/Input/MotionMath.cs`, `Input/Vmc/VmcNames.cs`, `MotionFrame.StandingHipsHeight` | 영역이 같이 쓰는 도우미와 상수(#242). 유한 검사, 쿼터니언 정규화(길이 제곱 1e-8 미만은 "거의 0")·켤레, 선 엉덩이 높이 0.92 m, VMC 주소와 뼈 이름 표. 모든 영역이 참조하는 `VirtualLive.Input`에 두어 어댑터가 서로를 참조하지 않는다. 영역마다 사본을 다시 쓰지 않는다 | 있음 |
 | `Assets/VirtualLive/UI/` | 운영자 화면(지연 표시, M2 운영자 콘솔)이 같이 쓰는 UI Toolkit 테마, USS, 폰트. 코드는 없다 | 있음 |
 | `Assets/Scenes/Stage.unity` | `StageBootstrap`, `StageOutput`, `OperatorConsole`, `MotionInputSelector`가 붙은 GameObject 하나만 있는 장면. 에디터 스크립트가 만든다 | 있음 |
 | `Assets/Tests/EditMode/` | 순수 로직 테스트 | 있음 |

@@ -1,5 +1,6 @@
 using UnityEngine;
 using VirtualLive.Input;
+using static VirtualLive.Input.MotionMath;
 
 namespace VirtualLive.Cleanup
 {
@@ -120,13 +121,12 @@ namespace VirtualLive.Cleanup
 
         /// <summary>
         /// The standby pose's hips height, in standard-frame meters (#196): the standing hips height of
-        /// the normalized rig that retargeting scales from (<c>NormalizedHumanoidRig.HipsHeight</c>,
+        /// the normalized rig that retargeting scales from (<see cref="MotionFrame.StandingHipsHeight"/>,
         /// 0.92 m), where a straight-legged pose has its feet on the floor. Only x and z keep the value
         /// shown when the blend in starts, so a request from a crouch stands the avatars up instead of
-        /// pushing straight legs through the floor. Cleanup does not reference retargeting, so the
-        /// value is repeated here and a test keeps the two equal.
+        /// pushing straight legs through the floor.
         /// </summary>
-        public const float StandbyHipsHeight = 0.92f;
+        public const float StandbyHipsHeight = MotionFrame.StandingHipsHeight;
 
         /// <summary>
         /// The sideways hips move between two frames right after each other that counts as a jump
@@ -844,20 +844,5 @@ namespace VirtualLive.Cleanup
             var x = (float)t;
             return x * x * (3f - 2f * x);
         }
-
-        static bool TryNormalize(ref Quaternion q)
-        {
-            var sq = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w;
-            if (!IsFinite(sq) || sq < 1e-8f) return false;
-            var inv = 1f / Mathf.Sqrt(sq);
-            q = new Quaternion(q.x * inv, q.y * inv, q.z * inv, q.w * inv);
-            return true;
-        }
-
-        static bool IsFinite(float f) => !float.IsNaN(f) && !float.IsInfinity(f);
-
-        static bool IsFinite(double d) => !double.IsNaN(d) && !double.IsInfinity(d);
-
-        static bool IsFinite(Vector3 v) => IsFinite(v.x) && IsFinite(v.y) && IsFinite(v.z);
     }
 }

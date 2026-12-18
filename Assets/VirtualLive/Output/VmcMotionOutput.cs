@@ -7,6 +7,7 @@ using UnityEngine;
 using VirtualLive.Input;
 using VirtualLive.Input.Vmc;
 using VirtualLive.Retarget;
+using static VirtualLive.Input.MotionMath;
 
 namespace VirtualLive.Output
 {
@@ -45,16 +46,15 @@ namespace VirtualLive.Output
         /// <summary>Largest datagram sent: one Ethernet MTU, as the VMC sender tool uses.</summary>
         public const int MaxDatagramSize = 1500;
 
-        public const string OkAddress = "/VMC/Ext/OK";
-        public const string TimeAddress = "/VMC/Ext/T";
-        public const string RootAddress = "/VMC/Ext/Root/Pos";
-        public const string BoneAddress = "/VMC/Ext/Bone/Pos";
-        public const string RootName = "root";
+        public const string OkAddress = VmcNames.OkAddress;
+        public const string TimeAddress = VmcNames.TimeAddress;
+        public const string RootAddress = VmcNames.RootAddress;
+        public const string BoneAddress = VmcNames.BoneAddress;
+        public const string RootName = VmcNames.RootName;
 
         const string PoseTags = "sfffffff";
 
-        // Bone names and the bytes each Bone/Pos message takes, made once (ToString allocates).
-        static readonly string[] BoneNames = new string[MotionFrame.BoneCount];
+        // The bytes each Bone/Pos message takes, made once. Bone names come from VmcNames.
         static readonly int[] BoneMessageSizes = new int[MotionFrame.BoneCount];
         static readonly int OkMessageSize = MessageSize(OkAddress, "i", 4);
         static readonly int TimeMessageSize = MessageSize(TimeAddress, "f", 4);
@@ -62,11 +62,8 @@ namespace VirtualLive.Output
 
         static VmcMotionOutput()
         {
-            for (var b = 0; b < BoneNames.Length; b++)
-            {
-                BoneNames[b] = ((HumanBodyBones)b).ToString();
-                BoneMessageSizes[b] = MessageSize(BoneAddress, PoseTags, OscStringSize(BoneNames[b]) + 28);
-            }
+            for (var b = 0; b < BoneMessageSizes.Length; b++)
+                BoneMessageSizes[b] = MessageSize(BoneAddress, PoseTags, OscStringSize(VmcNames.BoneName(b)) + 28);
         }
 
         static int OscStringSize(string text) => (Encoding.UTF8.GetByteCount(text) + 4) & ~3;
@@ -203,7 +200,7 @@ namespace VirtualLive.Output
                 }
                 size += need;
                 var position = b == (int)HumanBodyBones.Hips ? _lastHipsPosition : _bonePositions[b];
-                WritePose(BoneAddress, BoneNames[b], position, rotation);
+                WritePose(BoneAddress, VmcNames.BoneName(b), position, rotation);
             }
             datagrams += Flush();
             FramesSent++;
@@ -336,19 +333,5 @@ namespace VirtualLive.Output
         void OnDisable() => CloseSocket();
 
         void OnDestroy() => CloseSocket();
-
-        static bool TryNormalize(Quaternion q, out Quaternion result)
-        {
-            result = Quaternion.identity;
-            var sq = (double)q.x * q.x + (double)q.y * q.y + (double)q.z * q.z + (double)q.w * q.w;
-            if (double.IsNaN(sq) || double.IsInfinity(sq) || sq < 1e-8) return false;
-            var inv = (float)(1.0 / Math.Sqrt(sq));
-            result = new Quaternion(q.x * inv, q.y * inv, q.z * inv, q.w * inv);
-            return true;
-        }
-
-        static bool IsFinite(Vector3 v) =>
-            !(float.IsNaN(v.x) || float.IsNaN(v.y) || float.IsNaN(v.z) ||
-              float.IsInfinity(v.x) || float.IsInfinity(v.y) || float.IsInfinity(v.z));
     }
 }

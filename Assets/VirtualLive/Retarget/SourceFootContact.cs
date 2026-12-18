@@ -2,6 +2,7 @@ using System;
 using UnityEngine;
 using VirtualLive.Cleanup;
 using VirtualLive.Input;
+using static VirtualLive.Input.MotionMath;
 
 namespace VirtualLive.Retarget
 {
@@ -258,9 +259,5 @@ namespace VirtualLive.Retarget
 
         static bool HasLegs(MotionFrame frame, Foot foot) =>
             frame.GetConfidence(foot.Upper) > 0f && frame.GetConfidence(foot.Lower) > 0f && frame.GetConfidence(foot.Ankle) > 0f;
-
-        static bool IsFinite(Vector3 v) =>
-            !(float.IsNaN(v.x) || float.IsNaN(v.y) || float.IsNaN(v.z) ||
-              float.IsInfinity(v.x) || float.IsInfinity(v.y) || float.IsInfinity(v.z));
     }
 }
