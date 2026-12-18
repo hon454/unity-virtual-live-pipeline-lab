@@ -233,8 +233,9 @@ namespace VirtualLive.Input.Webcam
     /// <para>
     /// Rotations are built from directions between points, so a bone has no twist about its own
     /// axis beyond what the points show: upper and lower arms are the smallest swing from the T-pose
-    /// direction (twist 0), and the hand's roll (from the index and pinky points) carries the
-    /// forearm's twist. Lower body and fingers are not tracked.
+    /// direction (twist 0). The hand continues the forearm's direction and only its roll (from the
+    /// index and pinky points) is tracked; it carries the forearm's twist. Lower body and fingers are
+    /// not tracked.
     /// </para>
     /// </summary>
     public sealed class WebcamFrameConverter
@@ -253,7 +254,10 @@ namespace VirtualLive.Input.Webcam
             /// <summary>Swing from the T-pose direction to the direction from point A to point B (depth scaled by <see cref="ArmDepthScale"/>), twist 0.</summary>
             Segment,
 
-            /// <summary>Direction from wrist A to the middle of index B and pinky C, roll from C to B.</summary>
+            /// <summary>
+            /// Points along the forearm (the parent's T-pose direction), roll from pinky C to index B; wrist A
+            /// counts only for confidence (#229, see <see cref="WebcamFrameConverter.TryHand"/>).
+            /// </summary>
             Hand,
 
             /// <summary>Neck and Head: the face transformation matrix, split in half.</summary>
@@ -721,14 +725,25 @@ namespace VirtualLive.Input.Webcam
             return TrySwing(entry.Rest, Conjugate(parentWorld) * d, out local);
         }
 
+        /// <summary>
+        /// The hand's world rotation points along the forearm (<paramref name="parentWorld"/> applied to the
+        /// T-pose direction) and is rolled so its index side faces the index point (#229). Its bend at the wrist
+        /// is not taken from the points: MediaPipe's world index and pinky points bend it the wrong way. In a real
+        /// take (#229: hands raised beside the face, palms to the camera, fingers up) the image showed the hand
+        /// 14 to 21 degrees from vertical, leaning in, while the world points leaned it 49 to 58 degrees in (median
+        /// in-plane error 32.3 degrees, p90 45.3), so with the avatars' narrow shoulders the fingers met at the chin.
+        /// Following the forearm brought the error to 19.2 (p90 24.0) there and from 16.2 to 7.9 (p90 29.9 to 16.9)
+        /// on the #227 take; half the bend did worse on both (25.4 and 11.9). The wrist point still counts for
+        /// confidence: a hand whose wrist is not seen is not trusted.
+        /// </summary>
         bool TryHand(WebcamFrame frame, BoneEntry entry, Quaternion parentWorld, out Quaternion local, out float confidence)
         {
             local = Quaternion.identity;
             confidence = 1f;
-            if (!TryPoint(frame, entry.A, out var wrist, ref confidence)) return false;
+            if (!TryPoint(frame, entry.A, out _, ref confidence)) return false;
             if (!TryPoint(frame, entry.B, out var index, ref confidence)) return false;
             if (!TryPoint(frame, entry.C, out var pinky, ref confidence)) return false;
-            if (!TryBasis((index + pinky) * 0.5f - wrist, index - pinky, out var basis)) return false;
+            if (!TryBasis(parentWorld * entry.Rest, index - pinky, out var basis)) return false;
             var restInverse = entry.Rest.x < 0f ? LeftHandRestInverse : RightHandRestInverse;
             local = Normalize(Conjugate(parentWorld) * basis * restInverse);
             return true;

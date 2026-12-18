@@ -7,14 +7,14 @@ using VirtualLive.Input.Webcam;
 namespace VirtualLive.Tests
 {
     /// <summary>
-    /// 이슈 #227의 알려진 자세 넷과 그 합성 랜드마크. 두 테스트 어셈블리는 서로 참조하지 않아 EditMode와 PlayMode에
+    /// 이슈 #227의 알려진 자세 넷, #229의 "손 벌려 얼굴 높이" 자세와 그 합성 랜드마크. 두 테스트 어셈블리는 서로 참조하지 않아 EditMode와 PlayMode에
     /// 같은 파일이 하나씩 있다(<c>WebcamArmPosesCopyTests</c>가 둘이 같은지 본다).
     /// 좌표는 MediaPipe 세계 좌표(사람 자신의 왼쪽 x &gt; 0, y 아래, z 화면 안쪽, 미터)다. 어깨는 T자세 고정값의
     /// (±0.1875, -0.5, 0)이다.
     /// </summary>
     public static class WebcamArmPoses
     {
-        public enum Pose { HandsAtFace, OneHandUp, Overhead, Attention }
+        public enum Pose { HandsAtFace, OneHandUp, Overhead, Attention, HandsBesideFace }
 
         /// <summary>
         /// 아바타 팔 방향과 사람 팔 방향의 허용 차이(도). 근거(PR 본문): 실제 테이크에서 잰 깊이 부풀림 비(세그먼트별
@@ -22,6 +22,12 @@ namespace VirtualLive.Tests
         /// 1.2도 아래(차렷)였다. 10도는 둘을 더하고 클린업 필터의 남은 차이를 덮는 값이다.
         /// </summary>
         public const float ToleranceDegrees = 10f;
+
+        /// <summary>
+        /// MediaPipe 세계 좌표의 손 점(검지·새끼)이 손을 아래팔보다 화면 안에서 더 안쪽으로 꺾는 각(도). #229 테이크에서
+        /// 세계 점은 손을 수직에서 49~58도 안쪽으로 눕혔고, 영상의 손은 14~21도였다. 아래팔 대비로 7~26도 더 안쪽이다.
+        /// </summary>
+        public const float HandPointsBendInDegrees = 30f;
 
         /// <summary>실제 테이크에서 잰, MediaPipe 세계 깊이 기울기 tan의 이미지 대비 비(세그먼트별 중앙값의 가장 작은 값과 큰 값).</summary>
         public const float DepthRatioLow = 1.65f, DepthRatioHigh = 2.27f;
@@ -51,6 +57,12 @@ namespace VirtualLive.Tests
                     // 조금 옆·앞(25도), 아래팔은 위로 조금 안쪽·앞(17도).
                     upper = new Vector3(s * 0.06f, 0.25f, -0.12f);
                     fore = new Vector3(-s * 0.08f, -0.24f, -0.08f);
+                    break;
+                case Pose.HandsBesideFace:
+                    // #229 테이크(27초)의 모양: 팔꿈치를 옆 아래로 벌리고, 아래팔은 위로 35~40도 안쪽·앞으로 세워 손목이 어깨
+                    // 바로 위에 온다. 손바닥은 카메라를 보고 손가락은 위를 향한다.
+                    upper = new Vector3(s * 0.12f, 0.10f, -0.08f);
+                    fore = new Vector3(-s * 0.10f, -0.13f, -0.07f);
                     break;
                 case Pose.OneHandUp:
                     // 왼손만 든다(교실에서 손 들기): 위팔은 옆 위, 아래팔은 위. 오른팔은 차렷.
@@ -119,6 +131,8 @@ namespace VirtualLive.Tests
         /// <summary>
         /// T자세 고정값 패킷에 두 팔을 쓴다. 팔 마디의 깊이(z)는 <paramref name="depthRatio"/>배다(MediaPipe가 든 팔의
         /// 깊이를 부풀리는 모양). 손 점(검지·새끼)은 손목에서 아래팔 방향으로 0.09 더 간 곳이고, 검지가 카메라 쪽이다.
+        /// <see cref="Pose.HandsBesideFace"/>만 손 점을 화면 안에서 <see cref="HandPointsBendInDegrees"/>만큼 안쪽으로 꺾는다
+        /// (MediaPipe가 그 자세의 손을 꺾는 모양).
         /// </summary>
         public static byte[] Packet(Pose pose, float depthRatio)
         {
@@ -149,6 +163,7 @@ namespace VirtualLive.Tests
             var elbow = shoulder + upper;
             var wrist = elbow + fore;
             var along = fore.normalized * 0.09f;
+            if (pose == Pose.HandsBesideFace) along = Quaternion.AngleAxis(-s * HandPointsBendInDegrees, Vector3.forward) * along;
             WritePoint(packet, shoulderPoint, shoulder);
             WritePoint(packet, elbowPoint, elbow);
             WritePoint(packet, wristPoint, wrist);

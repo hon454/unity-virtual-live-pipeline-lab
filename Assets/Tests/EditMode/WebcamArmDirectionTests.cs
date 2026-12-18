@@ -114,6 +114,54 @@ namespace VirtualLive.Tests
                 WebcamArmPoses.PersonDirection(WebcamArmPoses.Pose.HandsAtFace, HumanBodyBones.LeftLowerArm)), Is.LessThan(0.5f));
         }
 
+        /// <summary>
+        /// 이슈 #229: 손은 아래팔 방향을 잇고, 손 점에서는 굴림(검지 쪽이 어디를 보는지)만 받는다. MediaPipe 세계 점은
+        /// 손을 얼굴 높이로 벌려 든 자세에서 손을 영상보다 30~40도 더 안쪽으로 꺾어, 어깨가 좁은 아바타의 손끝이 턱 앞에
+        /// 모였다.
+        /// </summary>
+        [Test]
+        public void ConverterAlone_HandContinuesTheForearm_AndTakesOnlyItsRollFromTheHandPoints([Values] bool mirror)
+        {
+            var converter = new WebcamFrameConverter { Mirror = mirror };
+            var result = new MotionFrame();
+            var frame = new WebcamFrame();
+            var packet = WebcamArmPoses.Packet(WebcamArmPoses.Pose.HandsBesideFace, 1f / WebcamFrameConverter.ArmDepthScale);
+            Assert.That(WebcamPacket.TryRead(packet, SourceId, frame), Is.True);
+            converter.Convert(frame, result);
+
+            foreach (var left in new[] { true, false })
+            {
+                // 아바타의 왼팔은 Mirror가 켜져 있으면 사람의 왼팔, 꺼져 있으면 오른팔에서 온다.
+                var personLeft = left == mirror;
+                var elbow = Avatar(frame, personLeft ? WebcamFrameConverter.LeftElbow : WebcamFrameConverter.RightElbow, mirror);
+                var wrist = Avatar(frame, personLeft ? WebcamFrameConverter.LeftWrist : WebcamFrameConverter.RightWrist, mirror);
+                var index = Avatar(frame, personLeft ? WebcamFrameConverter.LeftIndex : WebcamFrameConverter.RightIndex, mirror);
+                var pinky = Avatar(frame, personLeft ? WebcamFrameConverter.LeftPinky : WebcamFrameConverter.RightPinky, mirror);
+                var rest = left ? Vector3.left : Vector3.right;
+                var hand = result.GetRotation(left ? HumanBodyBones.LeftUpperArm : HumanBodyBones.RightUpperArm)
+                           * result.GetRotation(left ? HumanBodyBones.LeftLowerArm : HumanBodyBones.RightLowerArm)
+                           * result.GetRotation(left ? HumanBodyBones.LeftHand : HumanBodyBones.RightHand);
+                var side = left ? "left" : "right";
+
+                var forearm = wrist - elbow;
+                forearm.z *= WebcamFrameConverter.ArmDepthScale;
+                var handPoints = (index + pinky) * 0.5f - wrist;
+                Assert.That(Vector3.Angle(handPoints, forearm), Is.GreaterThan(25f), $"{side}: the fixture bends the hand points");
+                Assert.That(Vector3.Angle(hand * rest, forearm), Is.LessThan(0.5f), $"{side}: hand follows the forearm");
+                // T자세 손의 검지 쪽(+Z)이 검지 - 새끼를 아래팔에 수직으로 편 방향을 본다.
+                var across = Vector3.ProjectOnPlane(index - pinky, forearm);
+                Assert.That(Vector3.Angle(hand * Vector3.forward, across), Is.LessThan(0.5f), $"{side}: hand roll");
+                Assert.That(result.GetConfidence(left ? HumanBodyBones.LeftHand : HumanBodyBones.RightHand), Is.GreaterThan(0f), side);
+            }
+        }
+
+        // 어댑터와 같은 축 변환: 사람 점을 아바타 정규화 좌표계로(Mirror 꺼짐이면 X 부호를 그대로 둔다).
+        static Vector3 Avatar(WebcamFrame frame, int landmark, bool mirror)
+        {
+            var p = frame.Landmarks[landmark];
+            return new Vector3(mirror ? -p.x : p.x, -p.y, -p.z);
+        }
+
         [Test]
         public void PoseTable_IsTheSameInBothTestAssemblies()
         {
