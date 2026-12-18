@@ -1,15 +1,18 @@
 using System;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.TestTools.Constraints;
 using VirtualLive.Cleanup;
 using VirtualLive.Input;
 using VirtualLive.Retarget;
+using Is = UnityEngine.TestTools.Constraints.Is;
+using LowerBody = VirtualLive.Tests.WebcamLegSwitchTests.LowerBody;
 
 namespace VirtualLive.Tests
 {
     // 대기 자세(이슈 #183, 이슈 #19 결정 6, ARCHITECTURE.md "클린업"의 "오래 끊기면"): 운영자가 Standby를 켜면
-    // 지금 보이는 자세에서 대기 자세로 1초 동안 섞어 넘어가고, 끄면 그때의 입력으로 BlendSeconds(0.3초) 동안
-    // 섞어 돌아온다. 입력이 돌아와도 스스로 풀지 않는다.
+    // 지금 보이는 자세에서 대기 자세로 1초 동안 섞어 넘어가고, 끄면 그때의 입력으로 1초 × 남은 대기 자세 몫
+    // 동안 섞어 돌아온다(#236). 입력이 돌아와도 스스로 풀지 않는다.
     public class MotionCleanupStandbyTests
     {
         const double Dt = 1.0 / 30.0;
@@ -204,7 +207,7 @@ namespace VirtualLive.Tests
             Assert.That(cleanup.StandbyWeight, Is.EqualTo(1f));
         }
 
-        // 돌아올 때: 끄면 그때의 입력(대기 자세를 켜지 않은 클린업이 내는 것)으로 BlendSeconds 동안 섞어 돌아오고,
+        // 돌아올 때: 끄면 그때의 입력(대기 자세를 켜지 않은 클린업이 내는 것)으로 1초 동안 섞어 돌아오고(#236),
         // 한 프레임 회전 변화는 20° 이하다. 그 뒤에는 대기 자세를 쓴 적 없는 클린업과 같은 프레임을 낸다.
         [TestCase(true, true)]
         [TestCase(true, false)]
@@ -225,14 +228,15 @@ namespace VirtualLive.Tests
 
             cleanup.Standby = false;
             effective.MaxStep = 0f;
-            for (var i = 90; i < 100; i++)
+            for (var i = 90; i <= 120; i++) // 1초 = 30프레임: 120번째 읽기에서 다 돌아온다
             {
                 Step(i);
                 if (i == 90) Assert.That(MaxAngleToStandby(output), Is.LessThan(0.01f), "the release starts at the standby pose");
+                if (i == 105) Assert.That(cleanup.StandbyWeight, Is.InRange(0.2f, 0.8f), "halfway back at 0.5 s");
             }
-            Assert.That(effective.MaxStep, Is.LessThanOrEqualTo(StepLimit), "the return is spread over 0.3 s");
+            Assert.That(effective.MaxStep, Is.LessThanOrEqualTo(StepLimit), "the return is spread over 1 s");
             Assert.That(cleanup.StandbyWeight, Is.Zero);
-            for (var i = 100; i < 130; i++)
+            for (var i = 121; i < 150; i++)
             {
                 Step(i);
                 for (var b = 0; b < MotionFrame.BoneCount; b++)
@@ -306,7 +310,7 @@ namespace VirtualLive.Tests
         }
 
         // 웅크린 입력(엉덩이 0.45 m)에서 켜면(#196): 엉덩이 높이가 다른 값과 같이 1초 동안 선 높이로 올라가고 x, z는
-        // 마지막 값 그대로다. 끄면 0.3초 동안 웅크린 입력의 높이로 돌아간다.
+        // 마지막 값 그대로다. 끄면 1초 동안 웅크린 입력의 높이로 돌아간다(#236).
         [TestCase(true)]
         [TestCase(false)]
         public void SwitchingOn_FromACrouch_RaisesTheHipsToStandingHeightOverOneSecond(bool clean)
@@ -336,11 +340,97 @@ namespace VirtualLive.Tests
             // smoothstep의 가장 가파른 곳은 평균의 1.5배: 0.47 m / 30프레임 × 1.5 ≈ 2.4 cm.
             Assert.That(maxStep, Is.LessThan(0.03f), "the hips rise without a jump");
 
-            // 끄면 0.3초(9프레임) 동안 지금 입력(웅크림)으로 돌아간다.
+            // 끄면 1초(30프레임) 동안 지금 입력(웅크림)으로 돌아간다.
             cleanup.Standby = false;
-            for (var i = 61; i <= 70; i++) Assert.That(cleanup.TryRead(crouchSource, i * Dt, output), Is.True);
+            for (var i = 61; i <= 91; i++) Assert.That(cleanup.TryRead(crouchSource, i * Dt, output), Is.True);
             Assert.That(cleanup.StandbyWeight, Is.Zero);
-            Assert.That(Vector3.Distance(output.HipsPosition, crouch), Is.LessThan(1e-5f), "back to the crouching input after 0.3 s");
+            Assert.That(Vector3.Distance(output.HipsPosition, crouch), Is.LessThan(1e-5f), "back to the crouching input after 1 s");
+        }
+
+        // #236: 무릎을 깊이 굽힌 녹화 입력(허벅지 95°, 무릎 155°, 발 80°)에서 다 넘어간 대기 자세를 끄면 다리가
+        // 0.3초 섞기로 한 프레임 약 25.8° 꺾였다. 1초로 섞어 한 프레임 20° 이하(계산 7.75°)로 돌아오고, 1초 뒤에는
+        // 입력 그대로다. 다른 하체 자세와 클린업을 끈 경우도 같다.
+        [TestCase(LowerBody.DeepKneel, true)]
+        [TestCase(LowerBody.DeepKneel, false)]
+        [TestCase(LowerBody.Crouch, true)]
+        [TestCase(LowerBody.WideStance, true)]
+        public void SwitchingOff_FromALowerBodyPose_MovesAtMostTwentyDegreesPerFrame(LowerBody pose, bool clean)
+        {
+            var cleanup = new MotionCleanup { Enabled = clean };
+            var source = new WebcamLegSwitchTests.PoseSource(pose);
+            var input = new MotionFrame();
+            source.TryReadLatest(input);
+            var output = new MotionFrame();
+            var effective = new Effective();
+            for (var i = 0; i < 30; i++) Assert.That(cleanup.TryRead(source, i * Dt, output), Is.True);
+            cleanup.Standby = true;
+            for (var i = 30; i < 70; i++) Assert.That(cleanup.TryRead(source, i * Dt, output), Is.True);
+            Assert.That(MaxAngleToStandby(output), Is.LessThan(0.01f), "the stage shows the standby pose");
+            effective.Apply(output);
+
+            cleanup.Standby = false;
+            for (var i = 70; i <= 100; i++) // 1초 = 30프레임: 100번째 읽기에서 다 돌아온다
+            {
+                Assert.That(cleanup.TryRead(source, i * Dt, output), Is.True);
+                effective.Apply(output);
+            }
+            Debug.Log($"[standby-off] {pose}, cleanup {clean}: largest step {effective.MaxStep:0.00}°");
+            Assert.That(effective.MaxStep, Is.LessThanOrEqualTo(StepLimit));
+            Assert.That(cleanup.StandbyWeight, Is.Zero);
+            for (var b = 0; b < MotionFrame.BoneCount; b++)
+                Assert.That(Quaternion.Angle(output.BoneRotations[b], input.BoneRotations[b]), Is.LessThan(0.01f),
+                    $"back at the input after 1 s: {(HumanBodyBones)b}");
+        }
+
+        // #236: 넘어가는 도중에 끄면 남은 몫만큼만 섞는다. 반쯤(0.5초) 넘어간 데서 끄면 약 0.5초에 돌아오고,
+        // 가장 가파른 곳은 다 넘어간 데서 끌 때와 같아 한 프레임 20° 이하다.
+        [Test]
+        public void SwitchingOff_HalfwayIn_ReturnsInHalfTheTime()
+        {
+            var cleanup = new MotionCleanup();
+            var source = new WebcamLegSwitchTests.PoseSource(LowerBody.DeepKneel);
+            var output = new MotionFrame();
+            var effective = new Effective();
+            for (var i = 0; i < 30; i++) cleanup.TryRead(source, i * Dt, output);
+            cleanup.Standby = true;
+            for (var i = 30; i <= 45; i++) // 30번째 읽기에서 시작해 0.5초
+            {
+                cleanup.TryRead(source, i * Dt, output);
+                effective.Apply(output);
+            }
+            var share = cleanup.StandbyWeight;
+            Assert.That(share, Is.EqualTo(0.5f).Within(0.01f), "halfway in");
+
+            cleanup.Standby = false;
+            var back = -1;
+            for (var i = 46; i < 90 && back < 0; i++)
+            {
+                Assert.That(cleanup.TryRead(source, i * Dt, output), Is.True);
+                effective.Apply(output);
+                if (cleanup.StandbyWeight <= 0f) back = i - 46;
+            }
+            Assert.That(back * Dt, Is.EqualTo(MotionCleanup.StandbyBlendSeconds * share).Within(Dt + 1e-6),
+                "the return takes 1 s times the share still shown");
+            Assert.That(effective.MaxStep, Is.LessThanOrEqualTo(StepLimit));
+        }
+
+        // 불변식 5: 대기 자세에서 돌아오는 섞기의 읽기는 할당하지 않는다(GC.Alloc 기록으로 잰다, 이슈 #267).
+        [Test]
+        public void SwitchingOff_DoesNotAllocatePerRead()
+        {
+            var cleanup = new MotionCleanup();
+            var source = new WebcamLegSwitchTests.PoseSource(LowerBody.DeepKneel);
+            var output = new MotionFrame();
+            var frame = 0;
+            for (; frame < 30; frame++) cleanup.TryRead(source, frame * Dt, output);
+            cleanup.Standby = true;
+            for (; frame < 70; frame++) cleanup.TryRead(source, frame * Dt, output);
+            cleanup.Standby = false;
+            cleanup.TryRead(source, frame++ * Dt, output);
+            TestDelegate read = () => cleanup.TryRead(source, frame++ * Dt, output);
+            read(); // 첫 호출의 준비를 재지 않는다
+            Assert.That(read, Is.Not.AllocatingGCMemory());
+            Assert.That(cleanup.StandbyWeight, Is.GreaterThan(0f), "measured while blending back");
         }
 
         // 엉덩이를 고정한 낮은 자리에 두고 뼈는 T 자세로 내는 소스(높이만 본다).

@@ -79,7 +79,8 @@ namespace VirtualLive.Cleanup
     /// <see cref="StandbyRotationOf"/> instead of the input. It is a layer over everything above, which
     /// keeps running underneath: switched on, the stage blends from what it shows now into the standby
     /// pose over <see cref="StandbyBlendSeconds"/>; switched off, it blends back into what cleanup (or
-    /// the pass-through) gives at that moment over <see cref="BlendSeconds"/>. Nothing switches it
+    /// the pass-through) gives at that moment over <see cref="StandbyBlendSeconds"/> times the share of
+    /// the standby pose still shown (#236). Nothing switches it
     /// automatically, the input coming back included. While it blends, every read returns a frame,
     /// also when the source has nothing new.
     /// </para>
@@ -115,7 +116,11 @@ namespace VirtualLive.Cleanup
         /// <summary>
         /// How long switching <see cref="Standby"/> on blends into the standby pose (issue #19
         /// decision 6). Slower than a return: the avatars settle rather than snap, and a 90° arm
-        /// moves at most 4.5° per frame at 30 fps.
+        /// moves at most 4.5° per frame at 30 fps. Switching it off blends back over this times the
+        /// share of the standby pose shown at that moment (#236): from the full standby pose, a knee
+        /// bent 155° by the input comes back at most 7.75° a frame instead of 25.8° over
+        /// <see cref="BlendSeconds"/>, and a release halfway through the blend in takes 0.5 s at the
+        /// same top speed.
         /// </summary>
         public const float StandbyBlendSeconds = 1f;
 
@@ -125,7 +130,7 @@ namespace VirtualLive.Cleanup
         /// dance against the webcam's straight legs is 25.8° a frame over <see cref="BlendSeconds"/>
         /// at 30 fps, and 7.75° over this. Like <see cref="StandbyBlendSeconds"/>, the avatars settle
         /// into the new input rather than snap: every bone, the upper body included, follows it late
-        /// for this long. Returns from dropout, occlusion and standby keep <see cref="BlendSeconds"/>.
+        /// for this long. Returns from dropout and occlusion keep <see cref="BlendSeconds"/>.
         /// </summary>
         public const float SourceSwitchBlendSeconds = 1f;
 
@@ -356,8 +361,9 @@ namespace VirtualLive.Cleanup
         /// The operator's request for the standby pose (#183). Off by default. On, the output blends
         /// from what the stage shows into the standby pose over <see cref="StandbyBlendSeconds"/> and
         /// stays there, whatever the input does, until it is switched off; off, it blends into the
-        /// current input over <see cref="BlendSeconds"/>. Switched back during a blend, it turns around
-        /// from where it got to. The hips keep the x and z shown when the blend in starts and rise or
+        /// current input over <see cref="StandbyBlendSeconds"/> times the share of the standby pose
+        /// still shown (1 s from the full standby pose, #236). Switched back during a blend, it turns
+        /// around from where it got to. The hips keep the x and z shown when the blend in starts and rise or
         /// sink to <see cref="StandbyHipsHeight"/> with the rest of the pose.
         /// Independent of <see cref="Enabled"/>, and <see cref="Reset"/> keeps it.
         /// </summary>
@@ -622,7 +628,8 @@ namespace VirtualLive.Cleanup
         {
             if (!_standbyFading) return;
             if (double.IsNaN(_standbyStart)) _standbyStart = now;
-            var seconds = _standbyTo > 0f ? StandbyBlendSeconds : _blendSeconds;
+            // 켤 때는 늘 1초. 끌 때는 남은 몫에 비례해 다 넘어간 데서 1초, 반쯤에서 0.5초다(#236).
+            var seconds = _standbyTo > 0f ? StandbyBlendSeconds : StandbyBlendSeconds * _standbyFrom;
             var weight = Smoothstep(_standbyStart, now, seconds);
             _standbyMix = Mathf.Lerp(_standbyFrom, _standbyTo, weight);
             if (weight < 1f) return;
