@@ -202,7 +202,7 @@ namespace VirtualLive.Tests
         }
 
         [Test]
-        public void HipsPosition_MillimeterSteps_ClampedAndNonFiniteIsZero()
+        public void HipsPosition_MillimeterSteps_Clamped_NonFiniteIsStandingHeight()
         {
             var decoded = new MotionFrame();
             var frame = FullFrame();
@@ -218,9 +218,10 @@ namespace VirtualLive.Tests
             Assert.That(decoded.HipsPosition.x, Is.EqualTo(PosePacketCodec.HipsRangeMeters).Within(1e-4f));
             Assert.That(decoded.HipsPosition.y, Is.EqualTo(-PosePacketCodec.HipsRangeMeters).Within(1e-4f));
 
+            // 위치가 없으면(ADR-0005) 원점의 선 높이로 쓴다. 0이면 받는 아바타가 바닥으로 내려앉는다(PR #268).
             frame.HipsPosition = new Vector3(1f, float.NaN, 2f);
             PosePacketCodec.TryRead(Encode(frame), decoded, out _, out _);
-            Assert.That(decoded.HipsPosition, Is.EqualTo(Vector3.zero));
+            Assert.That(decoded.HipsPosition, Is.EqualTo(new Vector3(0f, MotionFrame.StandingHipsHeight, 0f)));
         }
 
         [Test]

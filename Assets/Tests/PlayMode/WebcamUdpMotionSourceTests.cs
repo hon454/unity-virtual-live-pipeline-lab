@@ -108,7 +108,10 @@ namespace VirtualLive.Tests
             Assert.That(WebcamPacket.TryRead(_tpose, Encoding.UTF8.GetBytes("webcam"), raw), Is.True);
             var expected = new MotionFrame();
             new WebcamFrameConverter().Convert(raw, expected);
-            Assert.That(frame.HipsPosition, Is.EqualTo(expected.HipsPosition));
+            // 웹캠은 엉덩이 위치를 내지 않는다(NaN, ADR-0005): NaN은 자기 자신과 같지 않아 표시와 NaN인지를 본다.
+            Assert.That(frame.HipsPositionUntracked, Is.EqualTo(expected.HipsPositionUntracked));
+            Assert.That(float.IsNaN(frame.HipsPosition.y), Is.EqualTo(float.IsNaN(expected.HipsPosition.y)));
+            Assert.That(frame.UntrackedBones, Is.EqualTo(expected.UntrackedBones));
             Assert.That(frame.SourceTime, Is.EqualTo(expected.SourceTime));
             for (var b = 0; b < MotionFrame.BoneCount; b++)
             {

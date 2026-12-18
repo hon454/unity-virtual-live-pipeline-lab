@@ -94,6 +94,7 @@ B와 C를 버렸다. 이유:
   - `Assets/VirtualLive/Input/Webcam/WebcamUdpMotionSource.cs`: 다리·화면 밖 팔의 꾸미기를 지우고 비트를 켠다
   - `Assets/VirtualLive/Input/Vmc/VmcUdpMotionSource.cs`: identity 다리 판정과 비트
   - 바뀌지 않음: BVH·MVN 어댑터, 리타기팅, 발 고정, 무대, `VmcMotionOutput`, `PosePacketCodec`
+  - 주: 구현 PR #268에서 사람의 결정(2026-12-19)으로 `PosePacketCodec`의 한 줄만 바뀌었다. 유한하지 않은 엉덩이 위치(클린업을 끈 웹캠 입력)를 0 대신 원점의 선 높이 (0, 0.92, 0)으로 쓴다. 패킷 형식은 버전 1 그대로다.
 - 테스트: 클린업의 추적하지 않음 테스트(쉬는 자세로 1초, 돌아오기 0.3초, 한 프레임 20° 안, 할당 없음), 웹캠 다리·팔 테스트(`WebcamLegSwitchTests`, 화면 밖 팔)를 새 경로로 옮김, VMC 도구 입력에서 다리를 펴고 앞뒤 0.1 m 안에 서는 테스트(#238 완료 기준), `VmcMotionOutputTests`와 녹화 송신기 경로가 그대로임
 - 문서: ARCHITECTURE의 "표준 모션 프레임", "클린업", "웹캠 어댑터", "VMC 어댑터", README 입력 표
 

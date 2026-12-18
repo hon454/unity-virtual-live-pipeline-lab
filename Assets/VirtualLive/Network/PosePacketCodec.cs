@@ -62,6 +62,12 @@ namespace VirtualLive.Network
         const float GazeYawRange = Mathf.PI;
         const float GazePitchRange = Mathf.PI / 2f;
 
+        /// <summary>
+        /// What <see cref="TryWrite"/> sends for a hips position that is not finite: the origin at
+        /// <see cref="MotionFrame.StandingHipsHeight"/>, so the receiving avatars stand (ADR-0005, PR #268).
+        /// </summary>
+        public static readonly Vector3 MissingHipsPosition = new Vector3(0f, MotionFrame.StandingHipsHeight, 0f);
+
         /// <summary>Returns the exact packet size for this frame, or -1 if its source ID cannot be sent.</summary>
         public static int GetPacketSize(MotionFrame frame)
         {
@@ -103,11 +109,13 @@ namespace VirtualLive.Network
             BinaryPrimitives.WriteUInt32LittleEndian(buffer.Slice(p), sequence); p += 4;
             BinaryPrimitives.WriteInt64LittleEndian(buffer.Slice(p), SecondsToMicros(frame.SourceTime)); p += 8;
             BinaryPrimitives.WriteInt64LittleEndian(buffer.Slice(p), SecondsToMicros(frame.ReceiveTime)); p += 8;
+            // 엉덩이 위치가 없으면(유한하지 않으면, 예: 클린업을 끈 웹캠 입력, ADR-0005) 원점의 선 높이로 쓴다. 0으로 쓰면
+            // 받는 쪽 아바타가 바닥으로 내려앉는다. 형식은 버전 1 그대로다.
             var hips = frame.HipsPosition;
-            var hipsFinite = IsFinite(hips.x) && IsFinite(hips.y) && IsFinite(hips.z);
-            BinaryPrimitives.WriteInt16LittleEndian(buffer.Slice(p), hipsFinite ? EncodeHips(hips.x) : (short)0); p += 2;
-            BinaryPrimitives.WriteInt16LittleEndian(buffer.Slice(p), hipsFinite ? EncodeHips(hips.y) : (short)0); p += 2;
-            BinaryPrimitives.WriteInt16LittleEndian(buffer.Slice(p), hipsFinite ? EncodeHips(hips.z) : (short)0); p += 2;
+            if (!(IsFinite(hips.x) && IsFinite(hips.y) && IsFinite(hips.z))) hips = MissingHipsPosition;
+            BinaryPrimitives.WriteInt16LittleEndian(buffer.Slice(p), EncodeHips(hips.x)); p += 2;
+            BinaryPrimitives.WriteInt16LittleEndian(buffer.Slice(p), EncodeHips(hips.y)); p += 2;
+            BinaryPrimitives.WriteInt16LittleEndian(buffer.Slice(p), EncodeHips(hips.z)); p += 2;
 
             var mask = buffer.Slice(p, BoneMaskSize);
             mask.Clear();

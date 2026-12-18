@@ -15,7 +15,8 @@ namespace VirtualLive.Tests
     /// 이슈 #224: 녹화 입력(BVH, MVN)이 다리를 벌리거나 웅크린 순간에 웹캠으로 바꾸면 하체가 그 자세로 굳던 문제.
     /// 이전 입력의 자세를 내는 소스를 클린업(기본 설정)에 1초 넣은 뒤, 같은 클린업이 합성 웹캠 패킷 소스(어댑터
     /// <see cref="WebcamFrameConverter"/>)를 읽게 바꾼다. 출력은 리타기터 규칙(신뢰도 0 이하면 이전 회전 유지)으로
-    /// 입힌다. 실제 카메라는 쓰지 않는다.
+    /// 입힌다. 실제 카메라는 쓰지 않는다. ADR-0005부터 어댑터는 다리와 엉덩이 위치를 "추적하지 않음"으로 표시만 하고,
+    /// 선 다리와 선 엉덩이는 클린업이 대기 자세로 만든다.
     /// </summary>
     public class WebcamLegSwitchTests
     {
@@ -31,6 +32,9 @@ namespace VirtualLive.Tests
 
         /// <summary>"선 자세가 됐다": 다리 뼈가 모두 T자세(identity)에서 이만큼 안이다.</summary>
         const float StandingDegrees = 1f;
+
+        /// <summary>추적하지 않는 엉덩이 위치를 클린업이 두는 곳: 원점, 선 높이.</summary>
+        static readonly Vector3 StandingHips = new Vector3(0f, MotionCleanup.StandbyHipsHeight, 0f);
 
         static readonly HumanBodyBones[] Legs =
         {
@@ -80,7 +84,7 @@ namespace VirtualLive.Tests
             // 바꾼 첫 프레임(i = 0)부터 잰다. 소스 전환 섞기가 1초(#226)라 30프레임째에 끝난다.
             Assert.That((stoodAt - 1) * Dt, Is.LessThanOrEqualTo(MotionCleanup.SourceSwitchBlendSeconds + 1e-6),
                 "within one second of the switch");
-            Assert.That(run.Avatar.Hips, Is.EqualTo(WebcamFrameConverter.FixedHipsPosition));
+            Assert.That(run.Avatar.Hips, Is.EqualTo(StandingHips));
         }
 
         /// <summary>
@@ -131,12 +135,20 @@ namespace VirtualLive.Tests
                 Assert.That(cleanup.TryRead(webcam, i * Dt, output), Is.True, $"frame {i}");
                 avatar.Apply(output);
                 Assert.That(avatar.MaxLegAngleFromIdentity(), Is.LessThan(StandingDegrees), $"frame {i}");
-                foreach (var leg in Legs) Assert.That(output.GetConfidence(leg), Is.EqualTo(1f), $"frame {i} {leg}");
-                Assert.That(output.HipsPosition, Is.EqualTo(WebcamFrameConverter.FixedHipsPosition), $"frame {i}");
+                foreach (var leg in Legs)
+                {
+                    Assert.That(output.GetConfidence(leg), Is.EqualTo(1f), $"frame {i} {leg}");
+                    Assert.That(output.IsTracked(leg), Is.False, $"frame {i} {leg}: the mark stays in the output");
+                }
+                Assert.That(output.HipsPosition, Is.EqualTo(StandingHips), $"frame {i}");
+                Assert.That(output.HipsPositionUntracked, Is.True, $"frame {i}");
             }
         }
 
-        /// <summary>바꾸기 전 원인 확인: 다리를 신뢰도 0으로 보내면(#224 전의 어댑터) 다리가 이전 입력의 자세로 남는다.</summary>
+        /// <summary>
+        /// 바꾸기 전 원인 확인: 다리를 "추적하지 않음" 표시 없이 신뢰도 0으로 보내면(#224 전의 어댑터) 다리가 가린 뼈처럼
+        /// 이전 입력의 자세로 남는다.
+        /// </summary>
         [Test]
         public void Cause_LegsAtZeroConfidence_AreHeldAtThePreviousInputsPose()
         {
@@ -302,7 +314,11 @@ namespace VirtualLive.Tests
                 _converter.Convert(_frame, destination);
                 destination.SourceId = SourceId;
                 if (ZeroLegConfidence)
-                    foreach (var leg in Legs) destination.BoneConfidence[(int)leg] = 0f;
+                    foreach (var leg in Legs)
+                    {
+                        destination.BoneConfidence[(int)leg] = 0f;
+                        destination.UntrackedBones &= ~MotionFrame.BoneBit(leg);
+                    }
                 return true;
             }
 

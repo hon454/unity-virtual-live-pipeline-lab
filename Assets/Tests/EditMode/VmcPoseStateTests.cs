@@ -142,16 +142,23 @@ namespace VirtualLive.Tests
 
         // ---- conversion ----
 
+        /// <summary>
+        /// T자세는 다리가 정확히 identity라 다리를 추적하지 않는 도구로 읽는다(#238, ADR-0005): 다리 여덟과 엉덩이
+        /// 위치가 "추적하지 않음"이고 identity, 신뢰도 0이다. 나머지 뼈는 받은 그대로다.
+        /// </summary>
         [Test]
-        public void TPose_GivesIdentityEverywhere()
+        public void TPose_GivesIdentityEverywhere_WithTheLegsMarkedUntracked()
         {
             Assert.That(Apply(AllBones(Quaternion.identity), Start), Is.True);
             var result = Convert();
             foreach (var bone in ClipBones)
             {
                 Assert.That(Angle(result.GetRotation(bone), Quaternion.identity), Is.LessThan(0.001f), bone.ToString());
-                Assert.That(result.GetConfidence(bone), Is.EqualTo(1f), bone.ToString());
+                var leg = System.Array.IndexOf(VmcFrameConverter.LegBones, bone) >= 0;
+                Assert.That(result.IsTracked(bone), Is.EqualTo(!leg), bone.ToString());
+                Assert.That(result.GetConfidence(bone), Is.EqualTo(leg ? 0f : 1f), bone.ToString());
             }
+            Assert.That(result.HipsPositionUntracked, Is.True);
             Assert.That(result.GetConfidence(HumanBodyBones.UpperChest), Is.EqualTo(0f));
             Assert.That(result.GetConfidence(HumanBodyBones.LeftIndexProximal), Is.EqualTo(0f));
             Assert.That(result.GetRotation(HumanBodyBones.UpperChest), Is.EqualTo(Quaternion.identity));

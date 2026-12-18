@@ -92,8 +92,6 @@ namespace VirtualLive.Tests
             Assert.That(MotionFrame.StandingHipsHeight, Is.EqualTo(0.92f));
             Assert.That(NormalizedHumanoidRig.HipsHeight, Is.EqualTo(MotionFrame.StandingHipsHeight));
             Assert.That(MotionCleanup.StandbyHipsHeight, Is.EqualTo(MotionFrame.StandingHipsHeight));
-            Assert.That(WebcamFrameConverter.FixedHipsPosition,
-                Is.EqualTo(new Vector3(0f, MotionFrame.StandingHipsHeight, 0f)));
         }
 
         [Test]
