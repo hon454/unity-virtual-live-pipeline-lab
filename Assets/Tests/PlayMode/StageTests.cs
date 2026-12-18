@@ -10,6 +10,7 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.TestTools;
+using VirtualLive.Console;
 using VirtualLive.Input;
 using VirtualLive.Retarget;
 using VirtualLive.Stage;
@@ -37,7 +38,9 @@ namespace VirtualLive.Tests
             _host = new GameObject("StageBootstrapTest");
             var bootstrap = _host.AddComponent<StageBootstrap>();
             bootstrap.BuildOnStart = false;
-            bootstrap.MotionPort = PlayModeTestSupport.FreeUdpPort(); // 기본 입력은 39600 대신 비어 있는 포트를 연다
+            // 장면에서 입력 고르기가 넣는 기본 입력(bvh)을 넣는다. 39600 대신 비어 있는 포트를 연다
+            bootstrap.OpenDefaultMotion = MotionInputSelector.Find(MotionInputSelector.DefaultInput).Open;
+            bootstrap.MotionPort = PlayModeTestSupport.FreeUdpPort();
             if (source != null) bootstrap.MotionSource = source;
             return bootstrap;
         }

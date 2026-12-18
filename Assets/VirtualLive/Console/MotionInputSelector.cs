@@ -14,13 +14,15 @@ namespace VirtualLive.Console
     /// Picks the stage's motion input from outside the stage (ARCHITECTURE.md "입력 고르기", issue #20
     /// decision 2 "가"). Sits on the stage GameObject next to <see cref="StageBootstrap"/> and, in
     /// Awake (before the stage's Start builds), puts the chosen source into
-    /// <see cref="StageBootstrap.MotionSource"/>. The stage code does not know any adapter but its
-    /// default BVH one (invariant 1).
+    /// <see cref="StageBootstrap.MotionSource"/>. Every input, BVH included, is opened from
+    /// <see cref="Inputs"/>; the stage code knows no input adapter (invariant 1).
     /// <para>
     /// The choice comes from the launcher's request file (<see cref="RequestFileName"/> under the
     /// project's Logs, editor only, written and removed by <c>Tools/run_demo.py</c>) or else from the
-    /// inspector. "bvh" leaves the stage's own default input (only its port changes), so the
-    /// stage can still reopen it. Any other input is opened, owned and disposed by this component.
+    /// inspector. The default input ("bvh") is handed to the stage as its own: its opener goes into
+    /// <see cref="StageBootstrap.OpenDefaultMotion"/> and its port into
+    /// <see cref="StageBootstrap.MotionPort"/>, so the stage opens it at Build and can reopen it. Any
+    /// other input is opened, owned and disposed by this component.
     /// The request file may also name the sender's fault control port; Start then points the
     /// console's <see cref="FaultSection"/> at it, before the console's first request. A control
     /// port of 0 says the input has no fault control (the webcam tracker); the section then says so
@@ -43,9 +45,8 @@ namespace VirtualLive.Console
         public const string RequestFileName = "demo-input.json";
 
         /// <summary>
-        /// One selectable input. <see cref="Open"/> null means the stage's own default input at Awake
-        /// (<see cref="Switch"/> then opens a BVH source itself). <see cref="FaultControl"/> false: the
-        /// input is a live tracker with no sender fault control.
+        /// One selectable input. <see cref="Open"/> opens its adapter on a UDP port. <see cref="FaultControl"/>
+        /// false: the input is a live tracker with no sender fault control.
         /// </summary>
         public sealed class MotionInput
         {
@@ -66,15 +67,12 @@ namespace VirtualLive.Console
         // 고를 수 있는 입력. 새 어댑터는 여기에 한 줄을 더한다. 이름은 run_demo.py의 INPUTS와 같다.
         public static readonly MotionInput[] Inputs =
         {
-            new MotionInput("bvh", BvhUdpMotionSource.DefaultPort, null), // 무대가 직접 연다
+            new MotionInput("bvh", BvhUdpMotionSource.DefaultPort, port => new BvhUdpMotionSource(port)), // 무대의 기본 입력
             new MotionInput("mvn", MvnUdpMotionSource.DefaultPort, port => new MvnUdpMotionSource(port)),
             new MotionInput("vmc", VmcUdpMotionSource.DefaultPort, port => new VmcUdpMotionSource(port)),
             new MotionInput("webcam", WebcamUdpMotionSource.DefaultPort, port => new WebcamUdpMotionSource(port),
                 faultControl: false),
         };
-
-        // Play 중에 bvh로 바꿀 때 연다. 무대가 처음 연 기본 입력은 다른 입력으로 바꾸면 무대가 닫는다.
-        static readonly Func<int, IMotionSource> OpenBvh = port => new BvhUdpMotionSource(port);
 
         [Serializable]
         sealed class Request
@@ -276,7 +274,7 @@ namespace VirtualLive.Console
             IMotionSource next;
             try
             {
-                next = (entry.Open ?? OpenBvh)(usePort);
+                next = entry.Open(usePort);
             }
             catch (Exception e)
             {
@@ -319,6 +317,11 @@ namespace VirtualLive.Console
                 return;
             }
 
+            // 무대의 기본 입력은 이 목록의 기본 항목이다. 모르는 이름이어도 무대는 이것을 연다.
+            var fallback = Find(DefaultInput);
+            target.OpenDefaultMotion = fallback.Open;
+            if (target.MotionPort <= 0) target.MotionPort = fallback.DefaultPort;
+
             var name = input;
             var requestedPort = port;
             var from = "inspector";
@@ -348,7 +351,7 @@ namespace VirtualLive.Console
 
             var usePort = requestedPort > 0 ? requestedPort : entry.DefaultPort;
             ReleaseOwned(target);
-            if (entry.Open == null)
+            if (entry == fallback)
             {
                 target.MotionPort = usePort;
             }

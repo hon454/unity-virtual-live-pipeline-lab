@@ -65,13 +65,14 @@ namespace VirtualLive.Tests
             return go;
         }
 
-        // 무대(아바타 둘)와 콘솔. source가 null이면 무대가 기본 입력을 motionPort에 직접 연다.
+        // 무대(아바타 둘)와 콘솔. source가 null이면 무대가 기본 입력(입력 고르기의 bvh)을 motionPort에 직접 연다.
         IEnumerator BuildStage(string name, IMotionSource source, int motionPort, Action<StageBootstrap, OperatorConsole> done)
         {
             var host = NewObject(name);
             var bootstrap = host.AddComponent<StageBootstrap>();
             bootstrap.BuildOnStart = false;
             PlayModeTestSupport.IgnoreIfStageAvatarsMissing(bootstrap);
+            bootstrap.OpenDefaultMotion = MotionInputSelector.Find(MotionInputSelector.DefaultInput).Open;
             bootstrap.MotionPort = motionPort;
             if (source != null) bootstrap.MotionSource = source;
             var console = PlayModeTestSupport.AddConsole(host);

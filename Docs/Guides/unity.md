@@ -33,7 +33,7 @@
 - 순수 로직(데이터 형식, 필터, 패킷 직렬화)은 EditMode로, Unity 런타임이 필요한 것(아바타, 렌더링, 네트워크 러너)은 PlayMode로 테스트한다.
 - 화면을 확인할 때는 고정 카메라를 RenderTexture로 렌더링해 PNG로 저장한다. 사용자의 화면을 녹화하지 않는다.
 - PlayMode 테스트의 PNG 저장과 연속 프레임 폴더(`FreshFrameDir`, `SaveFramePng`), 셰이더 컴파일 대기, 고정값 녹화 읽기와 보내기(`Recording`, `SendAndWaitApplied`, `RecordingSender`), 틱마다 넣는 재생(`LoadRecordingFrames`, `SteppedSource`), 받는 아바타 파일 확인, batch 모드의 UI 패널 그리기(`RenderOffscreenPanels`), 비어 있는 포트(`FreeUdpPort`, `PortBlocker`)와 콘솔 붙이기(`AddConsole`)는 `Assets/Tests/PlayMode/PlayModeTestSupport.cs`의 도우미를 쓴다. 새 테스트에 같은 코드를 다시 쓰지 않는다.
-- 테스트는 송신기의 기본 포트(입력 39600, 결함 제어 39601)를 쓰지 않는다. 사람이 띄운 송신기와 에디터가 그 포트를 쓴다. 무대의 기본 입력을 여는 테스트는 `MotionPort`에 `FreeUdpPort()`를 넣거나 Build 전에 `MotionSource`를 넣고, 운영자 콘솔은 `AddConsole`로 붙여 결함 칸이 비어 있는 포트에 묻게 한다.
+- 테스트는 송신기의 기본 포트(입력 39600, 결함 제어 39601)를 쓰지 않는다. 사람이 띄운 송신기와 에디터가 그 포트를 쓴다. 무대의 기본 입력을 여는 테스트는 `OpenDefaultMotion`에 입력 고르기의 여는 함수(`MotionInputSelector.Find(MotionInputSelector.DefaultInput).Open`)를, `MotionPort`에 `FreeUdpPort()`를 넣거나 Build 전에 `MotionSource`를 넣고, 운영자 콘솔은 `AddConsole`로 붙여 결함 칸이 비어 있는 포트에 묻게 한다.
 - 기록용 프레임 단위 렌더(Explicit, `Category("Evidence")`) 중 무대 전체를 그리는 것은 `EvidenceCaptureTests`에 모은다. 비교 표와 함께 그리는 그림(`FootLockComparisonTests`, `ConsoleToggleTests` 등)은 그 측정 테스트 곁에 둔다.
 - `unity test`는 컴파일이 실패하면 결과 파일을 새로 쓰지 않는다. 실행하기 전에 지난 결과 파일을 지운다.
 - 받는 파일(아바타 샘플)이 필요한 테스트는 파일이 없으면 `Assert.Ignore`로 건너뛰고 받는 명령을 알려 준다.
