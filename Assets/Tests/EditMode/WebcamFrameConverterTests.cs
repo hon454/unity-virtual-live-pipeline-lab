@@ -190,7 +190,7 @@ namespace VirtualLive.Tests
         }
 
         [Test]
-        public void UntrackedBones_AreIdentity_LowerBodyAndFingersHaveNoConfidence()
+        public void UntrackedBones_AreIdentity_LegsStandAtFullConfidence_FingersHaveNoConfidence()
         {
             var result = Convert(_leftArmUp);
             Assert.That(result.HipsPosition, Is.EqualTo(new Vector3(0f, NormalizedHumanoidRig.HipsHeight, 0f)));
@@ -200,12 +200,20 @@ namespace VirtualLive.Tests
                 if (Array.IndexOf(UpperBody, bone) >= 0) continue;
                 Assert.That(result.GetRotation(bone), Is.EqualTo(Quaternion.identity), bone.ToString());
                 var heldAtRest = bone == HumanBodyBones.Hips || bone == HumanBodyBones.UpperChest ||
-                                 bone == HumanBodyBones.LeftShoulder || bone == HumanBodyBones.RightShoulder;
+                                 bone == HumanBodyBones.LeftShoulder || bone == HumanBodyBones.RightShoulder ||
+                                 Array.IndexOf(Legs, bone) >= 0;
                 Assert.That(result.GetConfidence(bone), Is.EqualTo(heldAtRest ? 1f : 0f), bone.ToString());
             }
-            Assert.That(result.GetConfidence(HumanBodyBones.LeftUpperLeg), Is.EqualTo(0f));
+            Assert.That(result.GetConfidence(HumanBodyBones.LeftUpperLeg), Is.EqualTo(1f), "legs stand (#224)");
             Assert.That(result.GetConfidence(HumanBodyBones.LeftIndexProximal), Is.EqualTo(0f));
         }
+
+        static readonly HumanBodyBones[] Legs =
+        {
+            HumanBodyBones.LeftUpperLeg, HumanBodyBones.RightUpperLeg, HumanBodyBones.LeftLowerLeg,
+            HumanBodyBones.RightLowerLeg, HumanBodyBones.LeftFoot, HumanBodyBones.RightFoot,
+            HumanBodyBones.LeftToes, HumanBodyBones.RightToes,
+        };
 
         [Test]
         public void LeftArmUp_TurnsOnlyTheLeftUpperArm()
