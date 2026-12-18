@@ -159,13 +159,14 @@ namespace VirtualLive.Stage
         //   높이는 주광보다 가파르다(바닥에서 약 65°). #133에는 주광 자리(2, 4, 4.5, 약 35°)에 두었더니 머리 그림자가
         //   단 뒤 끝(z = -2.5)을 넘어 뒷벽 아래 바닥에 검은 얼룩으로 떨어졌다. 지금은 가운데 선 아바타의 머리 그림자가
         //   발에서 약 0.7 m 뒤에서 끝나 단 위에 남는다(#137, StageTests). 목표까지 거리가 전과 같아(약 7 m) 웅덩이 밝기도 같다.
-        // - BackdropWash: 단 뒤 바닥에서 배경 벽을 올려 비추는 보라 조명. 그림자는 없다.
+        // - BackdropWash: 단 뒤 바닥에서 배경 벽을 올려 비추는 보라 조명. 그림자는 없다. M5 다듬기(#254)에 세기를 40 → 60으로 올려
+        //   아바타 뒤 벽의 보라 번짐을 넓혔다. 세트 조명이라 아바타 밝기(블룸 임계)에는 닿지 않는다.
         public static readonly StageLightSpec[] SetLights =
         {
             new StageLightSpec("FloorPool", LightType.Spot, new Vector3(1.0f, 6.5f, 1.9f), new Vector3(0f, 0f, -0.9f),
                 new Color(1.00f, 0.95f, 0.90f), 70f, 14f, 38f, LightShadows.Soft, StageLightGroup.Set),
             new StageLightSpec("BackdropWash", LightType.Spot, new Vector3(0f, 0.2f, -2.2f), new Vector3(0f, 3.2f, -4.4f),
-                new Color(0.35f, 0.22f, 1.00f), 40f, 8f, 110f, LightShadows.None, StageLightGroup.Set),
+                new Color(0.35f, 0.22f, 1.00f), 60f, 8f, 110f, LightShadows.None, StageLightGroup.Set),
         };
 
         // TwoShot은 #31에 0.7 m 물러서고(z 3.0 → 3.7) 조금 높여(카메라 y 1.3 → 1.4, 보는 점 1.05 → 1.15) 팔을 위나 옆으로
