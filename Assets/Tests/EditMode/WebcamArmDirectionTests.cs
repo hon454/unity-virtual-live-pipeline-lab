@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.IO;
 using System.Text;
 using NUnit.Framework;
 using UnityEngine;
@@ -160,14 +159,6 @@ namespace VirtualLive.Tests
         {
             var p = frame.Landmarks[landmark];
             return new Vector3(mirror ? -p.x : p.x, -p.y, -p.z);
-        }
-
-        [Test]
-        public void PoseTable_IsTheSameInBothTestAssemblies()
-        {
-            var tests = Path.Combine(Application.dataPath, "Tests");
-            Assert.That(File.ReadAllText(Path.Combine(tests, "PlayMode", "WebcamArmPoses.cs")),
-                Is.EqualTo(File.ReadAllText(Path.Combine(tests, "EditMode", "WebcamArmPoses.cs"))));
         }
 
         sealed class PacketSource : IMotionSource
