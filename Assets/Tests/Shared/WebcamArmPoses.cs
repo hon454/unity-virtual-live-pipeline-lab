@@ -7,8 +7,8 @@ using VirtualLive.Input.Webcam;
 namespace VirtualLive.Tests
 {
     /// <summary>
-    /// 이슈 #227의 알려진 자세 넷, #229의 "손 벌려 얼굴 높이" 자세와 그 합성 랜드마크. 두 테스트 어셈블리는 서로 참조하지 않아 EditMode와 PlayMode에
-    /// 같은 파일이 하나씩 있다(<c>WebcamArmPosesCopyTests</c>가 둘이 같은지 본다).
+    /// 이슈 #227의 알려진 자세 넷, #229의 "손 벌려 얼굴 높이" 자세와 그 합성 랜드마크. EditMode와 PlayMode 테스트가
+    /// 함께 쓴다(<c>Tests.Shared</c>, #245).
     /// 좌표는 MediaPipe 세계 좌표(사람 자신의 왼쪽 x &gt; 0, y 아래, z 화면 안쪽, 미터)다. 어깨는 T자세 고정값의
     /// (±0.1875, -0.5, 0)이다.
     /// </summary>

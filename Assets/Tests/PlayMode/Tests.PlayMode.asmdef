@@ -11,6 +11,7 @@
     "VrmLib",
     "VirtualLive.Stage",
     "VirtualLive.Input",
+    "Tests.Shared",
     "VirtualLive.Retarget",
     "VirtualLive.Cleanup",
     "UniHumanoid",

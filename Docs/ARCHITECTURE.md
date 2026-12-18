@@ -46,6 +46,7 @@ flowchart LR
 | `Assets/Scenes/Stage.unity` | `StageBootstrap`, `StageOutput`, `OperatorConsole`, `MotionInputSelector`가 붙은 GameObject 하나만 있는 장면. 에디터 스크립트가 만든다 | 있음 |
 | `Assets/Tests/EditMode/` | 순수 로직 테스트 | 있음 |
 | `Assets/Tests/PlayMode/` | 패키지 스모크 테스트, 런타임 테스트. Photon SDK 없이 컴파일된다 | 있음 |
+| `Assets/Tests/Shared/` | EditMode와 PlayMode 테스트가 함께 쓰는 테스트 자료(`Tests.Shared`, 테스트는 없다). 웹캠 팔 자세 표 `WebcamArmPoses` | 있음 |
 | `Assets/Tests/PlayMode.Fusion/` | Photon Fusion 스모크 테스트, 포즈 패킷 RPC 한도 테스트, 역할 세션 테스트(러너 둘), 디렉터 컷 테스트(무대 둘, 러너 둘). SDK가 있을 때만 컴파일된다(`FusionTestsGate`) | 있음 |
 | `Assets/Avatars/` | 아바타. `Downloaded/`는 받는 샘플(커밋 안 함) | 있음 |
 | `Assets/Photon/` | Photon Fusion SDK(커밋 안 함, 설정 파일만 커밋) | 있음 |
@@ -96,7 +97,7 @@ flowchart LR
 `VirtualLive.Retarget` 어셈블리가 표준 모션 프레임을 체형이 다른 아바타들에 같은 프레임 안에서 입힌다. Unity Humanoid의 근육 공간(`HumanPose`)을 거친다.
 
 - `NormalizedHumanoidRig`: 숨은 휴머노이드 뼈대. 기준 자세가 표준 프레임의 T자세(모든 뼈 identity, +Z 정면, 미터)라서, 표준 프레임의 정규화 로컬 회전을 그대로 `localRotation`에 넣으면 그 자세가 된다. 런타임에 `AvatarBuilder.BuildHumanAvatar`로 Humanoid `Avatar`를 만들고 `HumanPoseHandler`로 `HumanPose`를 읽는다. 비율은 키 약 1.7 m의 성인(엉덩이 0.92 m, 발목 0.08 m, 다리 0.84 m)이다. 이 리그의 다리가 원본 다리다(아래 "체형", "발 고정"). 손가락, 눈, 턱은 없다.
-- `HumanoidRetargeter`(`[DefaultExecutionOrder(100)]`): `Update`에서 클린업을 거쳐(위 "클린업") 새 프레임을 읽어 리그에 쓰고, 리그의 `HumanPose`를 목표마다 `HumanPoseHandler.SetHumanPose`로 넣는다. 모든 목표에 넣은 뒤 t2를 찍는다(`LastRetargetTime`). 목표는 `AddTarget(Animator)` 또는 `AddTarget(Avatar, 루트)`로 넣는다.
+- `HumanoidRetargeter`(`[DefaultExecutionOrder(100)]`): `Update`에서 클린업을 거쳐(위 "클린업") 새 프레임을 읽어 리그에 쓰고, 리그의 `HumanPose`를 목표마다 `HumanPoseHandler.SetHumanPose`로 넣는다. 모든 목표에 넣은 뒤 t2를 찍는다(`LastRetargetTime`). 목표는 `AddTarget(Animator)` 또는 `AddTarget(Avatar, 루트)`로 넣는다. `Update` 한 번 전체(클린업 읽기, 리그, `GetHumanPose`, 목표마다 `SetHumanPose`, 손 위치, 엉덩이 보정)는 할당하지 않는다. `RetargetAllocationTests`가 무대의 두 VRM 아바타에 웹캠 자세 다섯을 돌려 넣으며 `Update`마다 GC.Alloc 기록으로 잰다(#245).
 - **체형:** 근육 값은 뼈 축과 기준 자세에 상관없다. 엉덩이 위치는 캐릭터별 보정(#206)으로 둔다. `AvatarCalibration`이 아바타의 T자세 엉덩이 높이와 발목 높이(밑창 포함, 두 발 평균)를 루트 공간에서 담고, 무대는 불러올 때 한 번 UniVRM 컨트롤 리그의 T자세 값(`FootLockCorrection.Calibrate`)으로 정해 `AddTarget(Animator, 루트, 보정)`에 넣는다. 무대의 두 아바타는 엉덩이 A 0.895 m, C 1.027 m, 발목 A 0.086 m, C 0.130 m, 다리(엉덩이 − 발목) 0.809 m, 0.897 m로 원본 다리(0.84 m) 대비 0.963배, 1.068배다. 리타기터는 근육 자세를 넣은 뒤 보정한 목표의 엉덩이 뼈를 `발목 높이 + (원본 엉덩이 높이 − 원본 바닥 − 0.08) × 비율`, 수평은 `원본 × 비율`에 직접 둔다(`AvatarCalibration.HipsFrom`). 원본 바닥은 아래 "발 고정"의 `SourceFootContact.FloorOffset`이다. 그래서 원본 발이 바닥에 서면 아바타 발목이 제 T자세 높이에 온다. 전에는 근육 공간의 몸 위치(질량 중심)를 human scale로 옮겨 접지 때 발목이 T자세보다 2.5\~4.5 cm 떴다. 보정이 없거나 쓸 수 없는 목표(다리 0.1 m 미만, 뼈 없음)는 전처럼 human scale을 따른다. 루트에 균일 스케일을 걸어도 루트 공간에서 옮기므로 그대로 따른다(`RetargetTests`의 0.85배 리그).
 - **원본 바닥:** 표준 프레임에는 연기자의 키도 다리 길이도 없다. 기본 클립의 연기자는 엉덩이에서 발목까지가 리그와 달라(BVH 뼈대로 허벅지+정강이 0.80 m, 리그 0.79 m) 리그에 입힌 원본 발목이 디딜 때 T자세보다 2.7 cm 떠 있다. `SourceFootContact`가 느린 원본 발 중 낮은 쪽의 높이를 2초 시간 상수로 따라가 이 높이(원본 바닥)를 잡고, 디딤 판정과 엉덩이 높이에서 뺀다. 처음은 0이고, 바닥에서 다리 길이의 7%(5.9 cm) 넘게 뜬 발은 보지 않으며, 한계는 다리 길이의 ±10%다. 입력을 바꿔도 지우지 않고 2초에 걸쳐 새 연기자로 옮긴다(엉덩이가 한 번에 뛰지 않게). 입력 어댑터가 연기자 치수를 넘기는 길도 있지만(BVH 스트림에는 뼈대가 있다) 디렉터가 받는 원격 포즈 패킷에 실을 칸이 없어 와이어 형식을 바꿔야 하므로 쓰지 않았다(PR #210 "판단이 필요한 점").
 - **위치:** 엉덩이의 수평 위치는 그대로 옮긴다. 연기자 공간의 원점이 각 아바타 루트(무대의 자리)다. 짧은 클립은 뒤쪽(z = -1.9 m)에 서 있다가 약 12초에 무대 가운데로 걸어 나온다.
