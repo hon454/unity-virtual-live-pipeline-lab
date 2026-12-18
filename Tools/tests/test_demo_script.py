@@ -2,6 +2,7 @@
 
 import io
 import json
+import re
 import socket
 import tempfile
 import threading
@@ -18,6 +19,8 @@ from tests.test_run_demo import FakeCli, FakeClock
 
 ROOT = Path(run_demo.__file__).resolve().parent.parent
 M4 = ROOT / "Tools" / "demo_scripts" / "m4.json"
+WEBCAM_GUIDE = ROOT / "Tools" / "demo_scripts" / "webcam-check.json"
+GUIDE_SECTION_CS = ROOT / "Assets" / "VirtualLive" / "Console" / "GuideSection.cs"
 GUIDE = ROOT / "Docs" / "Guides" / "demo-recording.md"
 
 
@@ -510,6 +513,236 @@ class DemoRunScriptTests(unittest.TestCase):
         failed = demo.run_script(script, 0, None, lead=0, tail=0, controls=controls, log_path=logs / "l.log")
         self.assertIsNone(failed)
         self.assertEqual(demo.stop_reason, "에디터에서 Play가 꺼졌다")
+
+
+# --- 단계 안내(이슈 #220) -----------------------------------------------------------------------------------
+
+
+class GuideScriptTests(unittest.TestCase):
+    def setUp(self):
+        self.guide = demo_script.load_guide(WEBCAM_GUIDE)
+
+    def test_webcam_check_steps(self):
+        # 이슈 #220의 순서: 0 팔 내리고 서기, 15 두 팔, 35 한 팔 화면 밖, 50 다시 들기, 60 얼굴 가리기, 75 자리 비우기, 85 가장자리
+        self.assertEqual(self.guide.inputs, ["webcam"])
+        self.assertEqual([s.at for s in self.guide.scenes], [0, 15, 35, 50, 60, 75, 85])
+        self.assertEqual(self.guide.length, 90)
+        for scene in self.guide.scenes:
+            self.assertTrue(scene.title and scene.screen and scene.human, scene.index)
+
+    def test_guide_table_in_the_recording_guide(self):
+        # 녹화 안내 문서의 웹캠 확인 표는 대본에서 만든 표와 같다(python3 Tools/demo_script.py Tools/demo_scripts/webcam-check.json)
+        self.assertIn(demo_script.scene_table(self.guide), GUIDE.read_text(encoding="utf-8"))
+
+    def test_only_the_start_input(self):
+        with self.assertRaisesRegex(demo_script.ScriptError, "0초의 입력 하나만"):
+            demo_script.load_guide(M4)
+        data = json.loads(WEBCAM_GUIDE.read_text(encoding="utf-8"))
+        data["scenes"][1]["actions"] = [{"at": 15, "input": "bvh"}]
+        with self.assertRaisesRegex(demo_script.ScriptError, "15초의 입력 bvh"):
+            demo_script.check_guide(demo_script.parse(data))
+
+    def test_csharp_string(self):
+        self.assertEqual(demo_script.csharp_string('a"b\\c'), '"a\\"b\\\\c"')
+        self.assertEqual(demo_script.csharp_string("팔 A"), '"\\ud314 A"')
+        self.assertEqual(demo_script.csharp_string("\n"), '"\\u000a"')
+
+    def test_begin_code_matches_the_console(self):
+        code = demo_script.guide_begin_code(self.guide, 1_800_000_000_123)
+        self.assertIn("GetSection<VirtualLive.Console.GuideSection>()", code)
+        self.assertIn("new float[] { 0.000f, 15.000f, 35.000f, 50.000f, 60.000f, 75.000f, 85.000f }", code)
+        self.assertIn(", 90.000f, 1800000000123L);", code)
+        self.assertIn(demo_script.csharp_string(self.guide.scenes[1].title), code)
+        self.assertTrue(code.isascii())
+        cs = GUIDE_SECTION_CS.read_text(encoding="utf-8")
+        self.assertIn("namespace VirtualLive.Console", cs)
+        self.assertIn("public sealed class GuideSection : ConsoleSection", cs)
+        self.assertIn("public bool Begin(float[] starts, string[] steps, float length, long startUnixMs)", cs)
+
+    def test_guide_steps_drop_the_input(self):
+        steps = demo_script.guide_steps(self.guide)
+        self.assertEqual(steps.actions, [])
+        self.assertEqual([s.title for s in steps.scenes], [s.title for s in self.guide.scenes])
+
+
+class GuideOptionTests(unittest.TestCase):
+    def call(self, *argv):
+        err = io.StringIO()
+        with redirect_stderr(err), redirect_stdout(io.StringIO()):
+            code = run_demo.main(list(argv))
+        return code, err.getvalue()
+
+    def test_conflicting_options(self):
+        for extra, message in ((["--demo-script", str(M4)], "함께 주지 않는다"),
+                               (["--duration", "30"], "안내 대본이 정한다"),
+                               (["--inputs", "webcam,bvh"], "안내 대본이 정한다"),
+                               (["--input", "bvh"], "webcam 입력용"),
+                               (["--demo-lead", "-1"], "0 이상")):
+            code, err = self.call("--guide", str(WEBCAM_GUIDE), *extra)
+            self.assertEqual(code, 2, extra)
+            self.assertIn(message, err, extra)
+
+    def test_bad_guide(self):
+        code, err = self.call("--guide", str(M4))
+        self.assertEqual(code, 2)
+        self.assertIn("안내 대본 오류", err)
+
+    def test_skip_webcam_still_needs_a_script_or_guide(self):
+        code, err = self.call("--input", "webcam", "--skip-webcam")
+        self.assertEqual(code, 2)
+        self.assertIn("--guide", err)
+
+    def launch(self, *argv, missing=()):
+        captured = {}
+
+        def fake_demo(*args, **kwargs):
+            captured.update(kwargs)
+            raise SystemExit(0)
+
+        calls = []
+
+        def prerequisites(root, clip, kind=None, with_tracker=True):
+            calls.append((kind.name if kind else None, with_tracker))
+            return list(missing) if with_tracker and kind is not None and kind.tracker else []
+
+        with mock.patch.object(run_demo, "missing_prerequisites", side_effect=prerequisites), \
+                mock.patch.object(run_demo, "find_unity_cli", return_value="unity"), \
+                mock.patch.object(run_demo, "Demo", side_effect=fake_demo), \
+                redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            run_demo.main(list(argv))
+        return captured, calls
+
+    def test_guide_picks_the_input(self):
+        for argv in (["--guide", str(WEBCAM_GUIDE)], ["--input", "webcam", "--guide", str(WEBCAM_GUIDE)]):
+            captured, calls = self.launch(*argv)
+            self.assertEqual(captured["input_kind"].name, "webcam", argv)
+            self.assertEqual(captured["extra_inputs"], [])
+            self.assertFalse(captured["skip_tracker"])
+            self.assertEqual(calls, [("webcam", True)])
+
+    def test_skip_webcam_with_guide_does_not_need_the_tracker(self):
+        captured, calls = self.launch("--input", "webcam", "--guide", str(WEBCAM_GUIDE), "--skip-webcam",
+                                      missing=[("웹캠 추적기 가상 환경", "x")])
+        self.assertTrue(captured["skip_tracker"])
+        self.assertEqual(calls, [("webcam", False)])
+
+    def test_missing_prerequisites_without_tracker_checks_only_avatars(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = run_demo.missing_prerequisites(tmp, Path(tmp) / "none.bvh", run_demo.INPUTS["webcam"],
+                                                     with_tracker=False)
+        self.assertEqual([command for _, command in missing], [run_demo.FETCH_AVATARS])
+
+
+class GuideCli(FakeCli):
+    """script eval에 콘솔처럼 답한다."""
+
+    def __init__(self, answer="started", **kwargs):
+        super().__init__(**kwargs)
+        self.answer = answer
+        self.codes = []
+
+    def command(self, *args, timeout=60):
+        result = super().command(*args, timeout=timeout)
+        if args[:2] == ("script", "eval"):
+            self.codes.append(args[3])
+            if isinstance(self.answer, Exception):
+                raise self.answer
+            return {"result": self.answer}
+        return result
+
+
+class DemoRunGuideTests(unittest.TestCase):
+    WALL = 1_800_000_000.0
+
+    def make_demo(self, cli, **kwargs):
+        clock = FakeClock()
+        lines = []
+        logs = Path(tempfile.mkdtemp()) / "Logs"
+        demo = run_demo.Demo(cli, "/work/project", ROOT / "x.bvh", 39700, False, out=lines.append, clock=clock,
+                             sleep=clock.sleep, request_path=logs / "demo-input.json",
+                             input_kind=run_demo.INPUTS["webcam"], **kwargs)
+        return demo, lines, clock, logs
+
+    def test_starts_the_console_guide_and_logs_each_step(self):
+        cli = GuideCli(play_mode="playing")
+        demo, lines, clock, logs = self.make_demo(cli)
+        guide = demo_script.load_guide(WEBCAM_GUIDE)
+        wall = lambda: self.WALL + clock.now  # noqa: E731
+        shown = demo.run_guide(guide, lead=3, tail=1, log_path=logs / "demo-guide.log", wall=wall)
+        self.assertTrue(shown)
+        self.assertEqual(demo.stop_reason, "안내 대본이 끝났다")
+        # 콘솔에는 지금부터 lead초 뒤의 벽시계 시각을 넘긴다.
+        self.assertEqual(len(cli.codes), 1)
+        self.assertIn(f", 90.000f, {int((self.WALL + 3) * 1000)}L);", cli.codes[0])
+        self.assertEqual(clock.now, 3 + 90 + 1, "the script decides the run time")
+        text = (logs / "demo-guide.log").read_text(encoding="utf-8")
+        self.assertIn("콘솔 안내를 켰다. 첫 단계 시작 " + run_demo.clock_stamp(self.WALL + 3), text)
+        self.assertIn("  3…", text)
+        # 단계마다 한 줄: 벽시계 시각(밀리초)과 대본 시작에서 잰 초
+        for scene in guide.scenes:
+            stamp = run_demo.clock_stamp(self.WALL + 3 + scene.at)
+            self.assertRegex(text, rf"{re.escape(stamp)} \[\s*{scene.at:.2f}초\] 단계 {scene.index + 1} "
+                                   rf"\({scene.at:g}~{scene.end:g}초\): {re.escape(scene.title)}")
+        self.assertIn("대본 끝", text)
+
+    def test_slow_console_does_not_shift_the_steps(self):
+        # 콘솔에 묻는 데 2초가 걸려도(lead 0) 0초는 묻기 전 시각이다. 첫 단계 줄은 +2초로 찍히고 다음 단계는 제 시각이다.
+        cli = GuideCli(play_mode="playing")
+        demo, lines, clock, logs = self.make_demo(cli)
+        original = cli.command
+
+        def slow(*args, timeout=60):
+            if args[:2] == ("script", "eval"):
+                clock.sleep(2.0)
+            return original(*args, timeout=timeout)
+
+        cli.command = slow
+        guide = demo_script.load_guide(WEBCAM_GUIDE)
+        self.assertTrue(demo.run_guide(guide, lead=0, tail=0, log_path=logs / "g.log", wall=lambda: self.WALL + clock.now))
+        self.assertIn(f", {int(self.WALL * 1000)}L);", cli.codes[0])
+        text = (logs / "g.log").read_text(encoding="utf-8")
+        self.assertIn("[  2.00초] 단계 1 ", text)
+        self.assertIn("[ 15.00초] 단계 2 ", text)
+        self.assertEqual(clock.now, 90)
+
+    def test_console_failure_still_logs_the_steps(self):
+        for answer in ("no-console", run_demo.DemoError("`unity command script eval` 실패: compile error")):
+            cli = GuideCli(answer=answer, play_mode="playing")
+            demo, lines, clock, logs = self.make_demo(cli)
+            guide = demo_script.load_guide(WEBCAM_GUIDE)
+            shown = demo.run_guide(guide, lead=0, tail=0, log_path=logs / "g.log", wall=lambda: self.WALL + clock.now)
+            self.assertFalse(shown)
+            text = (logs / "g.log").read_text(encoding="utf-8")
+            self.assertIn("경고: 콘솔에 안내를 켜지 못했다", text)
+            self.assertIn("단계 7", text)
+
+    def test_play_stopped_during_lead_or_steps(self):
+        for stop_at in (1.5, 20.0):
+            cli = GuideCli(play_mode="playing")
+            demo, lines, clock, logs = self.make_demo(cli)
+            original = cli.editor_status
+
+            def status():
+                if clock.now >= stop_at:
+                    cli.play_mode = "stopped"
+                return original()
+
+            cli.editor_status = status
+            guide = demo_script.load_guide(WEBCAM_GUIDE)
+            shown = demo.run_guide(guide, lead=3, tail=0, log_path=logs / "g.log", wall=lambda: self.WALL + clock.now)
+            self.assertIsNone(shown, stop_at)
+            self.assertEqual(demo.stop_reason, "에디터에서 Play가 꺼졌다")
+            self.assertLess(clock.now, stop_at + 2)
+
+    def test_skip_tracker_does_not_launch_it(self):
+        popen = mock.Mock()
+        demo, lines, clock, logs = self.make_demo(FakeCli(), skip_tracker=True, popen=popen)
+        demo.start_sender(logs / "demo-sender.log")
+        popen.assert_not_called()
+        self.assertIsNone(demo.sender)
+        self.assertFalse(demo.check_running())
+        self.assertTrue(any("--skip-webcam" in line for line in lines))
+        demo.cleanup()
 
 
 if __name__ == "__main__":

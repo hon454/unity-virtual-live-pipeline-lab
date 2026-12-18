@@ -254,8 +254,9 @@ class Runner:
     CHECK_MARGIN = 1.0  # 초. 다음 동작까지 이만큼 남아야 check()를 부른다
 
     def __init__(self, script, controls, out, clock=time.monotonic, sleep=time.sleep, skip=(), check=None,
-                 poll=0.1, check_interval=1.0):
+                 poll=0.1, check_interval=1.0, label="장면"):
         self.script = script
+        self.label = label  # 기록에서 장면을 부르는 이름(안내 대본은 "단계")
         self.controls = controls
         self.out = out
         self.clock = clock
@@ -308,12 +309,13 @@ class Runner:
             elif drain and self.pending:
                 self.sleep(self.poll)
 
-    def run(self):
-        self._start = self.clock()
-        self.out(f"대본 시작: {self.script.title} ({_seconds(self.script.length)}초, 장면 {len(self.script.scenes)}개)")
+    def run(self, start=None):
+        """start는 대본 0초의 시각(clock 기준). 주지 않으면 지금이다. 이미 지났으면 밀린 단계를 곧바로 부른다."""
+        self._start = self.clock() if start is None else start
+        self.out(f"대본 시작: {self.script.title} ({_seconds(self.script.length)}초, {self.label} {len(self.script.scenes)}개)")
         for scene in self.script.scenes:
             self._wait_until(scene.at)
-            self.out(f"[{self.elapsed():6.2f}초] 장면 {scene.index + 1} ({_seconds(scene.at)}~{_seconds(scene.end)}초): "
+            self.out(f"[{self.elapsed():6.2f}초] {self.label} {scene.index + 1} ({_seconds(scene.at)}~{_seconds(scene.end)}초): "
                      f"{scene.title}" + (f" · 사람: {scene.human}" if scene.human else ""))
             for action in scene.actions:
                 self._wait_until(action.at)
@@ -544,6 +546,73 @@ class LiveControls:
         if script.has_cuts:
             ok, detail = self.cut_and_wait(SHOTS[0])
             out(f"준비: 디렉터 컷 {SHOTS[0]} {'완료' if ok else '실패'} · {detail}")
+
+
+# --- 단계 안내(이슈 #220) --------------------------------------------------------------------------------
+#
+# 안내 대본은 시연 대본과 같은 형식이다. 장면 하나가 단계 하나다: at은 시작 초, title은 운영자 콘솔에 보일
+# "지금 할 동작"이다. screen(그 단계에서 무대에 보여야 할 것)과 human(자세한 설명)은 문서 표에만 쓴다. 동작은
+# 0초의 입력 하나만 둔다(이 안내가 어느 입력을 위한 것인지). 전환, 결함, 컷은 --demo-script가 한다.
+# run_demo.py --guide가 읽고, 운영자 콘솔의 안내 칸(GuideSection)을 `unity command script eval`로 켠다.
+
+GUIDE_SECTION = "VirtualLive.Console.GuideSection"
+GUIDE_STARTED = "started"
+
+
+def check_guide(script):
+    """안내 대본이면 그대로 돌려준다. 0초의 입력 말고 동작이 있으면 ScriptError."""
+    extra = script.actions[1:]
+    if extra:
+        raise ScriptError(f"안내 대본에는 0초의 입력 하나만 둔다. {_seconds(extra[0].at)}초의 {extra[0].describe()}는 "
+                          "--demo-script 대본에 둔다")
+    return script
+
+
+def load_guide(path, inputs=INPUT_NAMES):
+    return check_guide(load(path, inputs))
+
+
+def csharp_string(text):
+    """C# 문자열 리터럴. ASCII 밖의 글자는 \\uXXXX로 써서 명령줄 인코딩에 기대지 않는다."""
+    out = ['"']
+    for ch in text:
+        code = ord(ch)
+        if ch in '"\\':
+            out.append("\\" + ch)
+        elif 0x20 <= code < 0x7F:
+            out.append(ch)
+        elif code <= 0xFFFF:
+            out.append(f"\\u{code:04x}")
+        else:
+            out.append(f"\\U{code:08x}")
+    out.append('"')
+    return "".join(out)
+
+
+def _float_literal(value):
+    return f"{value:.3f}f"
+
+
+def guide_begin_code(script, start_unix_ms):
+    """에디터의 운영자 콘솔에서 안내 칸을 켜는 C# 스크립트. 결과는 'started' 또는 실패 이유 한 단어."""
+    starts = ", ".join(_float_literal(s.at) for s in script.scenes)
+    steps = ", ".join(csharp_string(s.title) for s in script.scenes)
+    return (
+        "var go = UnityEngine.GameObject.Find(\"" + CONSOLE_UI_OBJECT + "\");\n"
+        "if (go == null) return \"no-console\";\n"
+        "var console = go.GetComponentInParent<VirtualLive.Console.OperatorConsole>();\n"
+        "var guide = console != null ? console.GetSection<" + GUIDE_SECTION + ">() : null;\n"
+        "if (guide == null) return \"no-guide\";\n"
+        f"var ok = guide.Begin(new float[] {{ {starts} }}, new string[] {{ {steps} }}, "
+        f"{_float_literal(script.length)}, {int(start_unix_ms)}L);\n"
+        "return ok ? \"" + GUIDE_STARTED + "\" : \"rejected\";\n"
+    )
+
+
+def guide_steps(script):
+    """Runner가 단계 시작만 기록하도록 동작을 뺀 대본."""
+    scenes = [Scene(s.index, s.at, s.end, s.title, s.screen, s.human, []) for s in script.scenes]
+    return Script(script.title, script.length, scenes)
 
 
 def main(argv=None):
