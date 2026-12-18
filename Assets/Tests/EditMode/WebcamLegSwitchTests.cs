@@ -232,8 +232,11 @@ namespace VirtualLive.Tests
             }
         }
 
-        /// <summary>이전 입력(BVH나 MVN 어댑터가 낸 것과 같은 표준 프레임): 상체는 T자세, 하체는 고른 자세, 모두 신뢰도 1.</summary>
-        sealed class PoseSource : IMotionSource
+        /// <summary>
+        /// 이전 입력(BVH나 MVN 어댑터가 낸 것과 같은 표준 프레임): 상체는 T자세, 하체는 고른 자세, 모두 신뢰도 1.
+        /// 대기 자세 테스트(<see cref="MotionCleanupStandbyTests"/>)도 같은 하체를 쓴다.
+        /// </summary>
+        internal sealed class PoseSource : IMotionSource
         {
             readonly LowerBody _pose;
             uint _sequence;

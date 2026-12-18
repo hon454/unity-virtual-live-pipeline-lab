@@ -174,7 +174,7 @@ namespace VirtualLive.Tests
             Assert.That(MaxAngleTo(output, PoseB), Is.LessThan(0.01f), "the switch still ends on the new source");
         }
 
-        // 끊김 복귀와 대기 자세에서 돌아오기는 그대로 0.3초다(#226). 바꾼 섞기가 끝난 뒤 같은 소스가 끊겼다 돌아오면
+        // 끊김 복귀는 그대로 0.3초다(#226). 바꾼 섞기가 끝난 뒤 같은 소스가 끊겼다 돌아오면
         // 0.3초 뒤 새 입력 그대로다.
         [Test]
         public void DropoutAfterTheSwitch_StillReturnsOverBlendSeconds()
