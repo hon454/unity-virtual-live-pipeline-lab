@@ -36,7 +36,7 @@ namespace VirtualLive.Input.Vmc
         /// <summary>A bone counts as tracked (confidence 1) for this long after its last good value.</summary>
         public TimeSpan FreshWindow => _pose.FreshWindow;
 
-        /// <summary>Bound UDP port (useful when constructed with port 0), or 0 when stopped.</summary>
+        /// <summary>Bound UDP port (useful when constructed with port 0), kept after Dispose; 0 only when it could not be opened.</summary>
         public int Port => _receiver.Port;
 
         readonly VmcPoseState _pose;

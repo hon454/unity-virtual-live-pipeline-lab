@@ -54,7 +54,7 @@ def main(argv=None):
     p.add_argument("--webcam-video", type=Path, help="웹캠 장면에 넣은 원본(사람 얼굴이 담김, 커밋하지 않는다)")
     p.add_argument("--webcam-start", type=float, help="웹캠 장면 시작에 들어간 원본 시각(초)")
     p.add_argument("--models", type=Path, default=ROOT / "Tools/webcam/models", help="MediaPipe 모델 폴더")
-    p.add_argument("--font", default=None, help="글꼴(기본 macOS AppleSDGothicNeo)")
+    p.add_argument("--font", default=None, help="글꼴 파일(기본 macOS 기본 한글 글꼴, make_overlays.FONT)")
     p.add_argument("--work", type=Path, help="겹칠 그림을 둘 폴더(없으면 임시 폴더)")
     p.add_argument("--out", required=True, type=Path, help="편집본 mp4")
     p.add_argument("--crf", type=int, default=20, help="편집본 CRF")

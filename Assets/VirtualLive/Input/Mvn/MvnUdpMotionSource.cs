@@ -33,7 +33,7 @@ namespace VirtualLive.Input.Mvn
 
         public TimeSpan StallTimeout => _receiver.StallTimeout;
 
-        /// <summary>Bound UDP port (useful when constructed with port 0), or 0 when stopped.</summary>
+        /// <summary>Bound UDP port (useful when constructed with port 0), kept after Dispose; 0 only when it could not be opened.</summary>
         public int Port => _receiver.Port;
 
         readonly UdpFrameReceiver<MvnFrame> _receiver;
