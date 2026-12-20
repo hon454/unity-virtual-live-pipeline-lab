@@ -8,7 +8,7 @@ namespace VirtualLive.Input
     /// </summary>
     public interface IUdpMotionSource : IMotionSource
     {
-        /// <summary>Bound UDP port, or 0 when stopped.</summary>
+        /// <summary>Bound UDP port, kept after Dispose; 0 only when the port could not be opened.</summary>
         int Port { get; }
     }
 }

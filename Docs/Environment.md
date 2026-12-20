@@ -12,6 +12,7 @@
 | Python | 3.15.2 | 송신기와 추적기 |
 | Git LFS | 3.7.1 | 대상은 [.gitattributes](../.gitattributes) |
 | OBS Studio | 33.0.3 | Homebrew cask `obs`. Syphon 수신 플러그인(`mac-syphon.plugin`) 기본 포함 |
+| ffmpeg | 9.0.2 | Homebrew `ffmpeg`. 시연 편집기(`Tools/demo_edit/`)가 부르고, 웹캠 대신 넣는 영상도 이것으로 찍는다([demo-recording.md](Guides/demo-recording.md)) |
 
 ## 패키지
 
@@ -38,7 +39,7 @@
 | numpy | 2.5.5 | 휠 `cp315-macosx_14_0_arm64` |
 | 모델 | `face_landmarker.task`, `pose_landmarker_full.task` | `python3 Tools/fetch_webcam_models.py`, SHA-256 일치 |
 
-- 함께 깔리는 패키지: absl-py, matplotlib, sounddevice, pillow 등 16개.
+- 함께 깔리는 패키지: absl-py, matplotlib, sounddevice, pillow 등 16개. 시연 편집기는 그중 pillow(13.0.0, matplotlib가 끌어옴)로 겹칠 그림을 그린다.
 - 카메라 권한은 추적기를 띄운 앱이 받는다. 다른 앱 안의 터미널에서 돌리면 그 앱에 묻는다. 이슈 #167에서는 에이전트 앱 안의 터미널에서 돌려 그 앱에 권한을 줬다. 녹화하는 날 데모(`run_demo.py --demo-script`)도 권한을 받은 앱에서 띄워야 하고, 그 앱에 디렉터 컷용 손쉬운 사용 권한도 준다. 첫 실행은 권한 창 때문에 카메라를 열지 못하고 끝나니 한 번 더 돌린다.
 - 30초 실행(`Tools/webcam/.venv/bin/python Tools/webcam_tracker.py --duration 30`, 사람이 카메라 앞에서 고개와 팔을 움직임): 29초 동안 878프레임(30.3 fps), 얼굴과 몸을 잡은 비율 모두 100%, 캡처→보냄 평균 25.3 ms, 최대 103.4 ms(시작 2초째), 처음 3초가 지난 뒤로는 최대 29.1 ms. CPU 위임.
 
@@ -99,6 +100,7 @@
 | 빌드한 앱 띄우기(아바타는 앱에 없어 폴더를 준다) | `Builds/macOS/VirtualLive.app/Contents/MacOS/VirtualLive -avatarDirectory "$PWD/Assets/Avatars/Downloaded"`, 송신기는 따로 `python3 Tools/bvh_udp_sender.py` |
 | 역할 세션 데모(에디터 = 오퍼레이터, 맥용 빌드 = 디렉터, 같은 Photon 세션) | `python3 Tools/run_demo.py --role-session [--session NAME] [--receive-impairment {none,lan,wifi,bad}]`(다른 데모 옵션도 함께 준다. 빌드가 없으면 빌드 명령을 알려 주고 멈춘다. 디렉터 창은 화면상 1280×720(픽셀 2560×1440)으로 뜬다. 디렉터 앱 로그 `Logs/demo-director.log`. 끝나면 디렉터 앱을 멈추고 `Logs/demo-role.json`을 지운다) |
 | 시연 대본대로 녹화 진행(이슈 #212) | `python3 Tools/run_demo.py --role-session --demo-script Tools/demo_scripts/m5.json [--demo-lead S] [--demo-tail S] [--skip-webcam \| --webcam-video FILE]`(대본의 입력을 함께 띄우고 시각에 맞춰 입력 전환·결함·클린업 단추·디렉터 컷을 넣는다. `--webcam-video`면 웹캠 추적기가 카메라 대신 그 영상을 되풀이해 읽는다(이슈 #259). M4 대본은 `m4.json`. 디렉터 컷은 터미널 앱의 손쉬운 사용 권한이 필요하다. 기록 `Logs/demo-script.log`. 녹화 순서는 [demo-recording.md](Guides/demo-recording.md)) |
+| 시연 테이크 편집(이슈 #256, 소리 빼기·칸 외곽선·자막·진행 막대·웹캠 랜드마크 칸, Evidence 영상 규칙으로 한 번 더) | `Tools/webcam/.venv/bin/python Tools/demo_edit/edit_demo.py --take <테이크>.mov --webcam-video <웹캠 원본> --script Tools/demo_scripts/m5.json --captions Tools/demo_edit/m5_captions.json --trim-start S --script-zero S [--webcam-start S] [--font FILE] --out <편집본>.mp4 [--evidence Docs/Evidence/<날짜>-m5-demo/demo.mp4]`(찾는 법은 [demo-recording.md](Guides/demo-recording.md) "편집") |
 | Photon 클라우드 UDP에 실제 흔들림 걸기(sudo, 사람이 돌린다) | `sudo python3 Tools/net_impair.py on {none,lan,wifi,bad}`, `sudo python3 Tools/net_impair.py off`, `sudo python3 Tools/net_impair.py status`. `--dry-run`은 sudo 없이 돌릴 명령과 pf 규칙만 찍는다. `on`·`off`는 `Logs/net-impair-marks.csv`에 표시를 남긴다(`--marks ''`로 끔) |
 | Photon Fusion SDK 넣기(에디터가 닫혀 있을 때) | `Tools/import_photon_fusion.sh <받은 .unitypackage>` |
 

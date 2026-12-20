@@ -46,7 +46,7 @@ namespace VirtualLive.Input.Udp
         /// <summary>No usable frame for this long means <see cref="MotionSourceStatus.Stalled"/>.</summary>
         public TimeSpan StallTimeout { get; }
 
-        /// <summary>Bound UDP port (useful when constructed with port 0), or 0 when it could not be opened.</summary>
+        /// <summary>Bound UDP port (useful when constructed with port 0), kept after <see cref="Dispose"/>; 0 when it could not be opened.</summary>
         public int Port { get; }
 
         /// <summary>True when the port could not be opened or after <see cref="Dispose"/>.</summary>

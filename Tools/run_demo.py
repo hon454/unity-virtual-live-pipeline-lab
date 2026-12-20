@@ -64,7 +64,8 @@
   대본에 나오는 입력을 --inputs처럼 함께 띄우고(첫 입력으로 시작), 디렉터가 컷을 쥐면(오퍼레이터 콘솔에
   "[RoleSession] the director holds the camera cuts") 결함을 모두 끄고 디렉터 컷을 첫 샷으로 맞춘 뒤
   --demo-lead초(기본 10) 세고 대본을 시작한다. 사람은 그 사이에 OBS 녹화를 시작한다. 대본의 시각에 맞춰 입력
-  전환(콘솔 입력 버튼), 결함 켜고 끄기(송신기 결함 제어 포트), 디렉터 컷(디렉터 앱에 숫자 키)을 넣고, 대본이 끝나면
+  전환(콘솔 입력 버튼), 결함 켜고 끄기(송신기 결함 제어 포트), 클린업 단추(콘솔의 메우기·떨림 필터·발 고정·대기
+  자세), 디렉터 컷(디렉터 앱에 숫자 키)을 넣고, 대본이 끝나면
   --demo-tail초(기본 5) 뒤에 데모를 끝낸다. 진행 기록은 Logs/demo-script.log에 남는다.
   웹캠 추적기가 준비되지 않았거나 --skip-webcam이면 추적기를 띄우지 않고 웹캠 입력 전환만 건너뛴다(알린다).
   --demo-script에는 --input, --inputs, --duration을 주지 않는다(대본이 정한다).
@@ -1362,8 +1363,8 @@ def main(argv=None):
                         help="--role-session에서 디렉터가 받은 포즈에 거는 받는 쪽 흔들림 흉내 "
                              f"({', '.join(IMPAIRMENT_PRESETS)}). 실제 길은 Tools/net_impair.py")
     parser.add_argument("--demo-script", metavar="FILE",
-                        help="시연 대본(JSON)대로 입력 전환, 결함, 디렉터 컷을 넣는다 (--role-session과 함께. "
-                             "예: Tools/demo_scripts/m4.json)")
+                        help="시연 대본(JSON)대로 입력 전환, 결함, 클린업 단추, 디렉터 컷을 넣는다 (--role-session과 함께. "
+                             "예: Tools/demo_scripts/m5.json)")
     parser.add_argument("--guide", metavar="FILE",
                         help="단계 안내 대본(JSON)의 남은 시간과 지금·다음 동작을 운영자 콘솔에 띄우고 단계 시작 시각을 "
                              "Logs/demo-guide.log에 남긴다. 실행 시간은 대본이 정한다 "
