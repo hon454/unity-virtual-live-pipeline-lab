@@ -2,6 +2,51 @@
 
 마일스톤마다 그 사이의 커밋을 type별로 모은다. 커밋 제목은 [Conventional Commits](https://www.conventionalcommits.org/) 형식 그대로 옮긴다.
 
+## M5: 포트폴리오 마감 (2026-12-21)
+
+### 기능
+
+- feat(stage): polish visuals for m5 demo (#276)
+
+### 수정
+
+- fix(tools): wait for the previous demo's ports before starting a new one (#262)
+- fix(input): read a vmc tool's hips position so the avatars stand at their own height (#268)
+- fix(cleanup): blend back from standby slowly enough that deep knee bends stay under 20° a frame (#269)
+- fix(input): raise webcam hands to ear height with the elbows out (#270)
+- fix(cleanup): blend untracked bones back over a length that keeps each frame under 20° (#286)
+- fix(retarget): keep hand placement from narrowing the upper arm (#287)
+
+### 리팩터
+
+- refactor: share quaternion helpers and constants copied across adapters (#264)
+- refactor(stage): open every motion input through the input selector (#266)
+- refactor(cleanup): split the standby layer out of MotionCleanup (#271)
+- refactor(output): stop the vmc output from knowing the vmc adapter type (#288)
+
+### 테스트
+
+- test: cover the whole retargeter update for allocations and dedupe webcam test poses (#265)
+- test: measure allocations with the profiler instead of GC byte counts (#273)
+- test: share test helpers copied again in m5 and harden port tests (#289)
+
+### 잡일
+
+- chore: record the m5 portfolio demo (#277)
+
+### 문서
+
+- docs: add the m5 section to the roadmap (#261)
+- docs: decide whether the standard frame marks untracked bones (adr) (#263)
+- docs: move history and measurements out of architecture.md (#274)
+- docs: review the whole readme (#275)
+- docs: add the m5 portfolio demo to readme and evidence (#278)
+- docs: fix architecture, readme and guide drift found in the m5 review (#290)
+- docs: add after evidence for vmc tool hips height and standby return blend (#291)
+- docs: move evidence numbers out of architecture to shrink it below m4 (#292)
+- docs: embed the m5 demo as a github attachment in readme (#294)
+- docs: embed the m4 demo as a github attachment in the dev log (#295)
+
 ## M4: 역할 세션과 장비 어댑터 (2026-12-19)
 
 ### 기능

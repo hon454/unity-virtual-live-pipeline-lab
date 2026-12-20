@@ -54,6 +54,7 @@ python3 Tools/fetch_webcam_models.py
 | M2 | 송신기가 넣은 끊김·가림·떨림을 클린업과 발 고정으로 버티고, 운영자 콘솔에서 켜고 끄기까지 | [M2 개발 로그](Docs/DevLog/M2.md) |
 | M3 | 툰 주광, Unity Toon Shader, 캐릭터·세트 조명 나누기로 얼굴과 흰 옷이 제 색으로 보이기까지 | [M3 개발 로그](Docs/DevLog/M3.md) |
 | M4 | MVN 형식, VMC, 웹캠을 어댑터 하나씩으로 붙이고, 맥용 빌드의 카메라 디렉터가 Photon 세션으로 같은 무대를 보고 컷하기까지 | [M4 개발 로그](Docs/DevLog/M4.md) |
+| M5 | 재지 않는 뼈를 표준 프레임에 표시하고, README를 다시 짜 종합 시연으로 열기까지 | [M5 개발 로그](Docs/DevLog/M5.md) |
 
 ## 구조
 
