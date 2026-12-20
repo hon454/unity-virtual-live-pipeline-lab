@@ -14,7 +14,7 @@
     },
     {
       "at": 8,
-      "title": "Xsens MVN 형식",
+      "title": "MVN 형식",
       "screen": "입력 칸이 mvn으로 바뀌고 소스 ID와 포트(UDP 9763)가 바뀐다. 춤은 끊기지 않고 이어진다",
       "human": "",
       "actions": [
