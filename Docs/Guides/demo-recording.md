@@ -7,7 +7,7 @@
 
 ## M5 종합 시연 (이슈 #259)
 
-M1\~M5를 아우르는 2분 30초 영상이다. 체형이 다른 두 아바타의 안무, 네 입력(BVH, MVN, VMC, 웹캠), 결함과 클린업 전후, 대기 자세, 다른 클라이언트의 디렉터 컷을 한 테이크에 담는다([ROADMAP](../ROADMAP.md) "시연 영상"). 대본은 [`Tools/demo_scripts/m5.json`](../../Tools/demo_scripts/m5.json)이다. 다듬기와 README 싣기는 이슈 #256에서 한다.
+M1\~M5를 아우르는 2분 30초 영상이다. 체형이 다른 두 아바타의 안무, 네 입력(BVH, MVN, VMC, 웹캠), 결함과 클린업 전후, 대기 자세, 다른 클라이언트의 디렉터 컷을 한 테이크에 담는다([ROADMAP](../ROADMAP.md) "시연 영상"). 대본은 [`Tools/demo_scripts/m5.json`](../../Tools/demo_scripts/m5.json)이다. 고른 테이크는 아래 [편집](#편집)대로 다듬어 README 맨 위에 싣는다(이슈 #256).
 
 ### 대본
 
@@ -117,7 +117,21 @@ M4 시연의 [OBS 장면](#obs-장면)을 그대로 쓴다(무대 송출 Syphon,
    ```
 
 5. 두세 테이크를 찍는다. 다음 테이크 전에 1의 포트 확인을 다시 한다. 앞 데모의 송신기가 포트를 놓지 않았으면 명령이 기다리다 멈추고 쥔 프로세스를 알려 준다.
-6. **고르기:** 쓸 테이크를 고르고 이슈 #259에 영상 이름과 그 진행 기록의 "대본 끝" 줄(동작 수, 실패 수, 가장 늦은 동작)을 댓글로 남긴다. 영상 파일 자체는 이슈에 올리지 않는다. 다듬기와 싣기는 이슈 #256에서 [Evidence](../Evidence/README.md) 영상 규칙대로 한다.
+6. **고르기:** 쓸 테이크를 고르고 이슈 #259에 영상 이름과 그 진행 기록의 "대본 끝" 줄(동작 수, 실패 수, 가장 늦은 동작)을 댓글로 남긴다. 영상 파일 자체는 이슈에 올리지 않는다. 다듬기는 아래 "편집"을 따른다.
+
+### 편집
+
+편집 도구는 [`Tools/demo_edit/`](../../Tools/demo_edit/)이고 웹캠 가상 환경(M4 "준비" 3)으로 돈다. 소리를 빼고, 네 칸 외곽선과 라벨, 장면 자막과 단계(전은 주황, 후는 초록), 진행 막대, 웹캠 장면의 랜드마크 칸을 겹친다. 장면과 단계는 대본에서, 장면 제목과 설명은 [`m5_captions.json`](../../Tools/demo_edit/m5_captions.json)에서 읽는다. 글꼴은 macOS의 AppleSDGothicNeo다.
+
+1. **대본 0초 찾기:** 원본에서 대본 0초가 몇 초인지 찾는다. 진행 기록의 입력 전환 시각(0, 16, 30초)과 콘솔 입력 단추가 바뀌는 프레임을 맞댄다. 잘라 낼 시작은 그보다 0.5초 앞으로 둔다.
+2. **편집:** 아래 명령을 돌린다. `--webcam-start`를 주지 않으면 웹캠 원본과 무대의 팔 높이를 맞대 웹캠 장면이 원본의 몇 초에서 시작했는지 찾는다(1\~2분, 상관을 찍는다). `--evidence`를 주면 [Evidence](../Evidence/README.md) 영상 규칙(H.264, 30 fps, 소리 없음, `+faststart`, 1920 폭, CRF 31)으로 한 번 더 만들고 10 MB를 넘으면 알린다.
+
+   ```bash
+   Tools/webcam/.venv/bin/python Tools/demo_edit/edit_demo.py --take "Logs/m5-demo/<영상 이름>.mov" --webcam-video Logs/m5-demo/webcam-source.mp4 --script Tools/demo_scripts/m5.json --captions Tools/demo_edit/m5_captions.json --trim-start <잘라 낼 시작> --script-zero <대본 0초> --out "Logs/m5-demo/<영상 이름>-edit.mp4" --evidence Docs/Evidence/<날짜>-m5-demo/demo.mp4
+   ```
+
+3. **확인:** 편집본을 사람이 처음부터 끝까지 본다. 웹캠 장면(44\~64초)에서 프레임을 뽑아 사람 얼굴이 없는지 본다. 웹캠 칸은 랜드마크 선만 그리고 사람 영상은 읽자마자 버린다.
+4. **싣기:** `thumb.png`(폭 1280)를 고르고 Evidence 연대표에 한 줄을 더한 뒤 README 맨 위 그림과 링크를 바꾼다.
 
 ### 녹화 파일 이름
 
@@ -126,7 +140,8 @@ M4 시연의 [OBS 장면](#obs-장면)을 그대로 쓴다(무대 송출 Syphon,
 | OBS 녹화(테이크) | `m5-demo-<YYYYMMDD>-<hhmmss>.mkv`(또는 `.mp4`) | main 체크아웃 `Logs/m5-demo/` |
 | 그 테이크의 진행 기록 | 영상과 같은 이름, 확장자 `.log` | 같은 곳 |
 | 웹캠 대신 넣는 영상(가) | `webcam-source.mp4` | 같은 곳 |
-| 다듬은 영상 | [Evidence](../Evidence/README.md) 규칙(`YYYY-MM-DD-m5-demo/`) | 이슈 #256에서 정한다 |
+| 편집본 | `<영상 이름>-edit.mp4` | 같은 곳 |
+| Evidence에 싣는 영상 | `demo.mp4`, `thumb.png` | `Docs/Evidence/YYYY-MM-DD-m5-demo/` |
 
 `Logs/`는 커밋되지 않는다. 원본 테이크와 웹캠 영상은 저장소에 넣지 않는다.
 
