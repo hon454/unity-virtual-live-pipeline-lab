@@ -3,8 +3,7 @@ using UnityEngine;
 using UnityEngine.TestTools.Constraints;
 using VirtualLive.Cleanup;
 using VirtualLive.Input;
-using AllocIs = UnityEngine.TestTools.Constraints.Is;
-using Is = NUnit.Framework.Is;
+using Is = UnityEngine.TestTools.Constraints.Is;
 
 namespace VirtualLive.Tests
 {
@@ -182,7 +181,7 @@ namespace VirtualLive.Tests
                     source.Next = k % 2 == 0 ? far : near;
                     cleanup.TryRead(source, t, output);
                 }
-            }, AllocIs.Not.AllocatingGCMemory());
+            }, Is.Not.AllocatingGCMemory());
             Assert.That(cleanup.HipsJumpCount, Is.EqualTo(20));
         }
     }

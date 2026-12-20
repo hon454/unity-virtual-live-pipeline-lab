@@ -9,8 +9,7 @@ using UnityEngine.TestTools.Constraints;
 using VirtualLive.Input;
 using VirtualLive.Retarget;
 using VirtualLive.Stage;
-using AllocIs = UnityEngine.TestTools.Constraints.Is;
-using Is = NUnit.Framework.Is;
+using Is = UnityEngine.TestTools.Constraints.Is;
 using Object = UnityEngine.Object;
 
 namespace VirtualLive.Tests
@@ -216,14 +215,14 @@ namespace VirtualLive.Tests
                 retargeter.Apply(frame);
                 t += 1.0 / 30.0;
                 var now = t;
-                Assert.That(() => face.Tick(now), AllocIs.Not.AllocatingGCMemory(), $"driving tick {i}");
+                Assert.That(() => face.Tick(now), Is.Not.AllocatingGCMemory(), $"driving tick {i}");
             }
             Assert.That(face.Presence, Is.EqualTo(1f));
             for (var i = 0; i < 30; i++)
             {
                 t += 1.0 / 30.0;
                 var now = t;
-                Assert.That(() => face.Tick(now), AllocIs.Not.AllocatingGCMemory(), $"fading tick {i}");
+                Assert.That(() => face.Tick(now), Is.Not.AllocatingGCMemory(), $"fading tick {i}");
             }
             Assert.That(face.IsDriving, Is.False);
         }

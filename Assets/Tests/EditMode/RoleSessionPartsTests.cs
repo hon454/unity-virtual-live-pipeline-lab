@@ -5,8 +5,7 @@ using UnityEngine;
 using UnityEngine.TestTools.Constraints;
 using VirtualLive.Input;
 using VirtualLive.Network;
-using AllocIs = UnityEngine.TestTools.Constraints.Is;
-using Is = NUnit.Framework.Is;
+using Is = UnityEngine.TestTools.Constraints.Is;
 
 namespace VirtualLive.Tests
 {
@@ -264,7 +263,7 @@ namespace VirtualLive.Tests
             gate.TryWrite(frame, 1, MotionSourceStatus.Receiving, buffer, out _);
             var unityFrame = 2;
             Assert.That(() => { gate.TryWrite(frame, unityFrame++, MotionSourceStatus.Receiving, buffer, out _); },
-                AllocIs.Not.AllocatingGCMemory());
+                Is.Not.AllocatingGCMemory());
         }
 
         // ---- 디렉터 입력 ----
@@ -315,7 +314,7 @@ namespace VirtualLive.Tests
             new PoseSendGate().TryWrite(Frame(), 1, MotionSourceStatus.Receiving, buffer, out var length);
             input.Buffer.Push(buffer.AsSpan(0, length), MotionClock.Seconds);
             _ = input.SourceId;
-            Assert.That(() => { _ = input.SourceId; }, AllocIs.Not.AllocatingGCMemory());
+            Assert.That(() => { _ = input.SourceId; }, Is.Not.AllocatingGCMemory());
         }
     }
 }

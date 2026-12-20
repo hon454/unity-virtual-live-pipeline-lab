@@ -48,7 +48,7 @@ flowchart LR
 | `Assets/Scenes/Stage.unity` | `StageBootstrap`, `StageOutput`, `OperatorConsole`, `MotionInputSelector`가 붙은 GameObject 하나만 있는 장면. 에디터 스크립트가 만든다 | 있음 |
 | `Assets/Tests/EditMode/` | 순수 로직 테스트 | 있음 |
 | `Assets/Tests/PlayMode/` | 패키지 스모크 테스트, 런타임 테스트. Photon SDK 없이 컴파일된다 | 있음 |
-| `Assets/Tests/Shared/` | EditMode와 PlayMode 테스트가 함께 쓰는 테스트 자료(`Tests.Shared`, 테스트는 없다). 웹캠 팔 자세 표 `WebcamArmPoses` | 있음 |
+| `Assets/Tests/Shared/` | EditMode, PlayMode, PlayMode.Fusion 테스트가 함께 쓰는 테스트 자료(`Tests.Shared`, 테스트는 없다, `VirtualLive.Input`만 참조). 웹캠 팔 자세 표 `WebcamArmPoses`, 다리를 추적하지 않는 VMC 도구의 데이터그램 `VmcToolDatagram`, 한 프레임 회전 변화 상한 `MotionTestLimits.StepLimit`, GC.Alloc 표본 세기와 Fusion RPC 상한 `GcAllocCounter` | 있음 |
 | `Assets/Tests/PlayMode.Fusion/` | Photon Fusion 스모크 테스트, 포즈 패킷 RPC 한도 테스트, 역할 세션 테스트(러너 둘), 디렉터 컷 테스트(무대 둘, 러너 둘). SDK가 있을 때만 컴파일된다(`FusionTestsGate`) | 있음 |
 | `Assets/Avatars/` | 아바타. `Downloaded/`는 받는 샘플(커밋 안 함) | 있음 |
 | `Assets/Photon/` | Photon Fusion SDK(커밋 안 함, 설정 파일만 커밋) | 있음 |

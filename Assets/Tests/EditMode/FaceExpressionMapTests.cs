@@ -3,8 +3,7 @@ using UnityEngine;
 using UnityEngine.TestTools.Constraints;
 using VirtualLive.Input;
 using VirtualLive.Stage;
-using AllocIs = UnityEngine.TestTools.Constraints.Is;
-using Is = NUnit.Framework.Is;
+using Is = UnityEngine.TestTools.Constraints.Is;
 
 namespace VirtualLive.Tests
 {
@@ -158,8 +157,8 @@ namespace VirtualLive.Tests
         {
             _shapes[FaceExpressionMap.JawOpen] = 0.4f;
             FaceExpressionMap.Map(_shapes, _weights);
-            Assert.That(() => FaceExpressionMap.Map(_shapes, _weights), AllocIs.Not.AllocatingGCMemory());
-            Assert.That(() => FaceExpressionMap.Gaze(Vector3.right, out _, out _), AllocIs.Not.AllocatingGCMemory());
+            Assert.That(() => FaceExpressionMap.Map(_shapes, _weights), Is.Not.AllocatingGCMemory());
+            Assert.That(() => FaceExpressionMap.Gaze(Vector3.right, out _, out _), Is.Not.AllocatingGCMemory());
         }
     }
 }

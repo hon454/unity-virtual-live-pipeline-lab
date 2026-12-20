@@ -6,8 +6,7 @@ using UnityEngine;
 using UnityEngine.TestTools.Constraints;
 using VirtualLive.Input;
 using VirtualLive.Network;
-using AllocIs = UnityEngine.TestTools.Constraints.Is;
-using Is = NUnit.Framework.Is;
+using Is = UnityEngine.TestTools.Constraints.Is;
 
 namespace VirtualLive.Tests
 {
@@ -428,12 +427,12 @@ namespace VirtualLive.Tests
             {
                 PosePacketCodec.TryWrite(frame, 2, MotionSourceStatus.Receiving, buffer, out var n);
                 PosePacketCodec.TryRead(buffer.AsSpan(0, n), decoded, out _, out _);
-            }, AllocIs.Not.AllocatingGCMemory());
+            }, Is.Not.AllocatingGCMemory());
 
             var corrupt = (byte[])buffer.Clone();
             corrupt[4] = 9;
             Assert.That(() => { PosePacketCodec.TryRead(corrupt.AsSpan(0, length), decoded, out _, out _); },
-                AllocIs.Not.AllocatingGCMemory());
+                Is.Not.AllocatingGCMemory());
         }
 
         // ---- 어셈블리 ----

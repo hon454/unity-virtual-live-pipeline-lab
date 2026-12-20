@@ -5,8 +5,7 @@ using VirtualLive.Cleanup;
 using VirtualLive.Input;
 using VirtualLive.Input.Vmc;
 using UnityEngine.TestTools.Constraints;
-using AllocIs = UnityEngine.TestTools.Constraints.Is;
-using Is = NUnit.Framework.Is;
+using Is = UnityEngine.TestTools.Constraints.Is;
 
 namespace VirtualLive.Tests
 {
@@ -18,14 +17,8 @@ namespace VirtualLive.Tests
     public class VmcUntrackedLegsTests
     {
         const double Dt = 1.0 / 30.0;
-        static readonly Vector3 ToolHips = new Vector3(0.011f, 0.508f, 2.1f);
+        static readonly Vector3 ToolHips = VmcToolDatagram.ToolHips;
         static readonly Quaternion Arm = Quaternion.Euler(0f, 0f, 40f);
-
-        static readonly HumanBodyBones[] UpperBody =
-        {
-            HumanBodyBones.Spine, HumanBodyBones.Chest, HumanBodyBones.Neck, HumanBodyBones.Head,
-            HumanBodyBones.LeftUpperArm, HumanBodyBones.RightUpperArm,
-        };
 
         VmcPoseState _state;
         VmcFrame _frame;
@@ -40,26 +33,8 @@ namespace VirtualLive.Tests
         }
 
         /// <summary>도구가 보내는 한 프레임: 상체는 추적값, 다리 넷과 발은 <paramref name="leg"/>, Hips는 도구의 위치.</summary>
-        static byte[] ToolDatagram(Quaternion leg, Vector3 hips, bool sendLegs = true)
-        {
-            var w = new OscWriter(4096);
-            w.BeginBundle();
-            Pose(w, VmcNames.RootAddress, "root", Vector3.zero, Quaternion.identity);
-            Pose(w, VmcNames.BoneAddress, "Hips", hips, Quaternion.identity);
-            foreach (var bone in UpperBody) Pose(w, VmcNames.BoneAddress, bone.ToString(), Vector3.zero, Arm);
-            if (sendLegs)
-                foreach (var bone in VmcFrameConverter.LegBones) Pose(w, VmcNames.BoneAddress, bone.ToString(), Vector3.zero, leg);
-            w.EndBundle();
-            return w.ToArray();
-        }
-
-        static void Pose(OscWriter w, string address, string name, Vector3 p, Quaternion q)
-        {
-            w.BeginMessage(address, "sfffffff");
-            w.String(name);
-            foreach (var v in new[] { p.x, p.y, p.z, q.x, q.y, q.z, q.w }) w.Float(v);
-            w.EndMessage();
-        }
+        static byte[] ToolDatagram(Quaternion leg, Vector3 hips, bool sendLegs = true) =>
+            VmcToolDatagram.Build(hips, VmcToolDatagram.TorsoAndUpperArms, Arm, leg, sendLegs);
 
         MotionFrame Receive(byte[] datagram)
         {
@@ -179,7 +154,7 @@ namespace VirtualLive.Tests
             Receive(ToolDatagram(Quaternion.identity, ToolHips));
             var destination = new MotionFrame();
             VmcFrameConverter.Convert(_frame, destination);
-            Assert.That(() => VmcFrameConverter.Convert(_frame, destination), AllocIs.Not.AllocatingGCMemory());
+            Assert.That(() => VmcFrameConverter.Convert(_frame, destination), Is.Not.AllocatingGCMemory());
             Assert.That(destination.HipsPositionUntracked, Is.True);
         }
 

@@ -5,6 +5,7 @@ using VirtualLive.Cleanup;
 using VirtualLive.Input;
 using UnityEngine.TestTools.Constraints;
 using Is = UnityEngine.TestTools.Constraints.Is;
+using static VirtualLive.Tests.MotionTestLimits;
 
 namespace VirtualLive.Tests
 {
@@ -15,7 +16,6 @@ namespace VirtualLive.Tests
     public class MotionCleanupSourceSwitchTests
     {
         const double Dt = 1.0 / 30.0;
-        const float StepLimit = 20f; // 30 fps 한 프레임에 허용하는 회전 변화(도)
         static readonly HumanBodyBones Leg = HumanBodyBones.LeftUpperLeg;
         static readonly Vector3 HipsA = new Vector3(0f, 0.9f, 0f);
         static readonly Vector3 HipsB = new Vector3(0.4f, 0.9f, 1f);

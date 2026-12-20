@@ -3,8 +3,8 @@ using UnityEngine;
 using VirtualLive.Cleanup;
 using VirtualLive.Input;
 using UnityEngine.TestTools.Constraints;
-using AllocIs = UnityEngine.TestTools.Constraints.Is;
-using Is = NUnit.Framework.Is;
+using Is = UnityEngine.TestTools.Constraints.Is;
+using static VirtualLive.Tests.MotionTestLimits;
 
 namespace VirtualLive.Tests
 {
@@ -14,8 +14,6 @@ namespace VirtualLive.Tests
     public class MotionCleanupUntrackedTests
     {
         const double Dt = 1.0 / 30.0;
-        const float StepLimit = 20f; // 30 fps 한 프레임에 허용하는 회전 변화(도)
-
         static readonly Quaternion Live = Quaternion.Euler(30f, 0f, 0f);
         static readonly Vector3 LiveHips = new Vector3(0.4f, 0.6f, 1.5f);
         static readonly Vector3 RestHips = new Vector3(0f, MotionCleanup.StandbyHipsHeight, 0f);
@@ -377,7 +375,7 @@ namespace VirtualLive.Tests
                 _source.Untrack = i / 20 % 2 == 0;
                 _source.Present = i % 37 < 30;
                 var now = _frame++ * Dt;
-                Assert.That(() => { _cleanup.TryRead(_source, now, _output); }, AllocIs.Not.AllocatingGCMemory(), $"frame {i}");
+                Assert.That(() => { _cleanup.TryRead(_source, now, _output); }, Is.Not.AllocatingGCMemory(), $"frame {i}");
             }
         }
     }

@@ -8,8 +8,7 @@ using VirtualLive.Input.Bvh;
 using VirtualLive.Input.Mvn;
 using VirtualLive.Input.Wire;
 using UnityEngine.TestTools.Constraints;
-using AllocIs = UnityEngine.TestTools.Constraints.Is;
-using Is = NUnit.Framework.Is;
+using Is = UnityEngine.TestTools.Constraints.Is;
 
 namespace VirtualLive.Tests
 {
@@ -330,16 +329,16 @@ namespace VirtualLive.Tests
             var frame = new MvnFrame();
             var occluded = WithoutSegments(_datagram, Segment("Pelvis"), Segment("LeftForeArm"));
             byte[] probe = null;
-            Assert.That(() => { probe = new byte[1024]; }, AllocIs.AllocatingGCMemory(), "GC.Alloc recorder works");
+            Assert.That(() => { probe = new byte[1024]; }, Is.AllocatingGCMemory(), "GC.Alloc recorder works");
             Assert.That(probe, Is.Not.Null);
 
             // Warm up once (static tables), then measure.
             MvnDatagram.TryRead(_datagram, 0, frame);
             _converter.Convert(frame, destination);
-            Assert.That(() => { MvnDatagram.TryRead(_datagram, 0, frame); }, AllocIs.Not.AllocatingGCMemory());
-            Assert.That(() => _converter.Convert(frame, destination), AllocIs.Not.AllocatingGCMemory());
-            Assert.That(() => { MvnDatagram.TryRead(occluded, 0, frame); }, AllocIs.Not.AllocatingGCMemory());
-            Assert.That(() => _converter.Convert(frame, destination), AllocIs.Not.AllocatingGCMemory());
+            Assert.That(() => { MvnDatagram.TryRead(_datagram, 0, frame); }, Is.Not.AllocatingGCMemory());
+            Assert.That(() => _converter.Convert(frame, destination), Is.Not.AllocatingGCMemory());
+            Assert.That(() => { MvnDatagram.TryRead(occluded, 0, frame); }, Is.Not.AllocatingGCMemory());
+            Assert.That(() => _converter.Convert(frame, destination), Is.Not.AllocatingGCMemory());
             Assert.That(() => MvnDatagram.TryRead(Patch(_datagram, 10, 0), 0, frame), Is.False);
         }
 

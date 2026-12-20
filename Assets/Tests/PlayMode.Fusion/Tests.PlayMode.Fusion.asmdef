@@ -9,6 +9,7 @@
     "VirtualLive.Network",
     "VirtualLive.Network.Fusion",
     "VirtualLive.Input",
+    "Tests.Shared",
     "VirtualLive.Retarget",
     "VirtualLive.Stage",
     "VirtualLive.Console",
