@@ -7,7 +7,7 @@
 - 데이터: [Bandai-Namco-Research-Motiondataset](https://github.com/BandaiNamcoResearchInc/Bandai-Namco-Research-Motiondataset)의 `Bandai-Namco-Research-Motiondataset-1`
 - 저작권: © 2022 Bandai Namco Research Inc.
 - 라이선스: [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). 원문은 같은 폴더의 [LICENSE](LICENSE)다(원본 저장소의 파일 그대로).
-- 비상업 포트폴리오에만 쓴다. 시연 영상과 저장소 README에 위 출처와 라이선스를 적는다.
+- 비상업 용도로만 쓴다. 시연 영상과 저장소 README에 위 출처와 라이선스를 적는다.
 
 라이선스는 2026-12-16에 확인했다. 원본 저장소 README의 "License" 절과 데이터셋 폴더의 `LICENSE`가 모두 CC BY-NC 4.0이다. 이 `LICENSE`는 2023-07-04 커밋 `6c813c5`에서 CC BY-NC-ND 4.0에서 CC BY-NC 4.0으로 바뀌었고, 아래 고정 커밋은 그 뒤다.
 
