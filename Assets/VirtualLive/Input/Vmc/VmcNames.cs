@@ -9,6 +9,9 @@ namespace VirtualLive.Input.Vmc
     /// </summary>
     public static class VmcNames
     {
+        /// <summary>Default UDP port of a VMC receiver.</summary>
+        public const int DefaultPort = 39539;
+
         public const string OkAddress = "/VMC/Ext/OK";
         public const string TimeAddress = "/VMC/Ext/T";
         public const string RootAddress = "/VMC/Ext/Root/Pos";

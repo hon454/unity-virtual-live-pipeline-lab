@@ -30,8 +30,9 @@ namespace VirtualLive.Output
     /// Off by default (<see cref="Sending"/>). The socket does not block and every send uses the
     /// overload that returns a <see cref="SocketError"/>, so a missing receiver (ICMP refusal) only
     /// counts in <see cref="SendErrorCount"/>. Encoding and sending do not allocate (invariant 5).
-    /// When the stage's own input is a <see cref="VmcUdpMotionSource"/> on the target port of this
-    /// machine, sending would feed the stage its own output: it warns once and does not send.
+    /// When the stage's own input is an <see cref="IUdpMotionSource"/> listening on the target port of
+    /// this machine, sending would feed the stage its own output: it warns once and does not send. The
+    /// check asks the input for its port and does not know the adapter type (#281).
     /// </para>
     /// </summary>
     [DefaultExecutionOrder(ExecutionOrder)]
@@ -41,7 +42,7 @@ namespace VirtualLive.Output
         public const int ExecutionOrder = StageOutput.ExecutionOrder + 100;
 
         public const string DefaultHost = "127.0.0.1";
-        public const int DefaultPort = VmcUdpMotionSource.DefaultPort;
+        public const int DefaultPort = VmcNames.DefaultPort;
 
         /// <summary>Largest datagram sent: one Ethernet MTU, as the VMC sender tool uses.</summary>
         public const int MaxDatagramSize = 1500;
@@ -128,7 +129,7 @@ namespace VirtualLive.Output
         /// <summary>True while a socket to <see cref="Host"/>:<see cref="Port"/> is open.</summary>
         public bool IsOpen => _socket != null;
 
-        /// <summary>True while sending would reach the stage's own VMC input; nothing is sent then.</summary>
+        /// <summary>True while sending would reach the port the stage's own input listens on; nothing is sent then.</summary>
         public bool IsSelfLoop { get; private set; }
 
         /// <summary>Frames encoded and handed to the socket since this component started.</summary>
@@ -295,9 +296,9 @@ namespace VirtualLive.Output
 
         bool CheckSelfLoop()
         {
-            var loop = _targetIsLocal && _retargeter.Source is VmcUdpMotionSource input && input.Port == _openPort;
+            var loop = _targetIsLocal && _retargeter.Source is IUdpMotionSource input && input.Port == _openPort;
             if (loop && !_warnedSelfLoop)
-                Debug.LogWarning($"[Output] the stage's VMC input listens on port {_openPort} of this machine; " +
+                Debug.LogWarning($"[Output] the stage's input ({_retargeter.Source.SourceId}) listens on port {_openPort} of this machine; " +
                                  "sending there would feed the stage its own output. Not sending to that port.");
             _warnedSelfLoop = loop;
             IsSelfLoop = loop;

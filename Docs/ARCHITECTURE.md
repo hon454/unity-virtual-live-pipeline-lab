@@ -42,7 +42,7 @@ flowchart LR
 | 위치 | 하는 일 | 상태 |
 | --- | --- | --- |
 | `Assets/VirtualLive/` | 이 프로젝트의 코드. 영역마다 어셈블리(asmdef) 하나 | `Input/`, `Cleanup/`, `Retarget/`, `Stage/`, `Output/`, `Console/`, `Network/`, `Network.Fusion/`(SDK가 있을 때만 컴파일), `Editor/` 있음 |
-| `Assets/VirtualLive/Input/MotionMath.cs`, `Input/Vmc/VmcNames.cs`, `MotionFrame.StandingHipsHeight` | 영역이 같이 쓰는 도우미와 상수(#242). 유한 검사, 쿼터니언 정규화(길이 제곱 1e-8 미만은 "거의 0")·켤레, 선 엉덩이 높이 0.92 m, VMC 주소와 뼈 이름 표. 모든 영역이 참조하는 `VirtualLive.Input`에 두어 어댑터가 서로를 참조하지 않는다. 영역마다 사본을 다시 쓰지 않는다 | 있음 |
+| `Assets/VirtualLive/Input/MotionMath.cs`, `Input/Vmc/VmcNames.cs`, `MotionFrame.StandingHipsHeight` | 영역이 같이 쓰는 도우미와 상수(#242). 유한 검사, 쿼터니언 정규화(길이 제곱 1e-8 미만은 "거의 0")·켤레, 선 엉덩이 높이 0.92 m, VMC 주소와 뼈 이름 표와 기본 포트 39539(VMC 어댑터와 VMC 출력이 같이 쓴다, #281). 모든 영역이 참조하는 `VirtualLive.Input`에 두어 어댑터가 서로를 참조하지 않는다. 영역마다 사본을 다시 쓰지 않는다 | 있음 |
 | `Assets/VirtualLive/Cleanup/` | 입력과 리타기팅 사이의 클린업(아래 "클린업"). `MotionCleanup`이 가림·끊김·소스 전환·엉덩이 점프·떨림 필터·켜고 끄기 섞기를 맡고 공개 API를 모두 쥔다. 그 위에 얹는 대기 자세 층과 대기 자세 회전은 `StandbyLayer`(#246), 모든 섞기가 쓰는 smoothstep은 `BlendCurve`, 필터 매개변수는 `OneEuroSettings`다. `StandbyLayer`와 `BlendCurve`는 어셈블리 밖에서 보이지 않는다 | 있음 |
 | `Assets/VirtualLive/UI/` | 운영자 화면(지연 표시, M2 운영자 콘솔)이 같이 쓰는 UI Toolkit 테마, USS, 폰트. 코드는 없다 | 있음 |
 | `Assets/Scenes/Stage.unity` | `StageBootstrap`, `StageOutput`, `OperatorConsole`, `MotionInputSelector`가 붙은 GameObject 하나만 있는 장면. 에디터 스크립트가 만든다 | 있음 |
@@ -171,7 +171,7 @@ flowchart LR
 - **메시지:** 프레임마다 이 순서로 `/VMC/Ext/OK 1`, `/VMC/Ext/T`(이 컴포넌트가 처음 보낸 때부터 지난 초, `MotionClock`), `/VMC/Ext/Root/Pos "root"`(원점, identity), 신뢰도가 0보다 큰 뼈마다 `HumanBodyBones` 번호 순으로 `/VMC/Ext/Bone/Pos`(이름, 위치 3, 회전 x y z w)를 보낸다. VMC에는 신뢰도 칸이 없어서 신뢰도 0인 뼈와 회전을 쓸 수 없는 뼈(0, NaN)는 뺀다. 이 메시지들을 OSC 번들(시각 태그 1 = 바로)에 차례로 담고 번들 하나가 1500바이트를 넘지 않게 나눈다. 리그 뼈 22개면 번들 2개, 55개를 모두 보내면 번들 4개다. OSC 쓰기는 VMC 어댑터의 `OscWriter`다(위 "VMC 어댑터").
 - **회전과 위치(이슈 #37 결정 2 "가"):** 송신 모델은 리타기터의 정규화 리그다. 그 뼈는 T자세에서 모두 identity이고 Transform 부모가 휴머노이드 부모라서, 표준 프레임의 정규화 로컬 회전(정규화한 값)을 그대로 `Bone/Pos` 회전으로 보낸다. Hips의 위치는 프레임의 Hips 위치(미터, 루트가 원점이라 로컬과 같다. 유한하지 않으면 마지막 유한 값)이고, 다른 뼈의 위치는 정규화 리그의 T자세 로컬 위치(리그 밖 뼈는 0)다. 그래서 이 출력을 VMC 어댑터로 받으면 같은 자세가 된다(`VmcMotionOutputTests`, 리그 뼈 22개 0.01° 안, Hips 위치 0.1 mm 안).
 - **표정:** `/VMC/Ext/Blend/Val`과 `Blend/Apply`는 보내지 않는다(이슈 #37에서 범위 밖으로 정함). 프레임의 얼굴 칸은 VMC로 나가지 않는다.
-- **자기에게 보내기:** 무대의 입력(`HumanoidRetargeter.Source`)이 `VmcUdpMotionSource`이고 그 포트가 보낼 포트와 같으며 보낼 주소가 이 기기(루프백, 0.0.0.0, 이 기기 네트워크 인터페이스의 주소)이면, 무대가 자기 출력을 다시 받게 된다. 그동안은 보내지 않고(`IsSelfLoop`), 그런 상태가 시작될 때 경고 한 번을 찍는다. 다른 포트로 바꾸면 다시 보낸다.
+- **자기에게 보내기:** 무대의 입력(`HumanoidRetargeter.Source`)이 이 기기의 UDP 포트에서 받는 입력(`IUdpMotionSource`, 아래 "UDP 수신 공통")이고 그 포트가 보낼 포트와 같으며 보낼 주소가 이 기기(루프백, 0.0.0.0, 이 기기 네트워크 인터페이스의 주소)이면, 무대가 자기 출력을 다시 받게 된다. 그동안은 보내지 않고(`IsSelfLoop`), 그런 상태가 시작될 때 경고 한 번을 찍는다. 다른 포트로 바꾸면 다시 보낸다. 이 검사는 입력에 포트만 묻고 어댑터 타입을 모른다(#281). 그래서 VMC 어댑터뿐 아니라 같은 포트에서 받는 어느 UDP 어댑터로도 보내지 않는다.
 - **소켓, 예외, 할당:** 소켓은 블록하지 않고 받는 쪽 주소에 connect한 UDP다. 보내기는 `SocketError`를 돌려주는 오버로드라 받는 쪽이 없어도(ICMP 거부) 예외 없이 `SendErrorCount`만 늘고, 그 데이터그램은 버린다. OSC 버퍼와 데이터그램 버퍼, 뼈 이름과 메시지 크기는 미리 만들어 한 프레임 보내기가 할당하지 않는다(불변식 5, `VmcMotionOutputTests`). 끄거나 컴포넌트가 꺼지거나 파괴되면 소켓을 닫는다.
 
 ## 운영자 콘솔
@@ -315,7 +315,7 @@ BVH 송신기(`Tools/bvh_udp_sender.py`)가 채우는 값:
 
 ## UDP 수신 공통
 
-UDP로 받는 어댑터는 `VirtualLive.Input.Udp`의 `UdpFrameReceiver<TFrame>`(`Udp/UdpFrameReceiver.cs`) 위에 패킷 해석만 더한다. 이 타입은 패킷 형식을 모른다(#59). 새 UDP 어댑터는 이 파일을 고치지 않고 처리기와 변환만 쓴다.
+UDP로 받는 어댑터는 `VirtualLive.Input.Udp`의 `UdpFrameReceiver<TFrame>`(`Udp/UdpFrameReceiver.cs`) 위에 패킷 해석만 더한다. 이 타입은 패킷 형식을 모른다(#59). 새 UDP 어댑터는 이 파일을 고치지 않고 처리기와 변환만 쓴다. UDP 어댑터는 `IMotionSource` 대신 그것을 잇는 `IUdpMotionSource`(`Input/IUdpMotionSource.cs`, 받는 포트 `Port`, 닫히면 0)를 구현해, 어댑터 밖의 코드(VMC 출력의 자기에게 보내기 검사)가 어댑터 타입 없이 포트를 묻게 한다(#281). 포트로 받지 않는 입력은 구현하지 않는다.
 
 - 백그라운드 스레드가 UDP(기본 루프백)를 받고 패킷마다 t1을 찍은 뒤 어댑터의 처리기(`UdpPacketHandler<TFrame>`)를 부른다. 처리기는 수신 스레드에서 패킷을 뒤 버퍼에 해석하고 결과를 돌려준다: `Ignored`(버린다), `Frame`(최신 프레임이 되지만 아직 쓸 수 없다. 예: 뼈대를 모르는 프레임), `UsableFrame`(최신 프레임이 되고 받은 것으로 센다).
 - 최신 프레임 교환: 버퍼 셋(뒤, 최신, 앞)을 잠금 안에서 바꾸기만 하고 복사하지 않는다. 메인 스레드의 `TryTakeLatest`가 지난번 뒤로 온 가장 새 프레임과 그 t1을 내준다. 사이에 여러 프레임이 오면 가장 새 것만 남는다.
@@ -326,7 +326,7 @@ UDP로 받는 어댑터는 `VirtualLive.Input.Udp`의 `UdpFrameReceiver<TFrame>`
 
 `VirtualLive.Input.Bvh`의 파일 하나(`Bvh/BvhUdpMotionSource.cs`)가 BVH 송신기의 패킷을 표준 모션 프레임으로 바꾼다. BVH 뼈대에 관한 지식은 이 파일 밖으로 나가지 않는다(불변식 2).
 
-- `BvhUdpMotionSource`(`IMotionSource`): 위 공통 수신기를 하나 들고(기본 포트 39600, 끊김 0.25초) joint stream 패킷 처리기만 더한다. 뼈대 패킷은 수신 스레드에서 뼈대 ID가 바뀔 때만 해석해 넘기고, 프레임 패킷은 뼈대를 아는 프레임만 `UsableFrame`으로 낸다. 변환은 메인 스레드의 `TryReadLatest`에서 한다. 소스 ID가 다른 패킷, 아직 받지 못한 뼈대 ID의 프레임, 깨진 패킷은 버린다.
+- `BvhUdpMotionSource`(`IUdpMotionSource`): 위 공통 수신기를 하나 들고(기본 포트 39600, 끊김 0.25초) joint stream 패킷 처리기만 더한다. 뼈대 패킷은 수신 스레드에서 뼈대 ID가 바뀔 때만 해석해 넘기고, 프레임 패킷은 뼈대를 아는 프레임만 `UsableFrame`으로 낸다. 변환은 메인 스레드의 `TryReadLatest`에서 한다. 소스 ID가 다른 패킷, 아직 받지 못한 뼈대 ID의 프레임, 깨진 패킷은 버린다.
 - 상태는 공통 수신기의 판정 그대로다. 쓸 수 있는 프레임은 뼈대를 아는 프레임이다. 0.25초는 30 fps에서 약 7프레임이다. 건강한 로컬 송신기의 흔들림보다 길고(송신기도 0.25초 밀리면 일정을 다시 잡는다), 운영자가 끊김을 바로 볼 만큼 짧다. 한두 프레임 빠지는 것은 끊김이 아니고, 부르는 쪽이 자세를 유지한다.
 - `BvhJointStreamConverter`: 매핑표(`BoneMap`), 좌표계 변환, 정규화를 한다. EditMode에서 따로 테스트한다.
 
@@ -344,7 +344,7 @@ UDP로 받는 어댑터는 `VirtualLive.Input.Udp`의 `UdpFrameReceiver<TFrame>`
 
 `VirtualLive.Input.Mvn`의 파일 하나(`Mvn/MvnUdpMotionSource.cs`)가 MVN 실시간 스트림 자세 메시지 02를 표준 모션 프레임으로 바꾼다(#153). 공통 UDP 코드, 표준 프레임, BVH 어댑터, 클린업, 리타기팅, 무대는 이 어댑터를 모른다(불변식 1). MVN 분절에 관한 지식은 이 파일 밖으로 나가지 않는다(불변식 2).
 
-- `MvnUdpMotionSource`(`IMotionSource`): 공통 수신기를 하나 들고(기본 포트 9763, 소스 ID `mvn-recorded`, 끊김 0.25초) 데이터그램 처리기만 더한다. MVN 형식에는 뼈대 패킷이 없어서 읽힌 데이터그램은 모두 `UsableFrame`이다. 변환은 메인 스레드의 `TryReadLatest`에서 한다.
+- `MvnUdpMotionSource`(`IUdpMotionSource`): 공통 수신기를 하나 들고(기본 포트 9763, 소스 ID `mvn-recorded`, 끊김 0.25초) 데이터그램 처리기만 더한다. MVN 형식에는 뼈대 패킷이 없어서 읽힌 데이터그램은 모두 `UsableFrame`이다. 변환은 메인 스레드의 `TryReadLatest`에서 한다.
 - `MvnDatagram.TryRead`(수신 스레드): `MXTP02`, 데이터그램 번호 0x80(한 데이터그램에 다 든 표본), 정한 캐릭터 ID(기본 0)만 받는다. 다른 메시지 종류, 나뉜 표본, 페이로드 크기가 길이 − 24나 항목 수 × 32와 다른 데이터그램, 몸 분절 1\~23 밖의 분절 ID가 하나라도 있는 데이터그램은 통째로 버린다. 소품과 손가락 항목(ID 24 이상)이 붙는 흐름도 그래서 버린다. 실제 장비에서 소품이나 손가락을 켜고 보내면 모든 데이터그램이 버려져 소스가 `Waiting`에 머문다(이 송신기는 몸 분절만 보낸다). 항목 수가 23보다 적으면(가림) 실린 분절만 표시한다. 할당이 없다.
 - `MvnFrameConverter`(메인 스레드): 매핑표(`SegmentMap`), 좌표계 변환, 정규화, 나쁜 값 처리를 한다. EditMode에서 따로 테스트한다.
 
@@ -362,7 +362,7 @@ UDP로 받는 어댑터는 `VirtualLive.Input.Udp`의 `UdpFrameReceiver<TFrame>`
 
 `VirtualLive.Input.Vmc`의 두 파일이 VMC 프로토콜(OSC 1.0 over UDP)의 자세 메시지를 표준 모션 프레임으로 바꾼다(#158). `Vmc/VmcOsc.cs`는 OSC 읽기·쓰기이고(이슈 #37 결정 1 "가", 라이브러리를 쓰지 않는다), `Vmc/VmcUdpMotionSource.cs`가 어댑터다. 공통 UDP 코드, 표준 프레임, BVH·MVN 어댑터, 클린업, 리타기팅, 무대는 이 어댑터를 모른다(불변식 1). VMC 주소와 뼈 이름에 관한 지식은 이 두 파일 밖으로 나가지 않는다(불변식 2).
 
-- `VmcUdpMotionSource`(`IMotionSource`): 공통 수신기를 하나 들고(기본 포트 39539, 소스 ID `vmc`, 끊김 0.25초) 데이터그램 처리기만 더한다. 받는 주소는 기본 루프백이고 생성자의 `address`로 바꾼다(다른 기기의 도구에서 받으려면 `IPAddress.Any`). 같은 맥의 외부 도구에서 받을 때는 `run_demo.py --input vmc --external`이 녹화 송신기 없이 무대를 띄운다(#161, 순서는 [vmc-tool-check.md](Guides/vmc-tool-check.md)). 변환은 메인 스레드의 `TryReadLatest`에서 하고, t0은 `VmcPoseClock`이 정한다(아래 "자세 묶기와 t0").
+- `VmcUdpMotionSource`(`IUdpMotionSource`): 공통 수신기를 하나 들고(기본 포트 39539, 소스 ID `vmc`, 끊김 0.25초) 데이터그램 처리기만 더한다. 받는 주소는 기본 루프백이고 생성자의 `address`로 바꾼다(다른 기기의 도구에서 받으려면 `IPAddress.Any`). 같은 맥의 외부 도구에서 받을 때는 `run_demo.py --input vmc --external`이 녹화 송신기 없이 무대를 띄운다(#161, 순서는 [vmc-tool-check.md](Guides/vmc-tool-check.md)). 변환은 메인 스레드의 `TryReadLatest`에서 하고, t0은 `VmcPoseClock`이 정한다(아래 "자세 묶기와 t0").
 - `VmcOsc`(수신 스레드): 메시지와 번들(중첩 포함, 깊이 8까지)을 할당 없이 푼다. 주소(`/`로 시작)와 형식 태그(`,`로 시작) 문자열의 NUL 끝과 4바이트 패딩, 알려진 형식 태그(`i f s S b h t d T F N I`), 인자 길이가 메시지 길이와 꼭 맞는지를 본다. 틀린 메시지는 그것만 버린다. 번들 원소 크기가 0 이하, 4의 배수가 아님, 번들 밖으로 나감이면 그 번들의 나머지를 버린다(앞 원소는 이미 쓴다). 깊이 8을 넘는 번들은 버린다. `OscWriter`는 고정 버퍼에 메시지와 번들을 쓴다(테스트, 위 "송출"의 "VMC 출력").
 - `VmcPoseState`(수신 스레드): 데이터그램 사이에 자세를 쌓아 두고, 쓸 수 있는 메시지가 하나라도 든 데이터그램이 끝날 때마다 그 상태를 프레임 버퍼(`VmcFrame`)에 복사해 `UsableFrame`으로 낸다. 쓸 수 있는 메시지가 없는 데이터그램(`/VMC/Ext/OK`, `/VMC/Ext/T`만 있거나 깨진 것)은 `Ignored`다. 데이터그램마다 자세 번호(`VmcFrame.Pose`)도 정한다(아래 "자세 묶기와 t0").
 - `VmcFrameConverter`(메인 스레드): 표준 프레임을 채운다. EditMode에서 따로 테스트한다.
@@ -393,7 +393,7 @@ UDP로 받는 어댑터는 `VirtualLive.Input.Udp`의 `UdpFrameReceiver<TFrame>`
 
 `VirtualLive.Input.Webcam`의 파일 하나(`Webcam/WebcamUdpMotionSource.cs`)가 웹캠 추적기의 webcam stream 패킷(위 "UDP 패킷")을 표준 모션 프레임으로 바꾼다(#168). 공통 UDP 코드, 표준 프레임, 다른 어댑터, 클린업, 리타기팅, 무대는 이 어댑터를 모른다(불변식 1). MediaPipe 점 번호, 블렌드셰이프 이름 순서, 카메라 축에 관한 지식은 이 파일 밖으로 나가지 않는다(불변식 2).
 
-- `WebcamUdpMotionSource`(`IMotionSource`): 공통 수신기를 하나 들고(기본 포트 39700, 소스 ID `webcam`, 끊김 0.25초, 받는 주소 기본 루프백) 패킷 처리기만 더한다. 읽힌 패킷은 사람이나 얼굴이 없어도 모두 `UsableFrame`이다(추적기가 돌고 있다는 뜻이다). 변환은 메인 스레드의 `TryReadLatest`에서 한다. `Mirror`(아래)는 생성자와 속성으로 바꾼다.
+- `WebcamUdpMotionSource`(`IUdpMotionSource`): 공통 수신기를 하나 들고(기본 포트 39700, 소스 ID `webcam`, 끊김 0.25초, 받는 주소 기본 루프백) 패킷 처리기만 더한다. 읽힌 패킷은 사람이나 얼굴이 없어도 모두 `UsableFrame`이다(추적기가 돌고 있다는 뜻이다). 변환은 메인 스레드의 `TryReadLatest`에서 한다. `Mirror`(아래)는 생성자와 속성으로 바꾼다.
 - `WebcamPacket.TryRead`(수신 스레드): 매직 `VLWC`, 버전 2, 알려진 표시 비트(이미지 좌표는 몸이 있을 때만), 소스 ID가 어댑터의 것과 같은지, 몸 점 수와 블렌드셰이프 수가 표시와 맞는지, 길이가 꼭 맞는지(남는 바이트 포함)를 본다. 하나라도 틀리면 예외 없이 버린다. 값은 거르지 않는다(변환이 거른다). 할당이 없다. 받는 버퍼는 2048바이트라 가장 긴 패킷(1285바이트)보다 길게 잘린 데이터그램이 맞는 패킷으로 보이지 않는다.
 - `WebcamFrameConverter`(메인 스레드): 점 → 뼈 표(`BoneMap`), 좌표계와 거울, 신뢰도, 얼굴 칸, 나쁜 값 처리를 한다. EditMode에서 따로 테스트한다.
 

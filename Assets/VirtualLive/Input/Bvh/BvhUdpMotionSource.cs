@@ -20,7 +20,7 @@ namespace VirtualLive.Input.Bvh
     /// are dropped, and a gap longer than <see cref="StallTimeout"/> reports
     /// <see cref="MotionSourceStatus.Stalled"/> while the last frame stays with the caller.
     /// </summary>
-    public sealed class BvhUdpMotionSource : IMotionSource
+    public sealed class BvhUdpMotionSource : IUdpMotionSource
     {
         public const int DefaultPort = 39600;
         public const string DefaultSourceId = "bvh-recorded";

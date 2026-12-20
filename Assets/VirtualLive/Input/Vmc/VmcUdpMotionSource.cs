@@ -17,10 +17,10 @@ namespace VirtualLive.Input.Vmc
     /// carried a usable pose message ends a frame (issue #37 decision 3). Bad input never throws
     /// (invariant 5).
     /// </summary>
-    public sealed class VmcUdpMotionSource : IMotionSource
+    public sealed class VmcUdpMotionSource : IUdpMotionSource
     {
         /// <summary>Default port of a VMC receiver.</summary>
-        public const int DefaultPort = 39539;
+        public const int DefaultPort = VmcNames.DefaultPort;
         public const string DefaultSourceId = "vmc";
 
         /// <summary>Largest UDP payload over IPv4; longer datagrams cannot arrive.</summary>

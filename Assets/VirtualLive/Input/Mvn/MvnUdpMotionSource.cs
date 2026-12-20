@@ -17,7 +17,7 @@ namespace VirtualLive.Input.Mvn
     /// other characters and malformed datagrams are dropped, and a gap longer than
     /// <see cref="StallTimeout"/> reports <see cref="MotionSourceStatus.Stalled"/>.
     /// </summary>
-    public sealed class MvnUdpMotionSource : IMotionSource
+    public sealed class MvnUdpMotionSource : IUdpMotionSource
     {
         /// <summary>Default port of the MVN real-time stream.</summary>
         public const int DefaultPort = 9763;

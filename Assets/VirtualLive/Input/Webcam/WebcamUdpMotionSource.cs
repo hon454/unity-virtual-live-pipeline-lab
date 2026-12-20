@@ -18,7 +18,7 @@ namespace VirtualLive.Input.Webcam
     /// another source ID are dropped, and a gap longer than <see cref="StallTimeout"/> reports
     /// <see cref="MotionSourceStatus.Stalled"/>.
     /// </summary>
-    public sealed class WebcamUdpMotionSource : IMotionSource
+    public sealed class WebcamUdpMotionSource : IUdpMotionSource
     {
         /// <summary>Default port of the webcam tracker (same as <c>webcam_stream.DEFAULT_PORT</c>).</summary>
         public const int DefaultPort = 39700;
