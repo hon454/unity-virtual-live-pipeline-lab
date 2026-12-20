@@ -13,6 +13,7 @@
 | Git LFS | 3.7.1 | 대상은 [.gitattributes](../.gitattributes) |
 | OBS Studio | 33.0.3 | Homebrew cask `obs`. Syphon 수신 플러그인(`mac-syphon.plugin`) 기본 포함 |
 | ffmpeg | 9.0.2 | Homebrew `ffmpeg`. 시연 편집기(`Tools/demo_edit/`)가 부르고, 웹캠 대신 넣는 영상도 이것으로 찍는다([demo-recording.md](Guides/demo-recording.md)) |
+| Google Chrome | 159.0.8154.108 | 진행판 이력 되살리기(`Tools/board_history/render.py`)가 헤드리스로 띄워 되살린 페이지를 찍는다 |
 
 ## 패키지
 
@@ -102,6 +103,7 @@
 | 역할 세션 데모(에디터 = 오퍼레이터, 맥용 빌드 = 디렉터, 같은 Photon 세션) | `python3 Tools/run_demo.py --role-session [--session NAME] [--receive-impairment {none,lan,wifi,bad}]`(다른 데모 옵션도 함께 준다. 빌드가 없으면 빌드 명령을 알려 주고 멈춘다. 디렉터 창은 화면상 1280×720(픽셀 2560×1440)으로 뜬다. 디렉터 앱 로그 `Logs/demo-director.log`. 끝나면 디렉터 앱을 멈추고 `Logs/demo-role.json`을 지운다) |
 | 시연 대본대로 녹화 진행(이슈 #212) | `python3 Tools/run_demo.py --role-session --demo-script Tools/demo_scripts/m5.json [--demo-lead S] [--demo-tail S] [--skip-webcam \| --webcam-video FILE]`(대본의 입력을 함께 띄우고 시각에 맞춰 입력 전환·결함·클린업 단추·디렉터 컷을 넣는다. `--webcam-video`면 웹캠 추적기가 카메라 대신 그 영상을 되풀이해 읽는다(이슈 #259). M4 대본은 `m4.json`. 디렉터 컷은 터미널 앱의 손쉬운 사용 권한이 필요하다. 기록 `Logs/demo-script.log`. 녹화 순서는 [demo-recording.md](Guides/demo-recording.md)) |
 | 시연 테이크 편집(이슈 #256, 소리 빼기·칸 외곽선·자막·진행 막대·웹캠 랜드마크 칸, Evidence 영상 규칙으로 한 번 더) | `Tools/webcam/.venv/bin/python Tools/demo_edit/edit_demo.py --take <테이크>.mov --webcam-video <웹캠 원본> --script Tools/demo_scripts/m5.json --captions Tools/demo_edit/m5_captions.json --trim-start S --script-zero S [--webcam-start S] [--font FILE] --out <편집본>.mp4 [--evidence Docs/Evidence/<날짜>-m5-demo/demo.mp4]`(찾는 법은 [demo-recording.md](Guides/demo-recording.md) "편집") |
+| 진행판 이력 되살려 그리기(이슈 #296, 세션 기록의 진행판 게시·수정을 다시 적용해 탭 하나를 타임랩스 GIF와 정지 화면으로) | `python3 Tools/board_history/render.py --records <세션 기록 폴더> --slug <진행판 아티팩트 slug> --tab M4 --work <작업 폴더> [--list] [--gif <이름>.gif] [--still-seq N --still <이름>.png]`(`--list`는 그리지 않고 탭의 상태 목록만 찍는다. 작업 폴더는 저장소 밖에 둔다. 페이지가 웹 글꼴을 불러와 네트워크가 필요하다) |
 | Photon 클라우드 UDP에 실제 흔들림 걸기(sudo, 사람이 돌린다) | `sudo python3 Tools/net_impair.py on {none,lan,wifi,bad}`, `sudo python3 Tools/net_impair.py off`, `sudo python3 Tools/net_impair.py status`. `--dry-run`은 sudo 없이 돌릴 명령과 pf 규칙만 찍는다. `on`·`off`는 `Logs/net-impair-marks.csv`에 표시를 남긴다(`--marks ''`로 끔) |
 | Photon Fusion SDK 넣기(에디터가 닫혀 있을 때) | `Tools/import_photon_fusion.sh <받은 .unitypackage>` |
 
