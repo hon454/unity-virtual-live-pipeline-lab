@@ -295,6 +295,39 @@ namespace VirtualLive.Tests
             }
         }
 
+        // VMC Performer 역할 도구의 입력(#238, PR #268): 다리를 identity로, Hips를 0.508 m 높이로 보내는 도구의 데이터그램을
+        // VmcToolStageTests와 같은 길(VmcPoseState와 변환기)로 넣고, 두 아바타가 무릎을 펴고 선 무대를 구도마다 1280x720으로 그린다.
+        // 첫 프레임부터 대기 자세라 섞기는 없다. 발 고정이 자리 잡도록 0.5초 기다린 뒤 그린다.
+        const string VmcToolDir = "Logs/vmc-tool-after";
+
+        [UnityTest, Explicit("Evidence capture"), Category("Evidence")]
+        public IEnumerator Evidence_VmcToolHips_RendersStraightKnees()
+        {
+            StageBootstrap bootstrap = null;
+            yield return BuildStage("EvidenceVmcToolStage", new VmcToolStageTests.ToolSource(), b => bootstrap = b);
+            var camera = bootstrap.Director.OutputCamera;
+            yield return PlayModeTestSupport.WaitForShaders(() => PlayModeTestSupport.RenderScratch(camera));
+            var until = Time.realtimeSinceStartup + 0.5f;
+            while (Time.realtimeSinceStartup < until) yield return null;
+
+            Directory.CreateDirectory(VmcToolDir);
+            foreach (var spec in StageLayout.Shots)
+            {
+                bootstrap.Director.Cut(spec.Shot);
+                for (var i = 0; i < 3; i++) yield return null;
+                PlayModeTestSupport.SaveCameraPng(camera, Path.Combine(VmcToolDir, $"{spec.Shot}.png"), 1280, 720);
+            }
+            foreach (var avatar in bootstrap.Rig.Avatars)
+            {
+                var knee = Vector3.Angle(
+                    PlayModeTestSupport.Bone(avatar, HumanBodyBones.LeftUpperLeg).position - PlayModeTestSupport.Bone(avatar, HumanBodyBones.LeftLowerLeg).position,
+                    PlayModeTestSupport.Bone(avatar, HumanBodyBones.LeftFoot).position - PlayModeTestSupport.Bone(avatar, HumanBodyBones.LeftLowerLeg).position);
+                var hips = avatar.Instance.transform.InverseTransformPoint(PlayModeTestSupport.Bone(avatar, HumanBodyBones.Hips).position);
+                Debug.Log($"[Evidence] vmc tool {avatar.Spec.Name}: knee {knee:0.0}°, hips local y {hips.y:0.000} m");
+            }
+            Debug.Log($"[Evidence] vmc tool: {StageLayout.Shots.Length} shots in {VmcToolDir}");
+        }
+
         // ---------- 틱마다 넣는 촬영 ----------
 
         // README 맨 위 영상 두 편(#124). 같은 송신기 출력 구간을 결함 없이(none) 한 번, M2 시연과 같은 결함(시드 0,

@@ -26,7 +26,8 @@ namespace VirtualLive.Tests
             _objects.Clear();
         }
 
-        sealed class ToolSource : IMotionSource
+        // EvidenceCaptureTests.Evidence_VmcToolHips_RendersStraightKnees가 같은 입력으로 그림을 찍는다.
+        internal sealed class ToolSource : IMotionSource
         {
             readonly VmcPoseState _state = new VmcPoseState(VmcPoseState.DefaultFreshWindow);
             readonly VmcFrame _frame = new VmcFrame();
