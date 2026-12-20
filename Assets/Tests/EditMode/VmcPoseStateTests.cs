@@ -8,8 +8,7 @@ using VirtualLive.Input.Bvh;
 using VirtualLive.Input.Vmc;
 using VirtualLive.Input.Wire;
 using UnityEngine.TestTools.Constraints;
-using AllocIs = UnityEngine.TestTools.Constraints.Is;
-using Is = NUnit.Framework.Is;
+using Is = UnityEngine.TestTools.Constraints.Is;
 
 namespace VirtualLive.Tests
 {
@@ -510,16 +509,16 @@ namespace VirtualLive.Tests
             Apply(bundle0, Start);
             VmcFrameConverter.Convert(_frame, destination);
 
-            Assert.That(() => { Apply(bundle0, Start + 1); }, AllocIs.Not.AllocatingGCMemory());
-            Assert.That(() => { Apply(bundle1, Start + 2); }, AllocIs.Not.AllocatingGCMemory());
-            Assert.That(() => { Apply(bad, Start + 3); }, AllocIs.Not.AllocatingGCMemory());
-            Assert.That(() => VmcFrameConverter.Convert(_frame, destination), AllocIs.Not.AllocatingGCMemory());
+            Assert.That(() => { Apply(bundle0, Start + 1); }, Is.Not.AllocatingGCMemory());
+            Assert.That(() => { Apply(bundle1, Start + 2); }, Is.Not.AllocatingGCMemory());
+            Assert.That(() => { Apply(bad, Start + 3); }, Is.Not.AllocatingGCMemory());
+            Assert.That(() => VmcFrameConverter.Convert(_frame, destination), Is.Not.AllocatingGCMemory());
 
             var timed = Bundle(3f, "Hips");
             var clock = new VmcPoseClock();
             clock.SourceTime(_frame.Pose, 1.0);
-            Assert.That(() => { Apply(timed, Start + Second); }, AllocIs.Not.AllocatingGCMemory());
-            Assert.That(() => { clock.SourceTime(_frame.Pose, 2.0); }, AllocIs.Not.AllocatingGCMemory());
+            Assert.That(() => { Apply(timed, Start + Second); }, Is.Not.AllocatingGCMemory());
+            Assert.That(() => { clock.SourceTime(_frame.Pose, 2.0); }, Is.Not.AllocatingGCMemory());
         }
     }
 }

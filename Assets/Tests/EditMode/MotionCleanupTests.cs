@@ -3,6 +3,7 @@ using NUnit.Framework;
 using UnityEngine;
 using VirtualLive.Cleanup;
 using VirtualLive.Input;
+using static VirtualLive.Tests.MotionTestLimits;
 
 namespace VirtualLive.Tests
 {
@@ -12,7 +13,6 @@ namespace VirtualLive.Tests
     public class MotionCleanupTests
     {
         const double Dt = 1.0 / 30.0; // 클립과 같은 30 fps로 읽는다
-        const float StepLimit = 20f; // 한 프레임에 허용하는 회전 변화(도)
         const float ArmSpeed = 3f; // 입력이 한 프레임에 돌리는 각도(도)
         static readonly HumanBodyBones Arm = HumanBodyBones.LeftUpperArm;
 

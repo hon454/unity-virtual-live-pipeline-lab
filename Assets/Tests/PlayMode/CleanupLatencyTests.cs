@@ -13,9 +13,8 @@ using VirtualLive.Input;
 using VirtualLive.Input.Bvh;
 using VirtualLive.Retarget;
 using VirtualLive.Stage;
-using AllocIs = UnityEngine.TestTools.Constraints.Is;
+using Is = UnityEngine.TestTools.Constraints.Is;
 using Debug = UnityEngine.Debug;
-using Is = NUnit.Framework.Is;
 using Object = UnityEngine.Object;
 
 namespace VirtualLive.Tests
@@ -250,7 +249,7 @@ namespace VirtualLive.Tests
 
             // 할당을 재는 방법(GC.Alloc 프로파일러 기록)이 이 런타임에서 도는지 먼저 본다
             var probe = new byte[0];
-            Assert.That(() => { probe = new byte[1024]; }, AllocIs.AllocatingGCMemory(), "GC.Alloc recorder works");
+            Assert.That(() => { probe = new byte[1024]; }, Is.AllocatingGCMemory(), "GC.Alloc recorder works");
             Assert.That(probe.Length, Is.EqualTo(1024));
 
             var sampled = false;
@@ -261,7 +260,7 @@ namespace VirtualLive.Tests
                 source.Push(seq);
                 yield return null;
                 // 넣을 때(앞 4개)와 배열이 찬 뒤 모두 할당하지 않는다(불변식 5)
-                Assert.That(sample, AllocIs.Not.AllocatingGCMemory(), $"sequence {seq}");
+                Assert.That(sample, Is.Not.AllocatingGCMemory(), $"sequence {seq}");
                 if (sampled) stored++;
             }
             Assert.That(stored, Is.EqualTo(4));

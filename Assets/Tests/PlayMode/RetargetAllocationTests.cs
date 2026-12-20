@@ -11,8 +11,7 @@ using VirtualLive.Input;
 using VirtualLive.Input.Webcam;
 using VirtualLive.Retarget;
 using VirtualLive.Stage;
-using AllocIs = UnityEngine.TestTools.Constraints.Is;
-using Is = NUnit.Framework.Is;
+using Is = UnityEngine.TestTools.Constraints.Is;
 using Object = UnityEngine.Object;
 
 namespace VirtualLive.Tests
@@ -115,7 +114,7 @@ namespace VirtualLive.Tests
 
             // 할당을 재는 방법(GC.Alloc 프로파일러 기록)이 이 런타임에서 도는지 먼저 본다.
             byte[] probe = null;
-            Assert.That(() => { probe = new byte[1024]; }, AllocIs.AllocatingGCMemory(), "GC.Alloc recorder works");
+            Assert.That(() => { probe = new byte[1024]; }, Is.AllocatingGCMemory(), "GC.Alloc recorder works");
             Assert.That(probe, Is.Not.Null);
 
             // 한 바퀴(자세 다섯) 동안 Update마다 따로 잰다. GC.GetAllocatedBytesForCurrentThread는 이 런타임에서 Update마다
@@ -125,7 +124,7 @@ namespace VirtualLive.Tests
             TestDelegate step = () => update();
             for (var i = 0; i < cycle; i++)
             {
-                Assert.That(step, AllocIs.Not.AllocatingGCMemory(), $"Update {i}");
+                Assert.That(step, Is.Not.AllocatingGCMemory(), $"Update {i}");
                 for (var t = 0; t < roots.Length; t++)
                 {
                     retargeter.TryGetHandOffsets(roots[t], out var left, out var right);

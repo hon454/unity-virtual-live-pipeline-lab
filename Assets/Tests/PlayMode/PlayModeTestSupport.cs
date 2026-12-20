@@ -122,6 +122,9 @@ namespace VirtualLive.Tests
                 Assert.Ignore($"stage avatars missing: run `{StageLayout.FetchCommand}`");
         }
 
+        /// <summary>무대에 올린 아바타의 휴머노이드 뼈.</summary>
+        public static Transform Bone(StageAvatar avatar, HumanBodyBones bone) => avatar.Instance.Humanoid.GetBoneTransform(bone);
+
         // ---------- 셰이더 ----------
 
         const float ShaderCompileTimeout = 60f;

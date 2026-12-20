@@ -28,14 +28,43 @@ class FakeClock:
         self.now += seconds
 
 
+class FakeSocket:
+    """port_free가 bind해 보는 소켓. 실제 포트를 건드리지 않는다."""
+
+    def __init__(self, error=None):
+        self.error = error
+        self.bound = None
+        self.closed = False
+
+    def bind(self, address):
+        self.bound = address
+        if self.error is not None:
+            raise self.error
+
+    def close(self):
+        self.closed = True
+
+
 class PortFreeTests(unittest.TestCase):
-    def test_held_port_is_busy_and_free_after_release(self):
+    def test_held_port_is_busy(self):
         sock, port = hold_udp_port()
-        try:
-            self.assertFalse(run_demo.port_free(port))
-        finally:
-            sock.close()
-        self.assertTrue(run_demo.port_free(port))
+        self.addCleanup(sock.close)
+        self.assertFalse(run_demo.port_free(port))
+
+    def test_bindable_port_is_free_and_the_probe_closes(self):
+        # 닫은 임시 포트가 비어 있다고 가정하지 않는다: 그 사이 다른 프로세스가 같은 번호를 받을 수 있다.
+        probe = FakeSocket()
+        with mock.patch.object(run_demo.socket, "socket", return_value=probe) as make:
+            self.assertTrue(run_demo.port_free(39601))
+        make.assert_called_once_with(socket.AF_INET, socket.SOCK_DGRAM)
+        self.assertEqual(probe.bound, ("127.0.0.1", 39601))
+        self.assertTrue(probe.closed)
+
+    def test_bind_error_is_busy_and_the_probe_closes(self):
+        probe = FakeSocket(OSError(48, "Address already in use"))
+        with mock.patch.object(run_demo.socket, "socket", return_value=probe):
+            self.assertFalse(run_demo.port_free(39601))
+        self.assertTrue(probe.closed)
 
     def test_holder_names_this_process(self):
         sock, port = hold_udp_port()
@@ -93,62 +122,75 @@ class WaitPortsFreeTests(unittest.TestCase):
 
 
 class MainPortCheckTests(unittest.TestCase):
-    def run_main(self, argv, wait=0.3):
+    """main이 결함 제어 포트를 기다리는 흐름. 포트 상태와 시계를 가짜로 주어 실제 소켓과 실제 대기에 기대지 않는다."""
+
+    def run_main(self, argv, free=lambda port: True):
         launched = []
+        clock = FakeClock()
+        seen = []
+        real_wait = run_demo.wait_ports_free
 
         class NoLaunch(run_demo.Demo):
             def ensure_editor(self, open_timeout):
                 launched.append(self.control_port)
                 raise run_demo.DemoError("stop")
 
+        def wait(ports, **kwargs):
+            seen.extend(ports)
+            return real_wait(ports, free=free, clock=clock, sleep=clock.sleep, **kwargs)
+
         stdout, stderr = io.StringIO(), io.StringIO()
         with mock.patch.object(run_demo, "Demo", NoLaunch), \
                 mock.patch.object(run_demo, "missing_prerequisites", return_value=[]), \
                 mock.patch.object(run_demo, "find_unity_cli", return_value="unity"), \
-                mock.patch.object(run_demo, "PORT_WAIT", wait), \
+                mock.patch.object(run_demo, "wait_ports_free", wait), \
                 mock.patch.object(run_demo.signal, "signal"), \
                 redirect_stdout(stdout), redirect_stderr(stderr):
             code = run_demo.main(argv)
-        return code, launched, stdout.getvalue(), stderr.getvalue()
+        return code, launched, seen, clock.now, stdout.getvalue(), stderr.getvalue()
 
     def test_held_control_port_stops_before_anything_launches(self):
-        sock, port = hold_udp_port()
-        self.addCleanup(sock.close)
+        port = 39651
         with mock.patch.object(run_demo, "port_holder", return_value="Python(pid 1)"):
-            code, launched, out, err = self.run_main(["--control-port", str(port)])
+            code, launched, seen, waited, out, err = self.run_main(["--control-port", str(port)],
+                                                                   free=lambda p: p != port)
         self.assertEqual(code, 2)
+        self.assertEqual(seen, [port])
+        self.assertGreaterEqual(waited, run_demo.PORT_WAIT, "제한 시간까지 기다린 뒤 멈춘다")
         self.assertEqual(launched, [], "에디터, 송신기, Play 어느 것도 띄우면 안 된다")
         self.assertIn("아직 차 있다", out)
         self.assertIn(f"UDP {port}: Python(pid 1)", err)
 
     def test_free_control_port_goes_on(self):
-        sock, port = hold_udp_port()
-        sock.close()  # 받아 둔 번호를 놓아 빈 포트로 쓴다
-        code, launched, out, _ = self.run_main(["--control-port", str(port)])
+        port = 39651
+        code, launched, seen, waited, out, _ = self.run_main(["--control-port", str(port)])
         self.assertEqual(code, 1)  # NoLaunch가 ensure_editor에서 멈춘다
+        self.assertEqual(seen, [port])
+        self.assertEqual(waited, 0.0)
         self.assertEqual(launched, [port])
         self.assertNotIn("아직 차 있다", out)
 
+    def test_port_freed_while_waiting_goes_on(self):
+        port = 39651
+        checks = []
+
+        def free(p):
+            checks.append(p)
+            return len(checks) > 3  # 앞 송신기가 세 번째 확인 뒤에 놓는다
+
+        code, launched, _, waited, out, _ = self.run_main(["--control-port", str(port)], free=free)
+        self.assertEqual(code, 1)
+        self.assertEqual(launched, [port])
+        self.assertGreater(waited, 0.0)
+        self.assertLess(waited, run_demo.PORT_WAIT)
+        self.assertIn("아직 차 있다", out)
+
     def test_every_sender_control_port_is_checked(self):
-        seen = []
-
-        def wait(ports, **kwargs):
-            seen.extend(ports)
-            return []
-
-        with mock.patch.object(run_demo, "wait_ports_free", wait):
-            self.run_main(["--inputs", "bvh,webcam,vmc"])
+        _, _, seen, _, _, _ = self.run_main(["--inputs", "bvh,webcam,vmc"])
         self.assertEqual(seen, [39601, 39602])  # 추적기에는 결함 제어 포트가 없다
 
     def test_external_checks_no_port(self):
-        seen = []
-
-        def wait(ports, **kwargs):
-            seen.extend(ports)
-            return []
-
-        with mock.patch.object(run_demo, "wait_ports_free", wait):
-            self.run_main(["--input", "vmc", "--external"])
+        _, _, seen, _, _, _ = self.run_main(["--input", "vmc", "--external"])
         self.assertEqual(seen, [])
 
 

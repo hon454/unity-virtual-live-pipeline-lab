@@ -3,6 +3,7 @@ using NUnit.Framework;
 using UnityEngine;
 using VirtualLive.Cleanup;
 using VirtualLive.Input;
+using static VirtualLive.Tests.MotionTestLimits;
 
 namespace VirtualLive.Tests
 {
@@ -12,7 +13,6 @@ namespace VirtualLive.Tests
     {
         const double Dt = 1.0 / 30.0; // 클립과 같은 30 fps
         const float JitterDegrees = 2f; // 송신기 떨림 결함과 같은 RMS 회전각
-        const float StepLimit = 20f; // MotionCleanupTests와 같은 한 프레임 회전 변화 상한(도)
         static readonly HumanBodyBones Arm = HumanBodyBones.LeftUpperArm;
 
         sealed class ScriptedSource : IMotionSource

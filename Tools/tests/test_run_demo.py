@@ -413,10 +413,14 @@ class InputTests(unittest.TestCase):
             "vmc": ROOT / "Assets" / "VirtualLive" / "Input" / "Vmc" / "VmcUdpMotionSource.cs",
             "webcam": ROOT / "Assets" / "VirtualLive" / "Input" / "Webcam" / "WebcamUdpMotionSource.cs",
         }
+        vmc_names = ROOT / "Assets" / "VirtualLive" / "Input" / "Vmc" / "VmcNames.cs"
         for name, kind in run_demo.INPUTS.items():
             self.assertTrue(kind.sender.is_file(), kind.sender)
             text = adapters[name].read_text(encoding="utf-8")
-            self.assertRegex(text, rf"DefaultPort = {kind.port};", name)
+            if name == "vmc":  # VMC 어댑터와 VMC 출력은 VmcNames의 한 값을 쓴다(#281)
+                self.assertIn("public const int DefaultPort = VmcNames.DefaultPort;", text, name)
+                text = vmc_names.read_text(encoding="utf-8")
+            self.assertRegex(text, rf"public const int DefaultPort = {kind.port};", name)
 
     def test_main_passes_input_and_its_default_port(self):
         seen = {}
@@ -1114,4 +1118,8 @@ class ExternalToolTests(unittest.TestCase):
         for member in ("Retargeter", "Host", "Port", "Sending", "IsOpen", "FramesSent", "DatagramsSent",
                        "LargestDatagram", "SendErrorCount", "IsSelfLoop"):
             self.assertRegex(output, rf"public \w+ {member}\b", member)
-        self.assertIn("public const int DefaultPort = VmcUdpMotionSource.DefaultPort;", output)
+        self.assertIn("public const int DefaultPort = VmcNames.DefaultPort;", output)
+        names = (ROOT / "Assets" / "VirtualLive" / "Input" / "Vmc" / "VmcNames.cs").read_text(encoding="utf-8")
+        self.assertIn("namespace VirtualLive.Input.Vmc", names)
+        self.assertIn("using VirtualLive.Input.Vmc;", output)
+        self.assertIn(f"public const int DefaultPort = {run_demo.INPUTS['vmc'].port};", names)

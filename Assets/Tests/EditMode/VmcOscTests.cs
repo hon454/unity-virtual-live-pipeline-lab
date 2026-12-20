@@ -5,8 +5,7 @@ using System.Text;
 using NUnit.Framework;
 using VirtualLive.Input.Vmc;
 using UnityEngine.TestTools.Constraints;
-using AllocIs = UnityEngine.TestTools.Constraints.Is;
-using Is = NUnit.Framework.Is;
+using Is = UnityEngine.TestTools.Constraints.Is;
 
 namespace VirtualLive.Tests
 {
@@ -260,9 +259,9 @@ namespace VirtualLive.Tests
             var packet = Bundle(BonePos("Hips"), BonePos("Neck"), Nested(3));
             var counter = new Counter();
             VmcOsc.ReadPacket(packet, counter);
-            Assert.That(() => { VmcOsc.ReadPacket(packet, counter); }, AllocIs.Not.AllocatingGCMemory());
+            Assert.That(() => { VmcOsc.ReadPacket(packet, counter); }, Is.Not.AllocatingGCMemory());
             var broken = Patch(packet, 21 + 20, (byte)'z');
-            Assert.That(() => { VmcOsc.ReadPacket(broken, counter); }, AllocIs.Not.AllocatingGCMemory());
+            Assert.That(() => { VmcOsc.ReadPacket(broken, counter); }, Is.Not.AllocatingGCMemory());
         }
 
         // ---- helpers ----

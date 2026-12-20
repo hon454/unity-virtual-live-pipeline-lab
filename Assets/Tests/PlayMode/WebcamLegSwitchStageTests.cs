@@ -106,7 +106,7 @@ namespace VirtualLive.Tests
 
             var crouchHips = new float[avatars.Count];
             for (var a = 0; a < avatars.Count; a++)
-                crouchHips[a] = Bone(avatars[a], HumanBodyBones.Hips).position.y - floorY;
+                crouchHips[a] = PlayModeTestSupport.Bone(avatars[a], HumanBodyBones.Hips).position.y - floorY;
 
             // 클린업의 시계는 실제 시간이다. 바꾼 뒤 1초를 보고, 그 끝의 자세를 판정한다.
             bootstrap.MotionSource = new SyntheticWebcamSource(File.ReadAllBytes(Path.Combine(FixtureDir, "webcam_tpose.bytes")));
@@ -122,12 +122,12 @@ namespace VirtualLive.Tests
             for (var a = 0; a < avatars.Count; a++)
             {
                 var name = avatars[a].Spec.Name;
-                var hips = Bone(avatars[a], HumanBodyBones.Hips).position.y - floorY;
-                var left = Bone(avatars[a], HumanBodyBones.LeftFoot).position.y - floorY;
-                var right = Bone(avatars[a], HumanBodyBones.RightFoot).position.y - floorY;
+                var hips = PlayModeTestSupport.Bone(avatars[a], HumanBodyBones.Hips).position.y - floorY;
+                var left = PlayModeTestSupport.Bone(avatars[a], HumanBodyBones.LeftFoot).position.y - floorY;
+                var right = PlayModeTestSupport.Bone(avatars[a], HumanBodyBones.RightFoot).position.y - floorY;
                 var knee = Vector3.Angle(
-                    Bone(avatars[a], HumanBodyBones.LeftUpperLeg).position - Bone(avatars[a], HumanBodyBones.LeftLowerLeg).position,
-                    Bone(avatars[a], HumanBodyBones.LeftFoot).position - Bone(avatars[a], HumanBodyBones.LeftLowerLeg).position);
+                    PlayModeTestSupport.Bone(avatars[a], HumanBodyBones.LeftUpperLeg).position - PlayModeTestSupport.Bone(avatars[a], HumanBodyBones.LeftLowerLeg).position,
+                    PlayModeTestSupport.Bone(avatars[a], HumanBodyBones.LeftFoot).position - PlayModeTestSupport.Bone(avatars[a], HumanBodyBones.LeftLowerLeg).position);
                 Debug.Log($"[webcam-legs] lockFeet={lockFeet} {name}: hips {crouchHips[a]:0.000} -> {hips:0.000} m, knee {knee:0.0}°, feet {left:+0.000;-0.000} / {right:+0.000;-0.000} m");
                 Assert.That(hips, Is.GreaterThan(crouchHips[a] + 0.1f), $"{name}: the avatar stood up");
                 Assert.That(knee, Is.GreaterThan(170f), $"{name}: the left knee is straight one second after the switch");
@@ -135,9 +135,7 @@ namespace VirtualLive.Tests
             Assert.That(lowest, Is.GreaterThanOrEqualTo(0f), "no foot bone went below the floor during the switch");
         }
 
-        static Transform Bone(StageAvatar avatar, HumanBodyBones bone) => avatar.Instance.Humanoid.GetBoneTransform(bone);
-
         static float LowestFoot(StageAvatar avatar) =>
-            Mathf.Min(Bone(avatar, HumanBodyBones.LeftFoot).position.y, Bone(avatar, HumanBodyBones.RightFoot).position.y);
+            Mathf.Min(PlayModeTestSupport.Bone(avatar, HumanBodyBones.LeftFoot).position.y, PlayModeTestSupport.Bone(avatar, HumanBodyBones.RightFoot).position.y);
     }
 }

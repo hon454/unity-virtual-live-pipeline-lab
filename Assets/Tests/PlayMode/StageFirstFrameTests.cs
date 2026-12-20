@@ -74,7 +74,7 @@ namespace VirtualLive.Tests
             void LateUpdate()
             {
                 if (Avatars == null) return;
-                Hips.Add(Avatars.Select(a => HipsBone(a).position.y).ToArray());
+                Hips.Add(Avatars.Select(a => PlayModeTestSupport.Bone(a, HumanBodyBones.Hips).position.y).ToArray());
             }
         }
 
@@ -92,7 +92,7 @@ namespace VirtualLive.Tests
             void LateUpdate()
             {
                 if (Avatars == null) return;
-                Hips.Add(Avatars.Select(a => HipsBone(a).position.y).ToArray());
+                Hips.Add(Avatars.Select(a => PlayModeTestSupport.Bone(a, HumanBodyBones.Hips).position.y).ToArray());
                 HasPose.Add(Retargeter.HasPose);
                 var renderers = Avatars.SelectMany(a => a.Instance.GetComponentsInChildren<Renderer>(true)).ToList();
                 Total.Add(renderers.Count);
@@ -101,8 +101,6 @@ namespace VirtualLive.Tests
         }
 
         static bool IsDrawn(Renderer r) => r.enabled && !r.forceRenderingOff && r.gameObject.activeInHierarchy;
-
-        static Transform HipsBone(StageAvatar avatar) => avatar.Instance.Humanoid.GetBoneTransform(HumanBodyBones.Hips);
 
         [UnityTest]
         public IEnumerator FirstFrameFarFromTheOrigin_HipsStayAtTheInputHeight_AndAvatarsAppearWithIt([Values(true, false)] bool lockFeet)

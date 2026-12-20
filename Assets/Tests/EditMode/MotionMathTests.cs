@@ -7,8 +7,7 @@ using VirtualLive.Input.Webcam;
 using VirtualLive.Output;
 using VirtualLive.Retarget;
 using UnityEngine.TestTools.Constraints;
-using AllocIs = UnityEngine.TestTools.Constraints.Is;
-using Is = NUnit.Framework.Is;
+using Is = UnityEngine.TestTools.Constraints.Is;
 
 namespace VirtualLive.Tests
 {
@@ -83,7 +82,7 @@ namespace VirtualLive.Tests
                 MotionMath.IsFinite(Vector3.one);
                 VmcNames.BoneNameAscii(0);
                 VmcNames.BoneName(0);
-            }, AllocIs.Not.AllocatingGCMemory());
+            }, Is.Not.AllocatingGCMemory());
         }
 
         [Test]

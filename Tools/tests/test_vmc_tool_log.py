@@ -182,7 +182,10 @@ class RunTests(unittest.TestCase):
     def test_windows_match_the_adapter(self):
         state = (Path(vmc_tool_log.ROOT) / "Assets" / "VirtualLive" / "Input" / "Vmc" / "VmcUdpMotionSource.cs") \
             .read_text(encoding="utf-8")
-        self.assertIn(f"DefaultPort = {vmc_tool_log.DEFAULT_PORT};", state)
+        names = (Path(vmc_tool_log.ROOT) / "Assets" / "VirtualLive" / "Input" / "Vmc" / "VmcNames.cs") \
+            .read_text(encoding="utf-8")
+        self.assertIn("public const int DefaultPort = VmcNames.DefaultPort;", state)
+        self.assertIn(f"public const int DefaultPort = {vmc_tool_log.DEFAULT_PORT};", names)
         self.assertIn(f"DefaultFreshWindow = TimeSpan.FromSeconds({vmc_tool_log.FRESH_WINDOW:g});", state)
         self.assertIn(f"PoseWindow = TimeSpan.FromMilliseconds({vmc_tool_log.POSE_WINDOW * 1000:g});", state)
 

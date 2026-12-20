@@ -10,8 +10,7 @@ using VirtualLive.Cleanup;
 using VirtualLive.Input;
 using VirtualLive.Retarget;
 using VirtualLive.Stage;
-using AllocIs = UnityEngine.TestTools.Constraints.Is;
-using Is = NUnit.Framework.Is;
+using Is = UnityEngine.TestTools.Constraints.Is;
 using Object = UnityEngine.Object;
 
 namespace VirtualLive.Tests
@@ -79,7 +78,7 @@ namespace VirtualLive.Tests
             void LateUpdate()
             {
                 if (Avatars == null) return;
-                HipsHeight.Add(Avatars.Select(a => Bone(a, HumanBodyBones.Hips).position.y).ToArray());
+                HipsHeight.Add(Avatars.Select(a => PlayModeTestSupport.Bone(a, HumanBodyBones.Hips).position.y).ToArray());
             }
         }
 
@@ -106,19 +105,17 @@ namespace VirtualLive.Tests
                 Applied.Add(retargeter.LastAppliedUnityFrame == Time.frameCount);
                 Shot.Add(Stage.Director.CurrentShot);
                 OnAir.Add(Stage.Director.IsOnAir(Stage.Director.CurrentShot));
-                Hips.Add(Avatars.Select(a => Bone(a, HumanBodyBones.Hips).position).ToArray());
+                Hips.Add(Avatars.Select(a => PlayModeTestSupport.Bone(a, HumanBodyBones.Hips).position).ToArray());
                 var spread = 0f;
                 foreach (var a in Avatars)
                 {
-                    var hips = Flat(Bone(a, HumanBodyBones.Hips).position);
-                    spread = Mathf.Max(spread, Vector2.Distance(hips, Flat(Bone(a, HumanBodyBones.LeftFoot).position)));
-                    spread = Mathf.Max(spread, Vector2.Distance(hips, Flat(Bone(a, HumanBodyBones.RightFoot).position)));
+                    var hips = Flat(PlayModeTestSupport.Bone(a, HumanBodyBones.Hips).position);
+                    spread = Mathf.Max(spread, Vector2.Distance(hips, Flat(PlayModeTestSupport.Bone(a, HumanBodyBones.LeftFoot).position)));
+                    spread = Mathf.Max(spread, Vector2.Distance(hips, Flat(PlayModeTestSupport.Bone(a, HumanBodyBones.RightFoot).position)));
                 }
                 FootSpread.Add(spread);
             }
         }
-
-        static Transform Bone(StageAvatar avatar, HumanBodyBones bone) => avatar.Instance.Humanoid.GetBoneTransform(bone);
 
         static Vector2 Flat(Vector3 v) => new Vector2(v.x, v.z);
 
@@ -313,13 +310,13 @@ namespace VirtualLive.Tests
             director.Brain.ManualUpdate();
             var cuts = late.BoundaryCutCount;
             retargeter.Apply(far);
-            Assert.That(() => late.Tick(), AllocIs.Not.AllocatingGCMemory(), "the boundary step");
+            Assert.That(() => late.Tick(), Is.Not.AllocatingGCMemory(), "the boundary step");
             Assert.That(late.BoundaryCount, Is.EqualTo(boundaries + 1));
             Assert.That(late.BoundaryCutCount, Is.EqualTo(cuts + 1), "it cut");
             retargeter.Apply(near);
-            Assert.That(() => late.Tick(), AllocIs.Not.AllocatingGCMemory(), "a boundary within the cooldown");
+            Assert.That(() => late.Tick(), Is.Not.AllocatingGCMemory(), "a boundary within the cooldown");
             retargeter.Apply(near);
-            Assert.That(() => late.Tick(), AllocIs.Not.AllocatingGCMemory(), "an ordinary step");
+            Assert.That(() => late.Tick(), Is.Not.AllocatingGCMemory(), "an ordinary step");
             yield return null;
         }
     }

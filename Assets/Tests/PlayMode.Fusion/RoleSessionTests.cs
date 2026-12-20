@@ -29,19 +29,6 @@ namespace VirtualLive.Tests
         const float JoinTimeout = 30f;
         const float StreamTimeout = 10f;
         const string OperatorId = "sixteen-chars-id"; // 16바이트: 가장 큰 패킷(392)을 보낸다
-        const int FusionRpcAllocSamples = 2; // Fusion 2.1.4가 RPC 한 번에 남기는 GC.Alloc 표본의 상한(#267)
-
-        // GC.Alloc 프로파일러 표본 수(Is.Not.AllocatingGCMemory와 같은 기록). Fusion RPC는 SDK 안에서 할당해 0이 아니다(#267).
-        static int GcAllocSamples(Action action)
-        {
-            var recorder = UnityEngine.Profiling.Recorder.Get("GC.Alloc");
-            recorder.enabled = false;
-            recorder.FilterToCurrentThread();
-            recorder.enabled = true;
-            try { action(); }
-            finally { recorder.enabled = false; }
-            return recorder.sampleBlockCount;
-        }
 
         readonly List<GameObject> _objects = new List<GameObject>();
 
@@ -184,12 +171,12 @@ namespace VirtualLive.Tests
             // 위빙된 RpcPose 본문에는 할당 명령이 없어 고칠 곳이 우리 코드에 없다. 그 위로 늘지 않는지만 지킨다.
             var payload = default(PosePayload);
             PoseRelay.RpcPose(op.Runner, payload); // 첫 호출 준비
-            var samples = GcAllocSamples(() =>
+            var samples = GcAllocCounter.Samples(() =>
             {
                 for (var i = 0; i < 10; i++) PoseRelay.RpcPose(op.Runner, payload);
             });
             Debug.Log($"[RoleSessionTests] 10 RpcPose calls left {samples} GC.Alloc samples");
-            Assert.That(samples, Is.LessThanOrEqualTo(10 * FusionRpcAllocSamples), "sending a pose RPC allocates no more than Fusion itself");
+            Assert.That(samples, Is.LessThanOrEqualTo(10 * GcAllocCounter.FusionRpcAllocSamples), "sending a pose RPC allocates no more than Fusion itself");
             yield return null;
 
             // 오퍼레이터가 나간다: 디렉터는 예외 없이 상대가 나간 것을 보고 입력이 Stalled가 된다.

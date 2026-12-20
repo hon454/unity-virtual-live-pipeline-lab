@@ -72,7 +72,7 @@ namespace VirtualLive.Tests
 
             var crouchHips = new float[avatars.Count];
             for (var a = 0; a < avatars.Count; a++)
-                crouchHips[a] = Bone(avatars[a], HumanBodyBones.Hips).position.y - floorY;
+                crouchHips[a] = PlayModeTestSupport.Bone(avatars[a], HumanBodyBones.Hips).position.y - floorY;
 
             // 1초 동안 넘어간다(클린업의 시계는 실제 시간이다). 다 넘어간 뒤에도 몇 프레임 더 본다.
             bootstrap.StandbyPose = true;
@@ -91,9 +91,9 @@ namespace VirtualLive.Tests
             for (var a = 0; a < avatars.Count; a++)
             {
                 var name = avatars[a].Spec.Name;
-                var hips = Bone(avatars[a], HumanBodyBones.Hips).position.y - floorY;
-                var left = Bone(avatars[a], HumanBodyBones.LeftFoot).position.y - floorY;
-                var right = Bone(avatars[a], HumanBodyBones.RightFoot).position.y - floorY;
+                var hips = PlayModeTestSupport.Bone(avatars[a], HumanBodyBones.Hips).position.y - floorY;
+                var left = PlayModeTestSupport.Bone(avatars[a], HumanBodyBones.LeftFoot).position.y - floorY;
+                var right = PlayModeTestSupport.Bone(avatars[a], HumanBodyBones.RightFoot).position.y - floorY;
                 Debug.Log($"[standby-floor] lockFeet={lockFeet} {name}: hips {crouchHips[a]:0.000} -> {hips:0.000} m, feet {left:+0.000;-0.000} / {right:+0.000;-0.000} m");
                 Assert.That(hips, Is.GreaterThan(crouchHips[a] + 0.1f), $"{name}: the avatar stood up");
                 Assert.That(left, Is.GreaterThanOrEqualTo(0f), $"{name}: left foot bone {left:+0.000;-0.000} m above the floor");
@@ -101,9 +101,7 @@ namespace VirtualLive.Tests
             }
         }
 
-        static Transform Bone(StageAvatar avatar, HumanBodyBones bone) => avatar.Instance.Humanoid.GetBoneTransform(bone);
-
         static float LowestFoot(StageAvatar avatar) =>
-            Mathf.Min(Bone(avatar, HumanBodyBones.LeftFoot).position.y, Bone(avatar, HumanBodyBones.RightFoot).position.y);
+            Mathf.Min(PlayModeTestSupport.Bone(avatar, HumanBodyBones.LeftFoot).position.y, PlayModeTestSupport.Bone(avatar, HumanBodyBones.RightFoot).position.y);
     }
 }
