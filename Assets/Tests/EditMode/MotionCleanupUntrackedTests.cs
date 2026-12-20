@@ -10,7 +10,7 @@ namespace VirtualLive.Tests
 {
     // 추적하지 않는 뼈(ADR-0005, 이슈 #238): 입력이 "이 뼈는 재지 않는다"고 표시한 뼈와 엉덩이 위치는 가린 뼈처럼 붙잡지
     // 않고, 클린업이 대기 자세의 값을 신뢰도 1로 낸다. 들어갈 때 1초(StandbyBlendSeconds), 돌아올 때 0.3초(BlendSeconds)
-    // 섞는다. 필터는 끄고(Smoothing = false) 섞기의 시간만 잰다.
+    // × max(1, 각 / 90°)(#279) 섞는다. 필터는 끄고(Smoothing = false) 섞기의 시간만 잰다.
     public class MotionCleanupUntrackedTests
     {
         const double Dt = 1.0 / 30.0;
@@ -25,7 +25,7 @@ namespace VirtualLive.Tests
             HumanBodyBones.LeftUpperLeg, HumanBodyBones.RightLowerLeg, HumanBodyBones.LeftUpperArm,
         };
 
-        // 모든 뼈를 Live 회전, 신뢰도 Confidence로 낸다. Untrack이면 Marked 뼈와 엉덩이 위치를 추적하지 않음으로 표시한다
+        // 모든 뼈를 Rotation(기본 Live), 신뢰도 Confidence로 낸다. Untrack이면 Marked 뼈와 엉덩이 위치를 추적하지 않음으로 표시한다
         // (어댑터 규약대로 identity, 신뢰도 0, 엉덩이는 입력이 보낸 엉뚱한 값).
         sealed class Source : IMotionSource
         {
@@ -34,6 +34,7 @@ namespace VirtualLive.Tests
             public float Confidence = 1f;
             public bool Present = true;
             public string Id = "marked";
+            public Quaternion Rotation = Live;
 
             public string SourceId => Id;
             public MotionSourceStatus Status => MotionSourceStatus.Receiving;
@@ -45,7 +46,7 @@ namespace VirtualLive.Tests
                 destination.SourceId = Id;
                 destination.Sequence = ++_sequence;
                 destination.SourceTime = _sequence * Dt;
-                for (var b = 0; b < MotionFrame.BoneCount; b++) destination.SetBone((HumanBodyBones)b, Live, Confidence);
+                for (var b = 0; b < MotionFrame.BoneCount; b++) destination.SetBone((HumanBodyBones)b, Rotation, Confidence);
                 destination.HipsPosition = LiveHips;
                 if (!Untrack) return true;
                 foreach (var bone in Marked) destination.SetUntracked(bone);
@@ -157,6 +158,59 @@ namespace VirtualLive.Tests
             }
             Assert.That(Quaternion.Angle(_output.GetRotation(HumanBodyBones.LeftUpperLeg), Live), Is.LessThan(0.01f));
             Assert.That(_maxStep, Is.LessThanOrEqualTo(StepLimit));
+        }
+
+        /// <summary>
+        /// #279: 쉬는 자세에서 멀리 떨어진 잰 값으로 돌아올 때는 0.3초 × 각 / 90°에 섞어, 165°(화면 밖 팔 → 든 팔)도
+        /// 한 프레임 15° 안이다. 0.3초였을 때 165°는 27.5°였다. 90° 이하는 0.3초 그대로다.
+        /// </summary>
+        [TestCase(60f)]
+        [TestCase(90f)]
+        [TestCase(120f)]
+        [TestCase(165f)]
+        [TestCase(179f)]
+        public void BoneMeasuredAgain_FromFarAway_BlendsOverTheAngleAndStaysUnderTwentyDegrees(float degrees)
+        {
+            var arm = HumanBodyBones.LeftUpperArm;
+            var rest = MotionCleanup.StandbyRotationOf(arm);
+            var target = rest * Quaternion.AngleAxis(degrees, Vector3.forward);
+            _source.Rotation = target;
+            _source.Untrack = true;
+            for (var i = 0; i < 60; i++) Step();
+            Assert.That(ToRest(_output, arm), Is.LessThan(0.01f));
+            _maxStep = 0f;
+            _source.Untrack = false;
+            var seconds = MotionCleanup.DefaultBlendSeconds * Mathf.Max(1f, degrees / 90f);
+            var frames = Mathf.CeilToInt(seconds * 30f);
+            for (var k = 0; k <= frames; k++)
+            {
+                Step();
+                var expected = (1f - Smoothstep(Mathf.Clamp01((float)(k * Dt / seconds)))) * degrees;
+                Assert.That(Quaternion.Angle(_output.GetRotation(arm), target), Is.EqualTo(expected).Within(0.5f), $"arm at {k}");
+            }
+            Assert.That(Quaternion.Angle(_output.GetRotation(arm), target), Is.LessThan(0.01f), $"follows after {seconds} s");
+            TestContext.WriteLine($"{degrees}°: {seconds:F3} s, steepest frame {_maxStep:F2}°");
+            Assert.That(_maxStep, Is.LessThanOrEqualTo(15.01f), "BlendSeconds' 90° step at most");
+            Assert.That(_maxStep, Is.LessThanOrEqualTo(StepLimit));
+        }
+
+        /// <summary>#279: 멀리서 돌아오는 섞기 도중에 끊겼다 돌아와도, 남은 각으로 다시 재어 한 프레임 20° 안이다.</summary>
+        [Test]
+        public void DropoutWhileBlendingBackFromFarAway_StaysUnderTwentyDegrees()
+        {
+            var target = MotionCleanup.StandbyRotationOf(HumanBodyBones.LeftUpperArm) * Quaternion.AngleAxis(165f, Vector3.forward);
+            _source.Rotation = target;
+            _source.Untrack = true;
+            for (var i = 0; i < 60; i++) Step();
+            _maxStep = 0f;
+            _source.Untrack = false;
+            for (var i = 0; i < 4; i++) Step();
+            _source.Present = false;
+            for (var i = 0; i < 10; i++) _cleanup.TryRead(_source, _frame++ * Dt, _output); // 끊김: 메운 프레임
+            _source.Present = true;
+            for (var i = 0; i < 30; i++) Step();
+            Assert.That(_maxStep, Is.LessThanOrEqualTo(StepLimit));
+            Assert.That(Quaternion.Angle(_output.GetRotation(HumanBodyBones.LeftUpperArm), target), Is.LessThan(0.01f));
         }
 
         [Test]

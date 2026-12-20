@@ -102,16 +102,15 @@ namespace VirtualLive.Tests
             Assert.That(Vector3.Angle(Direction(HumanBodyBones.RightUpperArm), Vector3.up), Is.LessThan(10f),
                 "the other arm is untouched");
 
-            // 다시 들인다. 0.3초(9프레임) 섞인 뒤, 필터 지연을 조금 더 주고 사람을 따라온다.
+            // 다시 들인다. 쉬는 자세(T자세 75도 아래)에서 든 팔(90도 위)까지 165도는 0.3초 × 165 / 90 = 0.55초
+            // (16.5프레임)에 섞이고(#279), 필터 지연을 조금 더 주고 사람을 따라온다. 가장 빠른 프레임은
+            // 1.5 × 165 / 16.5 = 15도다. 0.3초였을 때는 27.5도였다. 한 번에 건너뛰면(165도) 튐이다.
             _avatar.MaxStep = 0f;
             var back = i;
-            for (; i < back + 15; i++) Step(i, Arm(Pose.Up, InFrame), Arm(Pose.Up, InFrame));
-            // 쉬는 자세(T자세 75도 아래)에서 든 팔(90도 위)까지 165도를 0.3초 smoothstep으로 섞으면 가장 빠른
-            // 프레임이 1.5 × 165 / 9 ≈ 27.5도다. 한 번에 건너뛰면(165도) 튐이다.
-            var blendPeak = 1.5f * (MotionCleanup.StandbyArmDownDegrees + 90f) / (float)(MotionCleanup.DefaultBlendSeconds / Dt);
-            Assert.That(_avatar.MaxStep, Is.LessThan(blendPeak + 5f), "blends back without jumping");
+            for (; i < back + 24; i++) Step(i, Arm(Pose.Up, InFrame), Arm(Pose.Up, InFrame));
+            Assert.That(_avatar.MaxStep, Is.LessThanOrEqualTo(StepLimit), "blends back without jumping");
             Assert.That(Vector3.Angle(Direction(HumanBodyBones.LeftUpperArm), Vector3.up), Is.LessThan(10f),
-                "follows the raised arm 0.5 s after it came back");
+                "follows the raised arm 0.8 s after it came back");
         }
 
         [Test]
@@ -119,6 +118,7 @@ namespace VirtualLive.Tests
         {
             var i = 0;
             for (; i < 60; i++) Step(i, Arm(Pose.Down, OutOfFrame), Arm(Pose.Down, OutOfFrame));
+            _avatar.MaxStep = 0f;
             var back = i;
             var followedAt = -1;
             for (; i < back + 30; i++)
@@ -128,8 +128,11 @@ namespace VirtualLive.Tests
                     followedAt = i - back;
             }
             Assert.That(followedAt, Is.GreaterThanOrEqualTo(0), "follows the raised arm");
-            Assert.That(followedAt * Dt, Is.LessThanOrEqualTo(MotionCleanup.DefaultBlendSeconds + 3 * Dt),
+            // 165도를 돌아오는 섞기는 0.3초 × 165 / 90 = 0.55초다(#279).
+            var blend = MotionCleanup.DefaultBlendSeconds * (MotionCleanup.StandbyArmDownDegrees + 90f) / 90f;
+            Assert.That(followedAt * Dt, Is.LessThanOrEqualTo(blend + 3 * Dt),
                 "within the blend, plus the filter's few frames");
+            Assert.That(_avatar.MaxStep, Is.LessThanOrEqualTo(StepLimit), "no frame over 20°");
         }
 
         /// <summary>

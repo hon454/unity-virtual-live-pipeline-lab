@@ -67,7 +67,11 @@ namespace VirtualLive.Cleanup
     /// standby pose's rotation (<see cref="StandbyRotationOf"/>) with confidence 1, and the mark stays in
     /// the output. A bone that stops being measured blends from what was shown into that rotation over
     /// <see cref="StandbyBlendSeconds"/>; one measured again needs the threshold plus the hysteresis like
-    /// any held bone, then blends back over <see cref="BlendSeconds"/>. The first frame of a new source
+    /// any held bone, then blends back over <see cref="BlendSeconds"/> times the angle to the live rotation
+    /// over 90°, at least <see cref="BlendSeconds"/> (#279): a bone that comes back from further than 90°
+    /// takes longer, so none moves more than 15° a frame at 30 fps (an arm out of the webcam's frame raised
+    /// 165° comes back over 0.55 s instead of 27.5° a frame over 0.3 s). A dropout's return that restarts
+    /// such a blend still running measures again from where it got to. The first frame of a new source
     /// blends over <see cref="SourceSwitchBlendSeconds"/> as above. An untracked hips position
     /// (<see cref="MotionFrame.HipsPositionUntracked"/>) goes to the origin at
     /// <see cref="StandbyHipsHeight"/> with the same timings, and is never a jump. The confidence
@@ -196,10 +200,12 @@ namespace VirtualLive.Cleanup
         readonly Quaternion[] _blendFrom = new Quaternion[BoneCount];
         readonly double[] _blendStart = new double[BoneCount];
         // How long the bone's running blend lasts: a source switch's, a move into the rest pose of an
-        // untracked bone, or the return blend.
-        enum BlendKind : byte { Return, Switch, ToRest }
+        // untracked bone, the return of an untracked bone measured again (its length in _fromRestSeconds),
+        // or the return blend.
+        enum BlendKind : byte { Return, Switch, ToRest, FromRest }
 
         readonly BlendKind[] _blendKind = new BlendKind[BoneCount];
+        readonly float[] _fromRestSeconds = new float[BoneCount];
         Vector3 _hipsBlendFrom;
         double _hipsBlendStart = double.NaN;
         BlendKind _hipsBlendKind;
@@ -697,7 +703,15 @@ namespace VirtualLive.Cleanup
                     // 아직 끝나지 않은 소스 전환 섞기를 끊김 복귀가 다시 시작하면 1초를 이어 쓴다: 남은 차이를 0.3초에
                     // 몰면 바꾼 직후 끊긴 웹캠에서 다리가 한 프레임에 25°까지 꺾인다(#226). 가렸던 뼈는 붙잡힐 때
                     // 섞기가 지워져 0.3초다.
+                    var running = _blendKind[i] == BlendKind.FromRest && !double.IsNaN(_blendStart[i]);
                     _blendKind[i] = ReturnKind(switched, _blendKind[i], _blendStart[i]);
+                    if (_blendKind[i] == BlendKind.Return && (wasUntracked || running))
+                    {
+                        // 추적하지 않던 뼈가 다시 잰 값으로 돌아온다(#279): 쉬는 자세와 잰 값의 각이 90°를 넘으면 그만큼
+                        // 길게 섞어, 어느 각에서도 30 fps 한 프레임 15° 이하다. 0.3초에 165°를 몰면 27.5°다.
+                        _blendKind[i] = BlendKind.FromRest;
+                        _fromRestSeconds[i] = FromRestSeconds(Quaternion.Angle(_output.BoneRotations[i], rotation));
+                    }
                     _blendFrom[i] = _output.BoneRotations[i];
                     _blendStart[i] = now;
                 }
@@ -708,7 +722,7 @@ namespace VirtualLive.Cleanup
                     rotation = mix <= 0f ? filtered : Quaternion.Slerp(filtered, rotation, mix);
                 }
 
-                var weight = BlendWeight(_blendStart[i], now, _blendKind[i]);
+                var weight = BlendWeight(_blendStart[i], now, _blendKind[i], i);
                 if (weight >= 1f) _blendStart[i] = double.NaN;
                 _output.BoneRotations[i] = weight >= 1f ? rotation : Quaternion.Slerp(_blendFrom[i], rotation, weight);
                 _output.BoneConfidence[i] = Mathf.Min(confidence, 1f);
@@ -826,9 +840,17 @@ namespace VirtualLive.Cleanup
         float BlendWeight(double start, double now) => BlendCurve.Smoothstep(start, now, _blendSeconds);
 
         // The same for a held bone or the hips: a blend started on a source switch takes
-        // SourceSwitchBlendSeconds (#226), one into the rest pose of an untracked bone StandbyBlendSeconds.
-        float BlendWeight(double start, double now, BlendKind kind) =>
+        // SourceSwitchBlendSeconds (#226), one into the rest pose of an untracked bone StandbyBlendSeconds,
+        // one out of it the bone's _fromRestSeconds (#279). The hips never take FromRest.
+        float BlendWeight(double start, double now, BlendKind kind, int bone = -1) =>
             BlendCurve.Smoothstep(start, now, kind == BlendKind.Switch ? SourceSwitchBlendSeconds
-                : kind == BlendKind.ToRest ? StandbyBlendSeconds : _blendSeconds);
+                : kind == BlendKind.ToRest ? StandbyBlendSeconds
+                : kind == BlendKind.FromRest && bone >= 0 ? _fromRestSeconds[bone] : _blendSeconds);
+
+        // How long an untracked bone measured again blends back (#279): BlendSeconds per 90° of the angle
+        // left, at least BlendSeconds. Smoothstep's steepest step is 1.5 × angle / length, so at 30 fps no
+        // frame moves more than 1.5 × 90° / (30 × 0.3 s) = 15°, as a 90° return over BlendSeconds.
+        float FromRestSeconds(float angle) =>
+            IsFinite(angle) ? _blendSeconds * Mathf.Max(1f, angle / 90f) : _blendSeconds;
     }
 }
