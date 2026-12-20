@@ -27,7 +27,7 @@ VMC를 쓰는 기존 도구 하나와 무대가 두 방향으로 동작을 주�
 
 - 받기: 맞다. `T`가 없어도 프레임 경계가 맞게 나뉘었다.
 - 회전 축과 좌우: 두 방향 모두 맞다. 사람 대신 도구 아바타와 무대 아바타를 나란히 놓고 봤을 때 드는 팔, 팔 방향(위, 옆, 앞), 고개가 같았다(거울 아님). VMC 어댑터의 회전 가정(Unity 좌표계의 정규화 로컬 회전, T자세 identity)이 이 도구에서 맞다.
-- 기준 자세: 어긋난다. 도구가 Hips 위치를 0.51 m 높이로 보내 무대 아바타의 무릎이 굽는다. 고치는 것은 #238이다.
+- 기준 자세: 어긋났다. 도구가 Hips 위치를 0.51 m 높이로 보내 무대 아바타의 무릎이 굽었다. #238로 나눴고, 고쳤다, PR #268. 다리를 정확히 identity로 보내면 VMC 어댑터가 다리와 엉덩이 위치를 추적하지 않음으로 표시하고, 클린업이 대기 자세의 다리와 원점의 선 높이(0.92 m)를 넣는다(ADR-0005). 같은 입력을 넣은 무대의 된 뒤 그림은 [2026-12-21-vmc-tool-hips/after.png](../2026-12-21-vmc-tool-hips/after.png)다.
 - 무대 → 도구: 녹화 춤으로 확인했다. 그래서 T자세와 팔 들기 단계는 없고, 춤 안의 팔 들기와 옆으로 뻗기가 두 화면에서 같았다.
 
 근거는 이슈 #161의 [확인 결과 1](https://github.com/hon454/unity-virtual-live-pipeline-lab/issues/161#issuecomment-7839982991), [2](https://github.com/hon454/unity-virtual-live-pipeline-lab/issues/161#issuecomment-7840361355), [3](https://github.com/hon454/unity-virtual-live-pipeline-lab/issues/161#issuecomment-7840538884)이다.
