@@ -305,7 +305,7 @@ namespace VirtualLive.Tests
             output.Sending = true;
             LogAssert.Expect(LogType.Log, new Regex("sending VMC to"));
             yield return null;
-            LogAssert.Expect(LogType.Warning, new Regex("VMC input listens on port"));
+            LogAssert.Expect(LogType.Warning, new Regex(@"input \(vmc\) listens on port"));
             var frame = MakeFrame(2);
             for (var i = 0; i < 10; i++)
             {
@@ -325,6 +325,53 @@ namespace VirtualLive.Tests
             yield return null;
             Assert.That(output.IsSelfLoop, Is.False);
             Assert.That(output.FramesSent, Is.EqualTo(1));
+        }
+
+        // 받는 UDP 포트를 알리는 입력(IUdpMotionSource)이면 어댑터 타입과 상관없이 막는다(#281).
+        // 포트를 알리지 않는 입력은 같은 번호라도 막지 않는다.
+        [UnityTest]
+        public IEnumerator SelfLoop_AnyUdpInput_NotOnlyTheVmcAdapter()
+        {
+            var port = PlayModeTestSupport.FreeUdpPort();
+            var (retargeter, output) = CreateOutput(port);
+            retargeter.Source = new PortSource(port);
+            output.Sending = true;
+            LogAssert.Expect(LogType.Log, new Regex("sending VMC to"));
+            yield return null;
+            LogAssert.Expect(LogType.Warning, new Regex(@"input \(fake-udp\) listens on port " + port));
+            var frame = MakeFrame(5);
+            for (var i = 0; i < 5; i++)
+            {
+                retargeter.Apply(frame);
+                yield return null;
+            }
+            Assert.That(output.IsSelfLoop, Is.True);
+            Assert.That(output.FramesSent, Is.Zero);
+
+            retargeter.Source = new PortlessSource();
+            retargeter.Apply(frame);
+            yield return null;
+            Assert.That(output.IsSelfLoop, Is.False);
+            Assert.That(output.FramesSent, Is.EqualTo(1));
+            LogAssert.NoUnexpectedReceived();
+        }
+
+        sealed class PortSource : IUdpMotionSource
+        {
+            public PortSource(int port) => Port = port;
+            public int Port { get; }
+            public string SourceId => "fake-udp";
+            public MotionSourceStatus Status => MotionSourceStatus.Waiting;
+            public bool TryReadLatest(MotionFrame destination) => false;
+            public void Dispose() { }
+        }
+
+        sealed class PortlessSource : IMotionSource
+        {
+            public string SourceId => "fake";
+            public MotionSourceStatus Status => MotionSourceStatus.Waiting;
+            public bool TryReadLatest(MotionFrame destination) => false;
+            public void Dispose() { }
         }
 
         [UnityTest]
