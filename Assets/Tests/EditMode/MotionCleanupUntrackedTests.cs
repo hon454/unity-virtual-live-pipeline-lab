@@ -10,7 +10,7 @@ namespace VirtualLive.Tests
 {
     // 추적하지 않는 뼈(ADR-0005, 이슈 #238): 입력이 "이 뼈는 재지 않는다"고 표시한 뼈와 엉덩이 위치는 가린 뼈처럼 붙잡지
     // 않고, 클린업이 대기 자세의 값을 신뢰도 1로 낸다. 들어갈 때 1초(StandbyBlendSeconds), 돌아올 때 0.3초(BlendSeconds)
-    // × max(1, 각 / 90°)(#279) 섞는다. 필터는 끄고(Smoothing = false) 섞기의 시간만 잰다.
+    // × max(1, 각 / 90°)(ADR-0006, #279) 섞는다. 필터는 끄고(Smoothing = false) 섞기의 시간만 잰다.
     public class MotionCleanupUntrackedTests
     {
         const double Dt = 1.0 / 30.0;
@@ -211,6 +211,65 @@ namespace VirtualLive.Tests
             for (var i = 0; i < 30; i++) Step();
             Assert.That(_maxStep, Is.LessThanOrEqualTo(StepLimit));
             Assert.That(Quaternion.Angle(_output.GetRotation(HumanBodyBones.LeftUpperArm), target), Is.LessThan(0.01f));
+        }
+
+        /// <summary>
+        /// #279(PR #286 검증): 표시가 풀린 뒤 신뢰도가 몇 프레임 늦게 0.6에 닿아도(화면 가장자리로 들어오는 웹캠 팔),
+        /// 쉬는 자세에서 붙잡혀 있던 뼈라 각에 맞춘 길이로 돌아온다. 0.3초 고정이면 165°에서 27.4°다.
+        /// </summary>
+        [TestCase(1, 0.55f)]
+        [TestCase(3, 0.55f)]
+        [TestCase(3, 0.2f)]
+        [TestCase(3, 0f)]
+        public void BoneTrustedFramesAfterTheMarkWent_StillBlendsOverTheAngle(int lateFrames, float lowConfidence)
+        {
+            var arm = HumanBodyBones.LeftUpperArm;
+            var target = MotionCleanup.StandbyRotationOf(arm) * Quaternion.AngleAxis(165f, Vector3.forward);
+            _source.Rotation = target;
+            _source.Untrack = true;
+            for (var i = 0; i < 60; i++) Step();
+            _maxStep = 0f;
+            _source.Untrack = false;
+            _source.Confidence = lowConfidence;
+            for (var i = 0; i < lateFrames; i++) Step();
+            Assert.That(ToRest(_output, arm), Is.LessThan(0.01f), "held at the rest pose shown");
+            _source.Confidence = 1f;
+            var seconds = MotionCleanup.DefaultBlendSeconds * 165f / 90f;
+            var frames = Mathf.CeilToInt(seconds * 30f);
+            for (var k = 0; k <= frames; k++)
+            {
+                Step();
+                var expected = (1f - Smoothstep(Mathf.Clamp01((float)(k * Dt / seconds)))) * 165f;
+                Assert.That(Quaternion.Angle(_output.GetRotation(arm), target), Is.EqualTo(expected).Within(0.5f), $"arm at {k}");
+            }
+            TestContext.WriteLine($"late {lateFrames} at {lowConfidence}: steepest frame {_maxStep:F2}°");
+            Assert.That(_maxStep, Is.LessThanOrEqualTo(15.01f));
+        }
+
+        /// <summary>쉬는 자세에서 돌아와 다 따라온 뼈가 나중에 가려졌다 돌아오면, 가림 복귀대로 0.3초다.</summary>
+        [Test]
+        public void BoneBackFromRest_OccludedLater_ReturnsOverBlendSeconds()
+        {
+            var arm = HumanBodyBones.LeftUpperArm;
+            var target = MotionCleanup.StandbyRotationOf(arm) * Quaternion.AngleAxis(165f, Vector3.forward);
+            _source.Rotation = target;
+            _source.Untrack = true;
+            for (var i = 0; i < 60; i++) Step();
+            _source.Untrack = false;
+            for (var i = 0; i < 30; i++) Step();
+            _source.Confidence = 0f;
+            for (var i = 0; i < 10; i++) Step();
+            var moved = Quaternion.AngleAxis(120f, Vector3.right) * target;
+            _source.Rotation = moved;
+            _source.Confidence = 1f;
+            var start = Quaternion.Angle(target, moved);
+            var frames = Mathf.RoundToInt(MotionCleanup.DefaultBlendSeconds * 30f);
+            for (var k = 0; k <= frames; k++)
+            {
+                Step();
+                var expected = (1f - Smoothstep(k / (float)frames)) * start;
+                Assert.That(Quaternion.Angle(_output.GetRotation(arm), moved), Is.EqualTo(expected).Within(0.5f), $"arm at {k}");
+            }
         }
 
         [Test]

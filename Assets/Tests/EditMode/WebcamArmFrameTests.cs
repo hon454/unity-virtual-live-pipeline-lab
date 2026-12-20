@@ -136,6 +136,36 @@ namespace VirtualLive.Tests
         }
 
         /// <summary>
+        /// #279(PR #286 검증): 화면 가장자리로 들어오는 팔은 presence가 0.6을 넘어 표시가 풀린 프레임에도 visibility가
+        /// 0.6 아래일 수 있다(팔 뼈의 신뢰도는 둘 중 작은 값). 그 몇 프레임 동안 쉬는 자세에 붙잡혔다가 돌아와도
+        /// 각에 맞춘 길이로 섞여 한 프레임 20° 안이다.
+        /// </summary>
+        [TestCase(1)]
+        [TestCase(3)]
+        public void ArmBackInTheFrame_WithVisibilityLateOverTheThreshold_StaysUnderTwentyDegrees(int lateFrames)
+        {
+            var i = 0;
+            for (; i < 60; i++) Step(i, Arm(Pose.Down, OutOfFrame), Arm(Pose.Down, OutOfFrame));
+            _avatar.MaxStep = 0f;
+            var late = i;
+            for (; i < late + lateFrames; i++) Step(i, Arm(Pose.Up, InFrame, visibility: 0.55f), Arm(Pose.Down, OutOfFrame));
+            Assert.That(BelowTPose(HumanBodyBones.LeftUpperArm), Is.GreaterThan(LoweredBelowDegrees), "still at rest");
+            var back = i;
+            var followedAt = -1;
+            for (; i < back + 30; i++)
+            {
+                Step(i, Arm(Pose.Up, InFrame), Arm(Pose.Down, OutOfFrame));
+                if (followedAt < 0 && Vector3.Angle(Direction(HumanBodyBones.LeftUpperArm), Vector3.up) < 15f)
+                    followedAt = i - back;
+            }
+            TestContext.WriteLine($"[webcam-arms] late {lateFrames}: steepest frame {_avatar.MaxStep:F2}°, followed at {followedAt}");
+            Assert.That(_avatar.MaxStep, Is.LessThanOrEqualTo(StepLimit), "no frame over 20°");
+            var blend = MotionCleanup.DefaultBlendSeconds * (MotionCleanup.StandbyArmDownDegrees + 90f) / 90f;
+            Assert.That(followedAt, Is.GreaterThanOrEqualTo(0), "follows the raised arm");
+            Assert.That(followedAt * Dt, Is.LessThanOrEqualTo(blend + 3 * Dt), "within the blend, plus the filter's few frames");
+        }
+
+        /// <summary>
         /// ADR-0005: 화면 밖 팔은 어댑터가 섞던 때와 같이 1초(<see cref="MotionCleanup.StandbyBlendSeconds"/>)에 걸쳐
         /// 쉬는 자세(T자세 75° 아래)로 내려간다. 이제 그 섞기는 클린업이 한다.
         /// </summary>

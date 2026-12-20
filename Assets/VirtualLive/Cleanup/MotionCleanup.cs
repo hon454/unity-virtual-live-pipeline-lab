@@ -68,9 +68,10 @@ namespace VirtualLive.Cleanup
     /// the output. A bone that stops being measured blends from what was shown into that rotation over
     /// <see cref="StandbyBlendSeconds"/>; one measured again needs the threshold plus the hysteresis like
     /// any held bone, then blends back over <see cref="BlendSeconds"/> times the angle to the live rotation
-    /// over 90°, at least <see cref="BlendSeconds"/> (#279): a bone that comes back from further than 90°
+    /// over 90°, at least <see cref="BlendSeconds"/> (ADR-0006, #279): a bone that comes back from further than 90°
     /// takes longer, so none moves more than 15° a frame at 30 fps (an arm out of the webcam's frame raised
-    /// 165° comes back over 0.55 s instead of 27.5° a frame over 0.3 s). A dropout's return that restarts
+    /// 165° comes back over 0.55 s instead of 27.5° a frame over 0.3 s). This holds too when the bone is
+    /// trusted only frames after the mark went: it waits at the rest pose shown. A dropout's return that restarts
     /// such a blend still running measures again from where it got to. The first frame of a new source
     /// blends over <see cref="SourceSwitchBlendSeconds"/> as above. An untracked hips position
     /// (<see cref="MotionFrame.HipsPositionUntracked"/>) goes to the origin at
@@ -206,6 +207,10 @@ namespace VirtualLive.Cleanup
 
         readonly BlendKind[] _blendKind = new BlendKind[BoneCount];
         readonly float[] _fromRestSeconds = new float[BoneCount];
+        // Whether the bone shows the rest pose of an untracked bone and has not blended out of it yet:
+        // set while it is untracked, kept while it waits under the threshold plus the hysteresis, cleared
+        // once it is trusted again (#279). Its return then takes FromRest even frames after the mark went.
+        readonly bool[] _atRest = new bool[BoneCount];
         Vector3 _hipsBlendFrom;
         double _hipsBlendStart = double.NaN;
         BlendKind _hipsBlendKind;
@@ -428,6 +433,7 @@ namespace VirtualLive.Cleanup
             {
                 _held[i] = false;
                 _trusted[i] = false;
+                _atRest[i] = false;
                 _blendStart[i] = double.NaN;
             }
             ResetFilter();
@@ -510,6 +516,7 @@ namespace VirtualLive.Cleanup
                     _output.BoneRotations[i] = rotation;
                     _output.BoneConfidence[i] = Mathf.Min(confidence, 1f);
                     _held[i] = false;
+                    _atRest[i] = false;
                     continue;
                 }
                 if (_hasOutput && _output.BoneConfidence[i] > 0f)
@@ -518,6 +525,7 @@ namespace VirtualLive.Cleanup
                     continue;
                 }
                 _held[i] = false;
+                _atRest[i] = false;
                 _output.BoneRotations[i] = Quaternion.identity;
                 _output.BoneConfidence[i] = 0f;
             }
@@ -676,6 +684,7 @@ namespace VirtualLive.Cleanup
                     _output.BoneRotations[i] = restWeight >= 1f ? StandbyLayer.Rotation(i) : Quaternion.Slerp(_blendFrom[i], StandbyLayer.Rotation(i), restWeight);
                     _output.BoneConfidence[i] = 1f;
                     _held[i] = true; // 다시 재면 보인 쉬는 자세에서 섞어 돌아온다
+                    _atRest[i] = true; // 표시가 풀린 뒤 문턱을 기다리는 동안에도 쉬는 자세에서 돌아오는 것이다
                     continue;
                 }
 
@@ -693,6 +702,7 @@ namespace VirtualLive.Cleanup
                         continue;
                     }
                     _filterReady[i] = false;
+                    _atRest[i] = false;
                     _output.BoneRotations[i] = Quaternion.identity;
                     _output.BoneConfidence[i] = 0f;
                     continue;
@@ -705,7 +715,7 @@ namespace VirtualLive.Cleanup
                     // 섞기가 지워져 0.3초다.
                     var running = _blendKind[i] == BlendKind.FromRest && !double.IsNaN(_blendStart[i]);
                     _blendKind[i] = ReturnKind(switched, _blendKind[i], _blendStart[i]);
-                    if (_blendKind[i] == BlendKind.Return && (wasUntracked || running))
+                    if (_blendKind[i] == BlendKind.Return && (_atRest[i] || running))
                     {
                         // 추적하지 않던 뼈가 다시 잰 값으로 돌아온다(#279): 쉬는 자세와 잰 값의 각이 90°를 넘으면 그만큼
                         // 길게 섞어, 어느 각에서도 30 fps 한 프레임 15° 이하다. 0.3초에 165°를 몰면 27.5°다.
@@ -716,6 +726,7 @@ namespace VirtualLive.Cleanup
                     _blendStart[i] = now;
                 }
                 _held[i] = false;
+                _atRest[i] = false;
                 if (filtering)
                 {
                     var filtered = Filter(i, rotation, step);
