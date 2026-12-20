@@ -153,6 +153,32 @@ namespace VirtualLive.Tests
             Assert.That((arm.Hand.position - arm.Lower.position).magnitude, Is.EqualTo(lower).Within(1e-4f));
         }
 
+        // 위팔 벌림: 몸 정면(x, y) 평면에서 아래로부터 제 쪽 바깥으로 기운 각(도).
+        static float Abduction(HandPlacement.Arm arm)
+        {
+            var e = arm.Lower.position - arm.Upper.position;
+            return Mathf.Atan2(arm.Side * e.x, -e.y) * Mathf.Rad2Deg;
+        }
+
+        [Test]
+        public void HandMovedOut_KeepsMostOfTheUpperArmAbduction()
+        {
+            // 머리 옆으로 든 손을 밖으로 옮겨도 팔꿈치가 몸 쪽으로 덜 내려온다(#272). 지금 굽은 평면에서 풀기만 하면 팔
+            // 전체가 어깨를 축으로 돌아 이 자세에서 위팔 벌림이 38.7°에서 30.8°로 줄었다. 줄어든 벌림을 되돌리는 돌림은
+            // 손목을 올리므로 손목 높이가 1 cm 바뀌는 데서 멈추고, 이 자세에서는 36.0°가 된다.
+            SourceBesideFace();
+            TargetOverFace();
+            var before = Abduction(_target.Right);
+            Assert.That(before, Is.EqualTo(38.7f).Within(0.1f));
+            float left = 0f, right = 0f;
+            Apply(Measure(), _target, HandPlacement.MaxMove, ref left, ref right);
+            Assert.That(right, Is.GreaterThan(0.05f), "the hands were moved");
+            Assert.That(Abduction(_target.Right), Is.GreaterThan(before - 3f).And.LessThanOrEqualTo(before + 0.01f));
+            Assert.That(Abduction(_target.Left), Is.EqualTo(Abduction(_target.Right)).Within(0.01f), "both arms alike");
+            Assert.That(_target.Right.Hand.position.y, Is.EqualTo(1.30f).Within(0.0101f), "the wrist rises at most 1 cm");
+            Assert.That(FaceGap(_target, _target.Right, TargetHead), Is.EqualTo(HandPlacement.MaxGap).Within(0.01f));
+        }
+
         [Test]
         public void SourceHandOverItsFace_TargetIsLeftAlone()
         {

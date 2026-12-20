@@ -25,7 +25,9 @@ namespace VirtualLive.Retarget
     /// above the head counts by its sideways gap only, so hands joined overhead stay joined. A hand
     /// already that clear, a source hand touching or crossing its face, and a target hand away from the
     /// head's height are left as the muscle pose put them. The elbow follows with a two-bone IK in the plane the arm
-    /// is bent in now; the hand keeps its local rotation. The move fades in over the first
+    /// is bent in now, then the whole arm turns out about the body's front-back axis at the shoulder by as much as
+    /// that IK narrowed the upper arm's abduction, until the wrist has risen 1 cm (#272); the hand keeps its local
+    /// rotation. The move fades in over the first
     /// <see cref="FadeGap"/> of source gap and changes by at most <see cref="MaxMoveSpeed"/>, so it does
     /// not jump when a hand comes off the face or sweeps past it.
     /// No allocation; a degenerate or non-finite arm is left alone.
@@ -39,7 +41,7 @@ namespace VirtualLive.Retarget
         /// <summary>Source gap over which the move fades in from nothing (meters).</summary>
         public const float FadeGap = 0.02f;
 
-        /// <summary>Longest move of one wrist (meters).</summary>
+        /// <summary>Longest move of one wrist out along the shoulder line (meters).</summary>
         public const float MaxMove = 0.15f;
 
         /// <summary>
@@ -68,6 +70,12 @@ namespace VirtualLive.Retarget
         // 머리 높이에서 벗어난 점이 얻는 간격(얼굴에서 충분히 먼 것으로 친다).
         const float AwayGap = 0.2f;
         const float ReachRatio = 0.999f;
+
+        // 위팔 벌림을 되돌리는 돌림이 손목 높이를 바꿔도 되는 거리(미터). 손목 높이는 #233에서 사람에 맞췄다.
+        const float MaxWristRise = 0.01f;
+
+        // 위팔이 몸 정면 평면에 이만큼(위팔 길이 비)도 비치지 않으면 벌림을 지키지 않는다.
+        const float MinFrontal = 0.25f;
         const float MinLength = 1e-4f;
 
         /// <summary>One arm's bones. <see cref="Side"/> is +1 for the right arm, -1 for the left.</summary>
@@ -218,6 +226,9 @@ namespace VirtualLive.Retarget
             if (!IsFinite(previous)) previous = 0f;
             var outward = x * arm.Side;
             var wrist = arm.Hand.position;
+            var elbow = arm.Lower.position;
+            var upperRotation = arm.Upper.localRotation;
+            var lowerRotation = arm.Lower.localRotation;
             var fade = IsFinite(armRatio) ? Mathf.Clamp01(sourceGap / FadeGap) : 0f;
             var wantedGap = Mathf.Min(sourceGap * armRatio, MaxGap);
             var wanted = 0f;
@@ -230,7 +241,7 @@ namespace VirtualLive.Retarget
                     // 그 점이 모자란 거리를 (1 - fade)배로 줄이는 이동. 처음 어림은 손목을 옮긴 만큼 그 점도 옮긴다고 본다.
                     var goal = (1f - fade) * short0;
                     wanted = Mathf.Min(short0 - goal, MaxMove);
-                    Solve(arm, wrist + outward * wanted, root);
+                    Solve(arm, wrist + outward * wanted, elbow, outward, up, root);
                     solved = wanted;
                     var short1 = PointError(arm, point, wantedGap, head, x, up, h);
                     var gained = short0 - short1;
@@ -242,8 +253,13 @@ namespace VirtualLive.Retarget
             if (!IsFinite(move)) move = 0f;
             if (move != solved)
             {
-                // 아직 손대지 않았으면 원래 손목에서, 손댔으면 지금 굽힌 평면에서 다시 푼다(손목 기준은 같다).
-                if (move > 0f || solved > 0f) Solve(arm, wrist + outward * move, root);
+                // 원래 팔로 되돌린 뒤 다시 푼다. 풀이가 지난 풀이를 거치지 않아 같은 move면 같은 팔이 된다.
+                if (solved > 0f)
+                {
+                    arm.Upper.localRotation = upperRotation;
+                    arm.Lower.localRotation = lowerRotation;
+                }
+                if (move > 0f) Solve(arm, wrist + outward * move, elbow, outward, up, root);
             }
             return move;
         }
@@ -317,9 +333,13 @@ namespace VirtualLive.Retarget
             return gap + AwayGap * Mathf.Clamp01(below / HeightMargin);
         }
 
-        // 두 뼈 IK(FootLock.Solve와 같은 풀이): 팔꿈치를 지금 굽은 평면 안에서 굽혀 손목을 target에 둔다.
-        // 손은 로컬 회전을 지켜 아래팔과 함께 돈다.
-        static void Solve(Arm arm, Vector3 target, Transform root)
+        // 두 뼈 IK(FootLock.Solve와 같은 풀이): 팔꿈치를 원래 팔(elbow0)이 굽은 평면 안에서 굽혀 손목을 target에 둔다.
+        // 그다음 위팔 벌림(몸 정면 평면에서 아래로부터 제 쪽 바깥으로 기운 각)이 원래보다 줄었으면 그만큼 팔 전체를
+        // 어깨에서 몸의 앞뒤 축으로 밖으로 돌린다. 머리 옆으로 든 손목을 어깨선 따라 밖으로 옮기면 IK가 팔 전체를 어깨를
+        // 축으로 돌려 팔꿈치가 몸 쪽으로 내려오기 때문이다(#231 테이크에서 위팔 벌림이 9~16° 줄었다, #272). 이 돌림은
+        // 손목도 함께 옮기므로(어깨보다 바깥의 손목은 조금 올라간다) 손목은 target에서 벗어날 수 있다. 간격은 Place가
+        // 옮긴 뒤의 손으로 다시 재서 맞춘다. 손은 로컬 회전을 지켜 아래팔과 함께 돈다.
+        static void Solve(Arm arm, Vector3 target, Vector3 elbow0, Vector3 outward, Vector3 up, Transform root)
         {
             var a = arm.Upper.position;
             var b = arm.Lower.position;
@@ -332,7 +352,7 @@ namespace VirtualLive.Retarget
             var dir = toTarget / dist;
             dist = Mathf.Clamp(dist, Mathf.Abs(upper - lower) + MinLength, (upper + lower) * ReachRatio);
 
-            var bend = b - a;
+            var bend = elbow0 - a;
             bend -= Vector3.Dot(bend, dir) * dir;
             if (bend.sqrMagnitude < 0.0025f * upper * upper)
             {
@@ -358,6 +378,50 @@ namespace VirtualLive.Retarget
             b = arm.Lower.position;
             c = arm.Hand.position;
             arm.Lower.rotation = Quaternion.FromToRotation(c - b, wrist - b) * arm.Lower.rotation;
+
+            // 줄어든 위팔 벌림을 되돌린다(늘어난 것은 그대로 둔다). 위팔이 앞뒤로 뻗어 몸 정면에 짧게 비치면 벌림이
+            // 뜻이 없으므로 돌리지 않는다. 돌림은 손목 높이를 MaxWristRise까지만 바꾼다.
+            if (!Abduction(elbow0 - a, outward, up, out var before) ||
+                !Abduction(arm.Lower.position - a, outward, up, out var after)) return;
+            var lost = Mathf.DeltaAngle(after, before);
+            if (!(lost > 0f) || !IsFinite(lost)) return;
+            var w = arm.Hand.position - a;
+            lost = WithinWristRise(Vector3.Dot(w, outward), Vector3.Dot(w, up), lost);
+            if (lost > 0f)
+                arm.Upper.rotation = Quaternion.AngleAxis(lost, Vector3.Cross(outward, up)) * arm.Upper.rotation;
+        }
+
+        // 몸 정면 평면에서 어깨 기준 (side, height)에 있는 손목을 위팔 벌림 쪽으로 degrees만큼 돌릴 때 높이가
+        // MaxWristRise 넘게 바뀌지 않는 가장 큰 각(0~degrees). 돌림은 바깥 → 위, 아래 → 바깥으로 보낸다.
+        static float WithinWristRise(float side, float height, float degrees)
+        {
+            if (Mathf.Abs(Rise(side, height, degrees)) <= MaxWristRise) return degrees;
+            var low = 0f;
+            var high = degrees;
+            for (var i = 0; i < 16; i++)
+            {
+                var mid = 0.5f * (low + high);
+                if (Mathf.Abs(Rise(side, height, mid)) <= MaxWristRise) low = mid;
+                else high = mid;
+            }
+            return low;
+        }
+
+        static float Rise(float side, float height, float degrees)
+        {
+            var r = degrees * Mathf.Deg2Rad;
+            return height * (Mathf.Cos(r) - 1f) + side * Mathf.Sin(r);
+        }
+
+        // 위팔 벌림(도): 몸 정면 평면(outward, up)에 비친 위팔이 아래로부터 outward 쪽으로 기운 각. 비친 길이가
+        // 위팔의 MinFrontal배보다 짧으면 false다.
+        static bool Abduction(Vector3 upperArm, Vector3 outward, Vector3 up, out float degrees)
+        {
+            var side = Vector3.Dot(upperArm, outward);
+            var down = -Vector3.Dot(upperArm, up);
+            degrees = Mathf.Atan2(side, down) * Mathf.Rad2Deg;
+            var frontal = side * side + down * down;
+            return frontal > MinFrontal * MinFrontal * upperArm.sqrMagnitude && IsFinite(degrees);
         }
     }
 }
