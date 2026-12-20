@@ -140,6 +140,39 @@ namespace VirtualLive.Tests
                 "the tracked upper body passes");
         }
 
+        /// <summary>
+        /// #279: 도구가 다리 추적을 켜는 순간(identity 다리 → 깊이 굽힌 다리)도 추적하지 않던 뼈의 복귀와 같은 길을 타,
+        /// 선 다리에서 155° 굽힌 다리로 한 프레임 20° 안에 섞여 들어간다. 0.3초였다면 1.5 × 155 / 9 ≈ 25.8°다.
+        /// </summary>
+        [Test]
+        public void ToolTurningLegTrackingOn_BlendsTheLegsInUnderTwentyDegreesAFrame()
+        {
+            var source = new Source(this);
+            var cleanup = new MotionCleanup();
+            var output = new MotionFrame();
+            var i = 0;
+            for (; i < 45; i++) Assert.That(cleanup.TryRead(source, i * Dt, output), Is.True, $"frame {i}");
+            var bent = Quaternion.Euler(155f, 0f, 0f);
+            source.Datagram = ToolDatagram(bent, new Vector3(0f, 0.6f, 0f));
+            var shown = new Quaternion[MotionFrame.BoneCount];
+            foreach (var bone in VmcFrameConverter.LegBones) shown[(int)bone] = output.GetRotation(bone);
+            var maxStep = 0f;
+            for (var end = i + 30; i < end; i++)
+            {
+                Assert.That(cleanup.TryRead(source, i * Dt, output), Is.True, $"frame {i}");
+                foreach (var bone in VmcFrameConverter.LegBones)
+                {
+                    Assert.That(output.IsTracked(bone), Is.True, $"{bone} at {i}");
+                    maxStep = Mathf.Max(maxStep, Quaternion.Angle(shown[(int)bone], output.GetRotation(bone)));
+                    shown[(int)bone] = output.GetRotation(bone);
+                }
+            }
+            TestContext.WriteLine($"steepest leg frame {maxStep:F2}°");
+            Assert.That(maxStep, Is.LessThanOrEqualTo(20f));
+            foreach (var bone in VmcFrameConverter.LegBones)
+                Assert.That(Quaternion.Angle(output.GetRotation(bone), bent), Is.LessThan(0.5f), $"{bone} follows the tool");
+        }
+
         [Test]
         public void Convert_WithUntrackedLegs_DoesNotAllocate()
         {
@@ -153,7 +186,7 @@ namespace VirtualLive.Tests
         sealed class Source : IMotionSource
         {
             readonly VmcUntrackedLegsTests _owner;
-            readonly byte[] _datagram = ToolDatagram(Quaternion.identity, ToolHips);
+            public byte[] Datagram = ToolDatagram(Quaternion.identity, ToolHips);
             public Source(VmcUntrackedLegsTests owner) => _owner = owner;
             public string SourceId => "vmc";
             public MotionSourceStatus Status => MotionSourceStatus.Receiving;
@@ -161,7 +194,7 @@ namespace VirtualLive.Tests
             public bool TryReadLatest(MotionFrame destination)
             {
                 _owner._ticks += Stopwatch.Frequency / 30;
-                if (!_owner._state.Apply(_datagram, _owner._ticks, _owner._frame)) return false;
+                if (!_owner._state.Apply(Datagram, _owner._ticks, _owner._frame)) return false;
                 VmcFrameConverter.Convert(_owner._frame, destination);
                 destination.SourceId = SourceId;
                 destination.SourceTime = _owner._frame.Sequence * Dt;

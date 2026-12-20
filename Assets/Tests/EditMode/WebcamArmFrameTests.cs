@@ -102,16 +102,15 @@ namespace VirtualLive.Tests
             Assert.That(Vector3.Angle(Direction(HumanBodyBones.RightUpperArm), Vector3.up), Is.LessThan(10f),
                 "the other arm is untouched");
 
-            // 다시 들인다. 0.3초(9프레임) 섞인 뒤, 필터 지연을 조금 더 주고 사람을 따라온다.
+            // 다시 들인다. 쉬는 자세(T자세 75도 아래)에서 든 팔(90도 위)까지 165도는 0.3초 × 165 / 90 = 0.55초
+            // (16.5프레임)에 섞이고(#279), 필터 지연을 조금 더 주고 사람을 따라온다. 가장 빠른 프레임은
+            // 1.5 × 165 / 16.5 = 15도다. 0.3초였을 때는 27.5도였다. 한 번에 건너뛰면(165도) 튐이다.
             _avatar.MaxStep = 0f;
             var back = i;
-            for (; i < back + 15; i++) Step(i, Arm(Pose.Up, InFrame), Arm(Pose.Up, InFrame));
-            // 쉬는 자세(T자세 75도 아래)에서 든 팔(90도 위)까지 165도를 0.3초 smoothstep으로 섞으면 가장 빠른
-            // 프레임이 1.5 × 165 / 9 ≈ 27.5도다. 한 번에 건너뛰면(165도) 튐이다.
-            var blendPeak = 1.5f * (MotionCleanup.StandbyArmDownDegrees + 90f) / (float)(MotionCleanup.DefaultBlendSeconds / Dt);
-            Assert.That(_avatar.MaxStep, Is.LessThan(blendPeak + 5f), "blends back without jumping");
+            for (; i < back + 24; i++) Step(i, Arm(Pose.Up, InFrame), Arm(Pose.Up, InFrame));
+            Assert.That(_avatar.MaxStep, Is.LessThanOrEqualTo(StepLimit), "blends back without jumping");
             Assert.That(Vector3.Angle(Direction(HumanBodyBones.LeftUpperArm), Vector3.up), Is.LessThan(10f),
-                "follows the raised arm 0.5 s after it came back");
+                "follows the raised arm 0.8 s after it came back");
         }
 
         [Test]
@@ -119,6 +118,7 @@ namespace VirtualLive.Tests
         {
             var i = 0;
             for (; i < 60; i++) Step(i, Arm(Pose.Down, OutOfFrame), Arm(Pose.Down, OutOfFrame));
+            _avatar.MaxStep = 0f;
             var back = i;
             var followedAt = -1;
             for (; i < back + 30; i++)
@@ -128,8 +128,41 @@ namespace VirtualLive.Tests
                     followedAt = i - back;
             }
             Assert.That(followedAt, Is.GreaterThanOrEqualTo(0), "follows the raised arm");
-            Assert.That(followedAt * Dt, Is.LessThanOrEqualTo(MotionCleanup.DefaultBlendSeconds + 3 * Dt),
+            // 165도를 돌아오는 섞기는 0.3초 × 165 / 90 = 0.55초다(#279).
+            var blend = MotionCleanup.DefaultBlendSeconds * (MotionCleanup.StandbyArmDownDegrees + 90f) / 90f;
+            Assert.That(followedAt * Dt, Is.LessThanOrEqualTo(blend + 3 * Dt),
                 "within the blend, plus the filter's few frames");
+            Assert.That(_avatar.MaxStep, Is.LessThanOrEqualTo(StepLimit), "no frame over 20°");
+        }
+
+        /// <summary>
+        /// #279(PR #286 검증): 화면 가장자리로 들어오는 팔은 presence가 0.6을 넘어 표시가 풀린 프레임에도 visibility가
+        /// 0.6 아래일 수 있다(팔 뼈의 신뢰도는 둘 중 작은 값). 그 몇 프레임 동안 쉬는 자세에 붙잡혔다가 돌아와도
+        /// 각에 맞춘 길이로 섞여 한 프레임 20° 안이다.
+        /// </summary>
+        [TestCase(1)]
+        [TestCase(3)]
+        public void ArmBackInTheFrame_WithVisibilityLateOverTheThreshold_StaysUnderTwentyDegrees(int lateFrames)
+        {
+            var i = 0;
+            for (; i < 60; i++) Step(i, Arm(Pose.Down, OutOfFrame), Arm(Pose.Down, OutOfFrame));
+            _avatar.MaxStep = 0f;
+            var late = i;
+            for (; i < late + lateFrames; i++) Step(i, Arm(Pose.Up, InFrame, visibility: 0.55f), Arm(Pose.Down, OutOfFrame));
+            Assert.That(BelowTPose(HumanBodyBones.LeftUpperArm), Is.GreaterThan(LoweredBelowDegrees), "still at rest");
+            var back = i;
+            var followedAt = -1;
+            for (; i < back + 30; i++)
+            {
+                Step(i, Arm(Pose.Up, InFrame), Arm(Pose.Down, OutOfFrame));
+                if (followedAt < 0 && Vector3.Angle(Direction(HumanBodyBones.LeftUpperArm), Vector3.up) < 15f)
+                    followedAt = i - back;
+            }
+            TestContext.WriteLine($"[webcam-arms] late {lateFrames}: steepest frame {_avatar.MaxStep:F2}°, followed at {followedAt}");
+            Assert.That(_avatar.MaxStep, Is.LessThanOrEqualTo(StepLimit), "no frame over 20°");
+            var blend = MotionCleanup.DefaultBlendSeconds * (MotionCleanup.StandbyArmDownDegrees + 90f) / 90f;
+            Assert.That(followedAt, Is.GreaterThanOrEqualTo(0), "follows the raised arm");
+            Assert.That(followedAt * Dt, Is.LessThanOrEqualTo(blend + 3 * Dt), "within the blend, plus the filter's few frames");
         }
 
         /// <summary>
