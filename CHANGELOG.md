@@ -44,6 +44,7 @@
 - docs: fix architecture, readme and guide drift found in the m5 review (#290)
 - docs: add after evidence for vmc tool hips height and standby return blend (#291)
 - docs: move evidence numbers out of architecture to shrink it below m4 (#292)
+- docs: embed the m5 demo as a github attachment in readme (#294)
 
 ## M4: 역할 세션과 장비 어댑터 (2026-12-19)
 
