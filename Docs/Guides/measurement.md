@@ -221,7 +221,7 @@
 - **포즈 RPC(`RoleSessionTests`):** RPC 데이터 396바이트는 한도(512)보다 116바이트 작다. 가장 큰 패킷을 실은 RPC에서 Fusion이 돌려준 `RpcInvokeInfo.PayloadSize`가 396바이트이고 결과는 `Sent`다.
 - **`DirectorCutTests`(App ID나 아바타가 없으면 건너뜀):** 한 프로세스에 무대 둘(아바타 포함, 무대마다 Cinemachine 출력 채널을 나눠 각 브레인이 제 카메라만 본다)과 러너 둘을 붙인다. 디렉터가 먼저 들어와 `LowAngle`로 컷한 뒤 오퍼레이터가 들어오면, 오퍼레이터 무대가 `LowAngle`이 되고 카메라 칸이 잠긴다(늦게 들어온 클라이언트). 디렉터가 컷 12번을 0.3\~0.45초 간격으로 하면 오퍼레이터 구도가 매번 같아진다. 그때의 컷 지연을 잰다. 모르는 구도 값(99)은 버려지고 구도와 잠금이 그대로다. 잠긴 오퍼레이터 콘솔과 디렉터 콘솔의 틱, 두 역할 세션 상자의 갱신은 할당하지 않는다. 디렉터의 `RoleSession`을 지우면 오퍼레이터의 잠금이 인원을 세는 0.5초 간격 안에서 풀리고 오퍼레이터가 다시 컷한다. 한 프로세스로 잰 컷 지연과 잠금이 풀리기까지의 시간은 [디렉터 컷 기록](../Evidence/2026-12-17-director-cut/results.md)에, 같은 맥의 두 프로세스(에디터와 빌드)로 잰 값은 README "잰 것"의 "역할 세션 원격 지연과 네트워크 흔들림"에 있다. Fusion 없는 부분은 EditMode `DirectorCutsTests`, 잠금 표시가 카메라 칸을 끄는 것은 PlayMode `OperatorConsoleTests.Cut_WhileTheStageCutsAreLocked_...`(Fusion 없이)다.
 - **`RoleSessionTests`(App ID가 없으면 건너뜀):** 한 프로세스에서 러너 둘(오퍼레이터, 디렉터)을 같은 Shared 세션에 붙인다. 프로젝트 설정은 `PeerMode` Single이라 테스트만 설정 사본을 Multiple로 바꿔 `StartGameArgs.Config`로 넘긴다. 오퍼레이터가 매 프레임 같은 자세(모든 뼈, 얼굴, 소스 ID 16바이트로 가장 큰 패킷)를 입히면 디렉터의 `RemoteStageInput`에서 뼈마다 0.5° 안으로 읽히고, 중간에 섞은 메운 프레임은 보내지지 않는다. 오퍼레이터가 나가면 디렉터의 입력이 0.25초 뒤 `Stalled`가 되고, 상대가 나간 것을 보며, 새 자세가 나오지 않는다. 한 번 돌린 실행 수치는 [디렉터 컷 기록](../Evidence/2026-12-17-director-cut/results.md)에 있다. 디렉터를 무대에 붙이면 무대 입력이 원격 입력으로 바뀌고 입력 고르기가 연 입력이 닫힌다(`Attach_Director_...`). Fusion 없는 부분은 EditMode `RoleSessionPartsTests`, 콘솔 입력 칸은 PlayMode `RemoteInputConsoleTests`다.
-- **Fusion SDK의 RPC 할당:** RPC 하나에 SDK 안에서 남는 GC.Alloc 표본 2개 이하는 디버그·릴리스 DLL이 같고, 위빙된 `RpcPose` 본문에는 할당 명령이 없다.
+- **Fusion SDK의 RPC 할당:** RPC 하나를 보낼 때 SDK 안에서 남는 GC.Alloc 표본은 디버그 DLL과 릴리스 DLL에서 똑같이 2개 이하다. 위빙된 `RpcPose` 본문에는 할당 명령이 없다.
 
 ## 조건과 라벨
 

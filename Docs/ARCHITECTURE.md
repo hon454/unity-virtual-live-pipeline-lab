@@ -533,7 +533,7 @@ SDK가 있으면 `Tests.PlayMode.Fusion`의 `PosePacketPayloadTests`가 SDK의 �
 
 **컷 확인(`Tests.PlayMode.Fusion`의 `DirectorCutTests`, App ID나 아바타가 없으면 건너뜀):** 한 프로세스에 무대 둘과 러너 둘을 붙여, 늦게 들어온 오퍼레이터의 잠금, 디렉터 컷을 따르는 구도와 컷 지연, 모르는 구도 값, 할당 없음, 디렉터가 나간 뒤 잠금 풀림을 본다. 절차와 결과는 [measurement.md](Guides/measurement.md) "구조 근거"에 있다. Fusion 없는 부분은 EditMode `DirectorCutsTests`, 잠금 표시가 카메라 칸을 끄는 것은 PlayMode `OperatorConsoleTests.Cut_WhileTheStageCutsAreLocked_...`(Fusion 없이)다.
 
-**확인(`Tests.PlayMode.Fusion`의 `RoleSessionTests`, App ID가 없으면 건너뜀):** 한 프로세스에서 러너 둘을 같은 Shared 세션에 붙여 포즈가 디렉터에 읽히는지, 메운 프레임을 보내지 않는지, 오퍼레이터가 나간 뒤 `Stalled`, 디렉터를 무대에 붙일 때 입력 바뀜(`Attach_Director_...`)을 본다. 절차와 결과는 [measurement.md](Guides/measurement.md) "구조 근거"에 있다. Fusion 없는 부분은 EditMode `RoleSessionPartsTests`, 콘솔 입력 칸은 PlayMode `RemoteInputConsoleTests`다.
+**확인(`Tests.PlayMode.Fusion`의 `RoleSessionTests`, App ID가 없으면 건너뜀):** 한 프로세스에서 러너 둘을 같은 Shared 세션에 붙인다. 프로젝트 설정은 `PeerMode` Single이라 테스트만 설정 사본을 Multiple로 바꿔 `StartGameArgs.Config`로 넘긴다. 포즈가 디렉터에 읽히는지, 메운 프레임을 보내지 않는지, 오퍼레이터가 나간 뒤 `Stalled`, 디렉터를 무대에 붙일 때 입력 바뀜(`Attach_Director_...`)을 본다. 절차와 결과는 [measurement.md](Guides/measurement.md) "구조 근거"에 있다. Fusion 없는 부분은 EditMode `RoleSessionPartsTests`, 콘솔 입력 칸은 PlayMode `RemoteInputConsoleTests`다.
 
 ## 불변식
 
