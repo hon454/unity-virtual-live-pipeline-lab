@@ -8,8 +8,8 @@ using VirtualLive.Cleanup;
 using VirtualLive.Input;
 using VirtualLive.Input.Webcam;
 using UnityEngine.TestTools.Constraints;
-using AllocIs = UnityEngine.TestTools.Constraints.Is;
-using Is = NUnit.Framework.Is;
+using Is = UnityEngine.TestTools.Constraints.Is;
+using static VirtualLive.Tests.MotionTestLimits;
 
 namespace VirtualLive.Tests
 {
@@ -29,9 +29,6 @@ namespace VirtualLive.Tests
         const int SequenceOffset = 6 + 1 + 6;
         const int T0Offset = SequenceOffset + 4;
         const int LandmarkOffset = 6 + 1 + 6 + 12 + 1;
-
-        /// <summary>30 fps 한 프레임에 허용하는 아바타 팔의 회전 변화(도). 튀지 않는다는 뜻이다.</summary>
-        const float StepLimit = 20f;
 
         /// <summary>내린 팔: 위팔이 아래를 향하면 T자세 방향에서 이만큼 넘게 내려가 있다.</summary>
         const float LoweredBelowDegrees = 50f;
@@ -290,7 +287,7 @@ namespace VirtualLive.Tests
             {
                 WebcamPacket.TryRead(packets[i], SourceId, frame);
                 Assert.That(() => _converter.Convert(frame, destination),
-                    AllocIs.Not.AllocatingGCMemory(), $"frame {i}");
+                    Is.Not.AllocatingGCMemory(), $"frame {i}");
             }
         }
 

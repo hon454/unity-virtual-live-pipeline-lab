@@ -7,6 +7,7 @@ using VirtualLive.Input;
 using VirtualLive.Retarget;
 using Is = UnityEngine.TestTools.Constraints.Is;
 using LowerBody = VirtualLive.Tests.WebcamLegSwitchTests.LowerBody;
+using static VirtualLive.Tests.MotionTestLimits;
 
 namespace VirtualLive.Tests
 {
@@ -16,7 +17,6 @@ namespace VirtualLive.Tests
     public class MotionCleanupStandbyTests
     {
         const double Dt = 1.0 / 30.0;
-        const float StepLimit = 20f; // 30 fps 한 프레임에 허용하는 회전 변화(도)
         static readonly Vector3 Hips = new Vector3(0.3f, 0.85f, 0.5f);
 
         // 읽을 때마다 새 프레임을 내는 소스. 뼈마다 Y축으로 조금씩 다르고, X축으로 ±45°를 0.5 Hz로 흔든다

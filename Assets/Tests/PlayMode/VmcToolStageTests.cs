@@ -28,43 +28,10 @@ namespace VirtualLive.Tests
 
         sealed class ToolSource : IMotionSource
         {
-            static readonly HumanBodyBones[] Legs =
-            {
-                HumanBodyBones.LeftUpperLeg, HumanBodyBones.RightUpperLeg, HumanBodyBones.LeftLowerLeg,
-                HumanBodyBones.RightLowerLeg, HumanBodyBones.LeftFoot, HumanBodyBones.RightFoot,
-                HumanBodyBones.LeftToes, HumanBodyBones.RightToes,
-            };
-
             readonly VmcPoseState _state = new VmcPoseState(VmcPoseState.DefaultFreshWindow);
             readonly VmcFrame _frame = new VmcFrame();
-            readonly byte[] _datagram;
-
-            public ToolSource()
-            {
-                var w = new OscWriter(4096);
-                w.BeginBundle();
-                Pose(w, VmcNames.RootAddress, "root", Vector3.zero);
-                Pose(w, VmcNames.BoneAddress, "Hips", new Vector3(0.011f, 0.508f, 2.1f));
-                foreach (var bone in new[] { HumanBodyBones.Spine, HumanBodyBones.Chest, HumanBodyBones.Neck, HumanBodyBones.Head })
-                    Pose(w, VmcNames.BoneAddress, bone.ToString(), Vector3.zero);
-                foreach (var bone in Legs) Pose(w, VmcNames.BoneAddress, bone.ToString(), Vector3.zero);
-                w.EndBundle();
-                _datagram = w.ToArray();
-            }
-
-            static void Pose(OscWriter w, string address, string name, Vector3 p)
-            {
-                w.BeginMessage(address, "sfffffff");
-                w.String(name);
-                w.Float(p.x);
-                w.Float(p.y);
-                w.Float(p.z);
-                w.Float(0f);
-                w.Float(0f);
-                w.Float(0f);
-                w.Float(1f);
-                w.EndMessage();
-            }
+            readonly byte[] _datagram = VmcToolDatagram.Build(VmcToolDatagram.ToolHips, VmcToolDatagram.Torso,
+                Quaternion.identity, Quaternion.identity);
 
             public string SourceId => "vmc";
             public MotionSourceStatus Status => MotionSourceStatus.Receiving;
@@ -106,12 +73,12 @@ namespace VirtualLive.Tests
             {
                 var name = avatar.Spec.Name;
                 var root = avatar.Instance.transform;
-                var hips = root.InverseTransformPoint(Bone(avatar, HumanBodyBones.Hips).position);
+                var hips = root.InverseTransformPoint(PlayModeTestSupport.Bone(avatar, HumanBodyBones.Hips).position);
                 var knee = Vector3.Angle(
-                    Bone(avatar, HumanBodyBones.LeftUpperLeg).position - Bone(avatar, HumanBodyBones.LeftLowerLeg).position,
-                    Bone(avatar, HumanBodyBones.LeftFoot).position - Bone(avatar, HumanBodyBones.LeftLowerLeg).position);
-                var left = Bone(avatar, HumanBodyBones.LeftFoot).position.y - floorY;
-                var right = Bone(avatar, HumanBodyBones.RightFoot).position.y - floorY;
+                    PlayModeTestSupport.Bone(avatar, HumanBodyBones.LeftUpperLeg).position - PlayModeTestSupport.Bone(avatar, HumanBodyBones.LeftLowerLeg).position,
+                    PlayModeTestSupport.Bone(avatar, HumanBodyBones.LeftFoot).position - PlayModeTestSupport.Bone(avatar, HumanBodyBones.LeftLowerLeg).position);
+                var left = PlayModeTestSupport.Bone(avatar, HumanBodyBones.LeftFoot).position.y - floorY;
+                var right = PlayModeTestSupport.Bone(avatar, HumanBodyBones.RightFoot).position.y - floorY;
                 Debug.Log($"[vmc-tool] lockFeet={lockFeet} {name}: hips local {hips.x:+0.000;-0.000} / {hips.y:0.000} / {hips.z:+0.000;-0.000} m, knee {knee:0.0}°, feet {left:+0.000;-0.000} / {right:+0.000;-0.000} m");
                 Assert.That(knee, Is.GreaterThan(170f), $"{name}: the knee is straight");
                 Assert.That(Mathf.Abs(hips.z), Is.LessThan(0.1f), $"{name}: in place front to back");
@@ -120,7 +87,5 @@ namespace VirtualLive.Tests
                 Assert.That(Mathf.Max(left, right), Is.LessThan(0.2f), $"{name}: feet on the floor, not floating");
             }
         }
-
-        static Transform Bone(StageAvatar avatar, HumanBodyBones bone) => avatar.Instance.Humanoid.GetBoneTransform(bone);
     }
 }

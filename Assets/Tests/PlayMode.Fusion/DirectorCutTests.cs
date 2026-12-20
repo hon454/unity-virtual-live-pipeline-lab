@@ -23,8 +23,7 @@ using VirtualLive.Network.Roles;
 using VirtualLive.Output;
 using VirtualLive.Stage;
 using Assert = NUnit.Framework.Assert;
-using Is = NUnit.Framework.Is;
-using AllocIs = UnityEngine.TestTools.Constraints.Is;
+using Is = UnityEngine.TestTools.Constraints.Is;
 using Object = UnityEngine.Object;
 
 namespace VirtualLive.Tests
@@ -38,19 +37,6 @@ namespace VirtualLive.Tests
         const float JoinTimeout = 30f;
         const float CutTimeout = 5f;
         const int TimedCuts = 12;
-        const int FusionRpcAllocSamples = 2; // Fusion 2.1.4가 RPC 한 번에 남기는 GC.Alloc 표본의 상한(#267)
-
-        // GC.Alloc 프로파일러 표본 수(Is.Not.AllocatingGCMemory와 같은 기록). Fusion RPC는 SDK 안에서 할당해 0이 아니다(#267).
-        static int GcAllocSamples(Action action)
-        {
-            var recorder = UnityEngine.Profiling.Recorder.Get("GC.Alloc");
-            recorder.enabled = false;
-            recorder.FilterToCurrentThread();
-            recorder.enabled = true;
-            try { action(); }
-            finally { recorder.enabled = false; }
-            return recorder.sampleBlockCount;
-        }
 
         readonly List<GameObject> _objects = new List<GameObject>();
         readonly List<IDisposable> _disposables = new List<IDisposable>();
@@ -228,12 +214,12 @@ namespace VirtualLive.Tests
             var command = new CutCommand { Shot = (int)dirStage.Director.CurrentShot, Sequence = director.CutBeacon.Sequence, CutTime = director.CutBeacon.CutTime };
             CutRelay.RpcCut(director.Runner, command);
             // Fusion SDK가 RPC를 만들 때 SDK 안에서 GC.Alloc 표본을 남긴다(#267, RoleSessionTests 참고). 그 위로 늘지 않는지만 지킨다.
-            var cutSamples = GcAllocSamples(() =>
+            var cutSamples = GcAllocCounter.Samples(() =>
             {
                 for (var i = 0; i < 10; i++) CutRelay.RpcCut(director.Runner, command);
             });
             Debug.Log($"[DirectorCutTests] 10 RpcCut calls left {cutSamples} GC.Alloc samples");
-            Assert.That(cutSamples, Is.LessThanOrEqualTo(10 * FusionRpcAllocSamples), "sending a cut RPC allocates no more than Fusion itself");
+            Assert.That(cutSamples, Is.LessThanOrEqualTo(10 * GcAllocCounter.FusionRpcAllocSamples), "sending a cut RPC allocates no more than Fusion itself");
 
             // 모르는 구도 값: 예외 없이 버리고 구도와 잠금은 그대로다.
             var before = opStage.Director.CurrentShot;
@@ -246,10 +232,10 @@ namespace VirtualLive.Tests
             // 잠긴 동안 오퍼레이터 콘솔의 틱과 두 역할 세션 상자의 갱신은 할당하지 않는다.
             opConsole.Tick(null);
             opBox.Refresh();
-            Assert.That(() => opConsole.Tick(null), AllocIs.Not.AllocatingGCMemory(), "a locked operator console tick");
-            Assert.That(() => dirConsole.Tick(null), AllocIs.Not.AllocatingGCMemory(), "a director console tick");
-            Assert.That(() => opBox.Refresh(), AllocIs.Not.AllocatingGCMemory(), "the operator's role session box");
-            Assert.That(() => dirBox.Refresh(), AllocIs.Not.AllocatingGCMemory(), "the director's role session box");
+            Assert.That(() => opConsole.Tick(null), Is.Not.AllocatingGCMemory(), "a locked operator console tick");
+            Assert.That(() => dirConsole.Tick(null), Is.Not.AllocatingGCMemory(), "a director console tick");
+            Assert.That(() => opBox.Refresh(), Is.Not.AllocatingGCMemory(), "the operator's role session box");
+            Assert.That(() => dirBox.Refresh(), Is.Not.AllocatingGCMemory(), "the director's role session box");
             Assert.That(opBox.AverageText, Is.Not.EqualTo(CleanupSection.NoValue), "the operator shows the cut latency");
 
             // 디렉터가 나간다: 1초 안에 오퍼레이터가 다시 컷할 수 있다.

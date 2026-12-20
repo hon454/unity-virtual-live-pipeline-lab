@@ -7,8 +7,7 @@ using VirtualLive.Input;
 using VirtualLive.Input.Webcam;
 using VirtualLive.Network;
 using UnityEngine.TestTools.Constraints;
-using AllocIs = UnityEngine.TestTools.Constraints.Is;
-using Is = NUnit.Framework.Is;
+using Is = UnityEngine.TestTools.Constraints.Is;
 
 namespace VirtualLive.Tests
 {
@@ -65,7 +64,7 @@ namespace VirtualLive.Tests
             var buffer = new byte[PosePacketCodec.MaxPacketSize];
             PosePacketCodec.TryWrite(frame, 1, MotionSourceStatus.Receiving, buffer, out _);
             Assert.That(() => { PosePacketCodec.TryWrite(frame, 2, MotionSourceStatus.Receiving, buffer, out _); },
-                AllocIs.Not.AllocatingGCMemory());
+                Is.Not.AllocatingGCMemory());
         }
     }
 }

@@ -1,8 +1,7 @@
 using NUnit.Framework;
 using UnityEngine.TestTools.Constraints;
 using VirtualLive.Network;
-using AllocIs = UnityEngine.TestTools.Constraints.Is;
-using Is = NUnit.Framework.Is;
+using Is = UnityEngine.TestTools.Constraints.Is;
 
 namespace VirtualLive.Tests
 {
@@ -52,7 +51,7 @@ namespace VirtualLive.Tests
                 beacon.Cut((int)(t * 10) % 3, t);
                 beacon.ShouldAnnounce(t);
                 t += 0.1;
-            }, AllocIs.Not.AllocatingGCMemory());
+            }, Is.Not.AllocatingGCMemory());
         }
 
         // ---- 오퍼레이터 ----
@@ -124,7 +123,7 @@ namespace VirtualLive.Tests
                 cuts.Update(1, t);
                 cuts.Release();
                 t += 0.1;
-            }, AllocIs.Not.AllocatingGCMemory());
+            }, Is.Not.AllocatingGCMemory());
             Assert.That(cuts.Locked, Is.False);
         }
     }

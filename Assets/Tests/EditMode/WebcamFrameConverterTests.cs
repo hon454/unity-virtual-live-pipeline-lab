@@ -7,8 +7,7 @@ using UnityEngine;
 using VirtualLive.Input;
 using VirtualLive.Input.Webcam;
 using UnityEngine.TestTools.Constraints;
-using AllocIs = UnityEngine.TestTools.Constraints.Is;
-using Is = NUnit.Framework.Is;
+using Is = UnityEngine.TestTools.Constraints.Is;
 
 namespace VirtualLive.Tests
 {
@@ -519,7 +518,7 @@ namespace VirtualLive.Tests
             WritePoint(bad, WebcamFrameConverter.LeftElbow, float.NaN, 0f, 0f);
             WriteMatrix(bad, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f);
             byte[] probe = null;
-            Assert.That(() => { probe = new byte[1024]; }, AllocIs.AllocatingGCMemory(), "GC.Alloc recorder works");
+            Assert.That(() => { probe = new byte[1024]; }, Is.AllocatingGCMemory(), "GC.Alloc recorder works");
             Assert.That(probe, Is.Not.Null);
 
             // Warm up once (static tables), then measure.
@@ -529,11 +528,11 @@ namespace VirtualLive.Tests
             var badImage = WebcamArmPoses.WithImage(_tpose, float.NaN, (i, q) => new Vector2(float.NaN, q.y));
             foreach (var packet in new[] { _tpose, _leftArmUp, _noFace, _noPerson, bad, image, badImage })
             {
-                Assert.That(() => { WebcamPacket.TryRead(packet, SourceId, frame); }, AllocIs.Not.AllocatingGCMemory());
-                Assert.That(() => _converter.Convert(frame, destination), AllocIs.Not.AllocatingGCMemory());
+                Assert.That(() => { WebcamPacket.TryRead(packet, SourceId, frame); }, Is.Not.AllocatingGCMemory());
+                Assert.That(() => _converter.Convert(frame, destination), Is.Not.AllocatingGCMemory());
             }
             var broken = Patch(_tpose, 4, 9);
-            Assert.That(() => { WebcamPacket.TryRead(broken, SourceId, frame); }, AllocIs.Not.AllocatingGCMemory());
+            Assert.That(() => { WebcamPacket.TryRead(broken, SourceId, frame); }, Is.Not.AllocatingGCMemory());
         }
 
         // ---- helpers ----

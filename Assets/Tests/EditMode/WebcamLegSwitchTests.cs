@@ -8,6 +8,7 @@ using VirtualLive.Cleanup;
 using VirtualLive.Input;
 using VirtualLive.Input.Webcam;
 using VirtualLive.Retarget;
+using static VirtualLive.Tests.MotionTestLimits;
 
 namespace VirtualLive.Tests
 {
@@ -26,9 +27,6 @@ namespace VirtualLive.Tests
         const double Dt = 1.0 / 30.0;
         const int SequenceOffset = 6 + 1 + 6;
         const int T0Offset = SequenceOffset + 4;
-
-        /// <summary>30 fps 한 프레임에 허용하는 회전 변화(도). 이슈 #224 완료 기준.</summary>
-        const float StepLimit = 20f;
 
         /// <summary>"선 자세가 됐다": 다리 뼈가 모두 T자세(identity)에서 이만큼 안이다.</summary>
         const float StandingDegrees = 1f;
