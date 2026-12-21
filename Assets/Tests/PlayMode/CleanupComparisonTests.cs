@@ -32,7 +32,7 @@ namespace VirtualLive.Tests
         const double TickSeconds = 1.0 / 30.0;
         const int ReturnTicks = 15; // 결함에서 돌아온 뒤 0.5초(복귀 섞기 0.3초를 덮는다)
 
-        // 리타기팅 방향 오차(RetargetTests, README "잰 것")와 같은 주요 뼈 9개.
+        // 리타기팅 방향 오차(RetargetTests, Docs/Measurements.md)와 같은 주요 뼈 9개.
         static readonly (HumanBodyBones From, HumanBodyBones To)[] Segments =
         {
             (HumanBodyBones.Hips, HumanBodyBones.Neck),
