@@ -2,17 +2,17 @@
 
 [README](../README.md) "측정 결과"에 실은 값의 조건과 재현 방법이다. 구간과 용어의 정의는 [measurement.md](Guides/measurement.md)에 있다.
 
-## 새 입력 추가 시 공통 코드 변경
+## 새 입력을 붙이는 데 든 변경
 
-| 입력 | 전송 | 담는 칸 | 어댑터 | 공통 코드 변경 |
+| 입력 | 전송 | 담는 칸 | 어댑터 | 붙일 때 더한 것 |
 | --- | --- | --- | --- | --- |
-| 녹화(BVH) | UDP joint stream, 39600 | 몸(뼈 회전, 엉덩이 위치), 신뢰도(가린 관절만 0) | [`BvhUdpMotionSource.cs`](../Assets/VirtualLive/Input/Bvh/BvhUdpMotionSource.cs) | 0줄(PR #43) |
-| MVN 형식 | UDP MVN 실시간 스트림, 9763 | 몸, 신뢰도(빠진 분절 0) | [`MvnUdpMotionSource.cs`](../Assets/VirtualLive/Input/Mvn/MvnUdpMotionSource.cs) | 0줄(PR #156) |
-| VMC | OSC 1.0 over UDP, 39539 | 몸, 신뢰도(0.1초 안에 받은 뼈 1). 정확히 identity로 오는 다리는 추적하지 않음 | [`VmcUdpMotionSource.cs`](../Assets/VirtualLive/Input/Vmc/VmcUdpMotionSource.cs) | 0줄(PR #164) |
-| 웹캠 | UDP webcam stream 버전 2, 39700 | 상체, 얼굴(블렌드셰이프 52개, 머리 회전, 시선), 신뢰도. 팔의 화면 안 방향은 몸 점의 이미지 좌표로, 깊이는 세계 좌표로 잡음. 다리, 엉덩이, 화면 밖 팔은 추적하지 않음 | [`WebcamUdpMotionSource.cs`](../Assets/VirtualLive/Input/Webcam/WebcamUdpMotionSource.cs) | 코드 0줄(PR #175. 표준 프레임의 얼굴 칸 주석만 +4 −3줄) |
+| 녹화(BVH) | UDP joint stream, 39600 | 몸(뼈 회전, 엉덩이 위치), 신뢰도(가린 관절만 0) | [`BvhUdpMotionSource.cs`](../Assets/VirtualLive/Input/Bvh/BvhUdpMotionSource.cs) | 첫 입력(기준, PR #43) |
+| MVN 형식 | UDP MVN 실시간 스트림, 9763 | 몸, 신뢰도(빠진 분절 0) | [`MvnUdpMotionSource.cs`](../Assets/VirtualLive/Input/Mvn/MvnUdpMotionSource.cs) | 어댑터만(PR #156) |
+| VMC | OSC 1.0 over UDP, 39539 | 몸, 신뢰도(0.1초 안에 받은 뼈 1). 정확히 identity로 오는 다리는 추적하지 않음 | [`VmcUdpMotionSource.cs`](../Assets/VirtualLive/Input/Vmc/VmcUdpMotionSource.cs) | 어댑터만(PR #164) |
+| 웹캠 | UDP webcam stream 버전 2, 39700 | 상체, 얼굴(블렌드셰이프 52개, 머리 회전, 시선), 신뢰도. 팔의 화면 안 방향은 몸 점의 이미지 좌표로, 깊이는 세계 좌표로 잡음. 다리, 엉덩이, 화면 밖 팔은 추적하지 않음 | [`WebcamUdpMotionSource.cs`](../Assets/VirtualLive/Input/Webcam/WebcamUdpMotionSource.cs) | 어댑터만(PR #175. 표준 프레임은 얼굴 칸 주석만 +4 −3줄) |
 
-- **결과:** 네 입력 모두 어댑터를 붙인 PR에서 공통 코드가 0줄 바뀌었다. 어댑터를 붙인 뒤 웹캠을 쓸 만하게 만들면서 공통 코드가 바뀐 것은 모두 어느 입력에나 같이 걸리는 규칙이다: 신뢰도 문턱(PR #179), 아바타 어깨 너비에 맞춘 손 위치(PR #232), 입력 전환 섞기(PR #235), 추적하지 않는 뼈([ADR-0005](Decisions/0005-untracked-bones.md)). 넷 다 입력 이름으로 갈리지 않는다.
-- **조건:** "공통 코드 변경"은 그 어댑터를 붙인 PR에서 표준 프레임, 공통 UDP 수신, 다른 어댑터, 클린업, 리타기팅, 무대 파일의 바뀐 줄을 센 것이다.
+- **결과:** 녹화 다음의 세 입력은 어댑터를 붙인 PR에서 공통 코드(주석 제외)를 바꾸지 않았다. 공통 코드는 그 앞뒤에 바뀌었다. MVN 형식을 붙이기 직전에 BVH 어댑터의 UDP 수신 코드를 공통 파일(`UdpFrameReceiver.cs`)로 떼어 냈다(PR #148). 세 입력을 붙인 뒤에는 표준 프레임의 얼굴 칸을 두 아바타의 표정으로 옮기는 무대 코드(PR #177)를 더했다. 웹캠 얼굴은 이때부터 화면에 나온다. 결과를 다듬으면서 어느 입력에나 같이 걸리는 규칙 넷도 더했다: 신뢰도 문턱(PR #179), 아바타 어깨 너비에 맞춘 손 위치(PR #232), 입력 전환 섞기(PR #190, 1초로 늘린 것은 PR #235), 추적하지 않는 뼈([ADR-0005](Decisions/0005-untracked-bones.md), PR #268). 얼굴 코드와 규칙 넷 모두 입력 이름으로 갈리지 않는다.
+- **조건:** "어댑터만"은 그 어댑터를 붙인 PR에서 표준 프레임, 공통 UDP 수신, 다른 어댑터, 클린업, 리타기팅, 무대 파일의 코드가 바뀌지 않았다는 뜻이다. 운영자 콘솔의 입력 목록에 등록하는 코드는 세지 않았다. 첫 입력인 녹화는 붙이는 비용을 견줄 앞선 입력이 없어 기준으로만 둔다.
 - **재현:** `gh pr diff <PR 번호>`로 그 PR이 바꾼 파일과 줄을 본다. PR 번호는 표의 마지막 칸에 있다.
 
 ## 리타기팅 오차
