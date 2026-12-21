@@ -6,7 +6,7 @@
 
 1. 아바타 샘플을 받는다: `python3 Tools/fetch_avatars.py`.
 2. Play 모드 테스트로 환경을 확인한다. 데모와 테스트는 Photon SDK 없이 돈다. SDK가 없으면 역할 세션(`Assets/VirtualLive/Network.Fusion/`)과 Fusion 테스트(`Assets/Tests/PlayMode.Fusion/`)만 컴파일되지 않는다.
-3. 네트워크 작업을 하거나 Fusion 테스트까지 돌리려면 Photon Fusion SDK를 받아 넣고(`Tools/import_photon_fusion.sh <받은 .unitypackage>`) App ID를 `Tools/Fusion/Realtime Settings`에 넣는다(README "환경"). SDK와 App ID는 저장소에 없다. 받는 일과 App ID는 로그인이 필요해 사람이 한다(`needs-human`).
+3. 네트워크 작업을 하거나 Fusion 테스트까지 돌리려면 Photon Fusion SDK를 받아 넣고(`Tools/import_photon_fusion.sh <받은 .unitypackage>`) App ID를 `Tools/Fusion/Realtime Settings`에 넣는다(README "개발 환경"). SDK와 App ID는 저장소에 없다. 받는 일과 App ID는 로그인이 필요해 사람이 한다(`needs-human`).
 
 ## 에디터와 batch 모드
 
