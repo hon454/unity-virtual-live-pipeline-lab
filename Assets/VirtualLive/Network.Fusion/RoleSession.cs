@@ -207,7 +207,7 @@ namespace VirtualLive.Network.Roles
             if (_role == SessionRole.None || State != RoleSessionState.Idle) return;
             if (!HasAppId())
             {
-                Fail("no Photon App ID", "[RoleSession] no Fusion App ID in PhotonAppSettings; running without a role session (README \"환경\")");
+                Fail("no Photon App ID", "[RoleSession] no Fusion App ID in PhotonAppSettings; running without a role session (README \"개발 환경\")");
                 return;
             }
 
